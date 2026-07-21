@@ -1,0 +1,2 @@
+#!/data/data/com.termux/files/usr/bin/sh
+exec "$HOME/molly-hub-mcp/deploy/hub-status-notify.sh"

@@ -1,0 +1,16 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# termux-services run script — supervised by runsv, restarted automatically
+# on crash. Do not add a trailing "&"; runsv tracks the exec'd PID directly.
+
+ENV_FILE="$HOME/.molly-hub.env"
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  . "$ENV_FILE"
+  set +a
+else
+  echo "[molly-hub run] missing $ENV_FILE (HUB_TOKEN not set) — see README" 1>&2
+  exit 1
+fi
+
+cd "$HOME/molly-hub-mcp" || exit 1
+exec node dist/server.js
