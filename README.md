@@ -39,8 +39,11 @@ Pixel 10 (Termux)
 Termux:Boot 負責喺開機時重新拉起。
 ```
 
-全部三個 process **冇 token 一律 401**（包括 `/healthz`）—— 呢個係 §6.5 嘅
-硬性要求，冇例外。
+`/mcp` 冇有效 OAuth access token 一律 401（見 §9——claude.ai 而家嘅 UI 逼
+到要用 OAuth，唔係原本設想嘅 static bearer）；`/healthz` 就簡單啲，直接用
+`HUB_TOKEN` 做 bearer check（佢淨係俾本機嘅 `hub-status-notify.sh` 用，
+claude.ai 唔會掂到）。兩條路徑都係「冇 token/token 錯一律 401」，冇例外，
+呼應 §6.5 嘅硬性要求。
 
 ---
 
@@ -90,25 +93,53 @@ prebuilt binary，用純 `tsc` + `node` 最穩陣。
 
 ---
 
-## 3. Secrets — HUB_TOKEN
+## 3. Secrets — HUB_TOKEN、OAuth client
 
-**Token 一律唔入 repo、唔入 Tasker 明文變數。** 呢個 spike 嘅做法：token 存喺
-一個 repo 之外嘅檔案 `~/.molly-hub.env`（唔係 repo 入面嗰個 `.env`），咁樣就算
-你打錯 `git add -A`，個檔案都唔喺 working tree 入面，冚唔到。
+**Token 一律唔入 repo、唔入 Tasker 明文變數。** 呢個 spike 嘅做法：所有 secrets
+存喺一個 repo 之外嘅檔案 `~/.molly-hub.env`（唔係 repo 入面嗰個 `.env`），咁樣
+就算你打錯 `git add -A`，個檔案都唔喺 working tree 入面，冚唔到。
+
+> **點解仲有 OAuth Client ID/Secret？** claude.ai 而家個 「Add custom
+> connector」UI 淨係支援 OAuth（見 §9），冇欄位可以直接貼 static bearer
+> token。所以架構變咗：`HUB_TOKEN` 唔會再直接交俾 claude.ai——佢變成
+> **你喺 `/authorize` 個登入頁打嘅密碼**，用嚟證明係你本人一次性同意連接；
+> 之後 claude.ai 手上淨係攞住一個由 server 動態發嘅 OAuth access token
+> （會過期、會 refresh、可以隨時 revoke），`HUB_TOKEN` 本身永遠唔會經
+> tunnel 傳俾 claude.ai。
 
 ```sh
 TOKEN=$(openssl rand -hex 32)
+CLIENT_ID=$(openssl rand -hex 16)
+CLIENT_SECRET=$(openssl rand -hex 32)
+
 cat > ~/.molly-hub.env <<EOF
 export HUB_TOKEN="$TOKEN"
+export OAUTH_CLIENT_ID="$CLIENT_ID"
+export OAUTH_CLIENT_SECRET="$CLIENT_SECRET"
+export PUBLIC_BASE_URL="https://molly-hub.<你嘅域名>"
 export PORT=8787
 export HUB_STATUS_INTERVAL_SECONDS=30
+export OAUTH_ACCESS_TOKEN_TTL_SECONDS=3600
 EOF
 chmod 600 ~/.molly-hub.env
-echo "呢個 token 記低，claude.ai connector 嗰邊會用到：$TOKEN"
+
+echo "登入頁密碼（HUB_TOKEN）：$TOKEN"
+echo "claude.ai connector 嘅 Client ID：$CLIENT_ID"
+echo "claude.ai connector 嘅 Client Secret：$CLIENT_SECRET"
 ```
 
-`src/server.ts` 起動時會讀 `process.env.HUB_TOKEN`；冇設就直接 refuse to
+三個都記低——`HUB_TOKEN` 喺 §9 加 connector 嗰陣、browser 彈個登入頁時要打；
+`OAUTH_CLIENT_ID`/`OAUTH_CLIENT_SECRET` 就直接貼落 claude.ai 個 Advanced
+settings 欄位。
+
+`src/server.ts` 起動時會讀呢幾個環境變數（`HUB_TOKEN`、`OAUTH_CLIENT_ID`、
+`OAUTH_CLIENT_SECRET`、`PUBLIC_BASE_URL`）；任何一個冇設就直接 refuse to
 start（`process.exit(1)`），唔會靜靜哋當冇認證咁跑。
+
+claude.ai 拎到嘅 OAuth access token 會存喺 `~/.molly-hub-oauth-store.json`
+（一樣喺 repo 之外，`chmod 600`）——呢個檔案存在嘅意義係：Termux process
+死咗再自動重開之後，claude.ai 唔使再彈瀏覽器畀你重新同意一次，之前發出嘅
+token（或者佢嘅 refresh token）繼續有效。
 
 ---
 
@@ -226,38 +257,48 @@ Linux 用，Termux 冇呢啲，會出錯（`inaccessible path` 之類）。我�
 
 Enable 咗 `cloudflared-tunnel` service 之後（§5 已經做咗），確認: `sv status
 cloudflared-tunnel` 顯示緊跑緊，再由手機瀏覽器打
-`https://molly-hub.<你嘅域名>/mcp`（會見到 405，因為冇帶 token 兼且係
-GET——見到呢個已經證明 tunnel 通咗）。
+`https://molly-hub.<你嘅域名>/.well-known/oauth-authorization-server`
+（呢個 endpoint 唔使 token 都答到，見到一段 JSON 就證明 tunnel 已經通咗）。
 
 ---
 
 ## 9. claude.ai custom connector
 
-claude.ai 官方支援喺 「Add custom connector」入面直接填 **Request headers**
-（Beta，逐步開放；如果你個帳號未見到呢個選項，要問 Anthropic 攞 early
-access）：
+**實測發現**（見開發過程）：claude.ai 而家個「Add custom connector」對話框
+淨係得 `Name`、`Remote MCP server URL`，同 Advanced settings 入面兩個
+**optional** 嘅 `OAuth Client ID` / `OAuth Client Secret`——冇任何欄位可以
+直接貼 header 或者 static bearer token。所以 §3 已經將 `HUB_TOKEN` 改咗做
+一個「登入密碼」，實際俾 claude.ai 用嘅係 server 自己簽發嘅 OAuth token。
+
+步驟：
 
 1. claude.ai → Settings → Connectors → Add custom connector
-2. **Remote MCP server URL**：`https://molly-hub.<你嘅域名>/mcp`
-3. **Request headers** → Header name 揀 `authorization`，Value 填
-   `Bearer <你喺 §3 攞到嗰個 token>`（連 `Bearer ` 呢個字都要打，claude.ai
-   會將個 value 原封不動送出，唔會自動幫你加 scheme）
-4. 揀 Required（冇 token 就唔連）
-5. Save
+2. **Name**：隨便填，例如 `Molly Hub`
+3. **Remote MCP server URL**：`https://molly-hub.<你嘅域名>/mcp`
+4. 展開 **Advanced settings**：
+   - **OAuth Client ID** 填 §3 個 `OAUTH_CLIENT_ID`
+   - **OAuth Client Secret** 填 §3 個 `OAUTH_CLIENT_SECRET`
+5. 撳 **Add**——claude.ai 會自動搵到你 server 嘅
+   `/.well-known/oauth-authorization-server`，彈一個瀏覽器分頁去
+   `https://molly-hub.<你嘅域名>/authorize`
+6. 呢頁會問你打 **HUB_TOKEN**（§3 嗰個，唔係 Client Secret）。打啱、撳
+   **Approve**，瀏覽器會跳返 claude.ai，connector 應該即刻變 Connected
+7. 之後 claude.ai 就淨係用返動態發出嗰個 access token（1 小時後過期會自動
+   用 refresh token 換新，全程唔使你再理）
 
 參考：[Third party connectors with remote MCP](https://claude.com/docs/connectors/custom/remote-mcp)
 
-如果你個帳號完全冇 Request headers 呢個 beta 功能，呢個 spike 就有一個
-blocker 要記低——臨時 workaround 係喺 Cloudflare 側加一層 Access
-(Service Token / Access Application)，但嗰個已經超出呢次 spike 範圍，
-唔喺呢份 README 實作。
+如果之後 claude.ai 官方 UI 加返一個直接填 static bearer/header 嘅欄位
+（搜到有個 beta 逐步開放緊，見 issue #112/#411 討論），呢層 OAuth 就可以
+省返、改用返最簡單嗰個 raw token 設計——但依家（今日測試個刻）冇呢個選項，
+所以呢份 spike 一定要行 OAuth 呢條路先連得到。
 
 ---
 
 ## 10. 驗收 — Definition of Done
 
-喺 claude.ai 開個新對話，打「ping 一下 hub」，Claude 應該會 call
-`hub_ping` 並且回覆類似：
+完成咗 §9 嗰次一次性瀏覽器同意之後，喺 claude.ai 開個新對話，打「ping 一下
+hub」，Claude 應該會 call `hub_ping` 並且回覆類似：
 
 ```json
 { "server_started_at": "...", "uptime_seconds": 1234, "now": "..." }

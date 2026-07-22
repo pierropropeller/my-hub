@@ -12,6 +12,9 @@ npm-debug.log*
 secrets/
 # cloudflared tunnel credentials (id.json) — only templates live in this repo
 *-tunnel-credentials.json
+# OAuth token store — real path lives at $HOME, never inside the repo, but
+# ignore defensively in case anyone points OAUTH_TOKEN_STORE_PATH here
+*oauth-store*.json
 
 # OS / editor cruft
 .DS_Store
