@@ -170,17 +170,39 @@ ls "$PREFIX/var/service"      # 應該存在（可能仲係空）
 pgrep -fl runsvdir
 ```
 
-將三個 service 定義（已喺 repo `deploy/termux-services/` 入面）symlink 入
-termux-services 監察緊嘅目錄，咁樣 `git pull` 更新 script 內容會即時生效，
-唔使再手動複製一次：
+將三個 service 定義（已喺 repo `deploy/termux-services/` 入面）接入
+termux-services 監察緊嘅目錄。**淨係 symlink `run` 呢個檔案本身，唔好
+symlink 成個 folder**——如果你 symlink 成個 folder，`runsv` 會將佢自己嘅
+control 檔（`supervise/`、pid、status）直接寫入嗰個 folder，而嗰個 folder
+其實即係你個 git repo 度嗰個目錄（symlink 令兩個路徑係同一個實體位置），
+結果就係 repo 度無端端多咗一堆 `supervise/`、`typechange: run` 嘅 git
+status 垃圾。淨 symlink `run` 就冇呢個問題，`$PREFIX/var/service/<name>`
+本身係一個獨立、唔喺 git 追蹤範圍嘅真實目錄，`run` 嘅內容就用返 repo
+度嗰份，`git pull` 更新完 script 都即時生效：
 
 ```sh
 for svc in molly-hub cloudflared-tunnel hub-status-notify; do
-  ln -sf "$HOME/molly-hub-mcp/deploy/termux-services/$svc" "$PREFIX/var/service/$svc"
+  mkdir -p "$PREFIX/var/service/$svc"
+  ln -sf "$HOME/molly-hub-mcp/deploy/termux-services/$svc/run" "$PREFIX/var/service/$svc/run"
   sv-enable "$svc"
   sv up "$svc"
 done
 ```
+
+如果你之前跟舊版 README 用咗「symlink 成個 folder」嗰種做法，先清返：
+
+```sh
+for svc in molly-hub cloudflared-tunnel hub-status-notify; do
+  sv down "$svc" 2>/dev/null
+  rm -f "$PREFIX/var/service/$svc"        # 移除舊嘅、指去成個 repo folder 嗰個 symlink
+done
+cd ~/molly-hub-mcp
+git restore .                              # 還原畀 runsv 摷過嘅 run 檔（typechange）
+git clean -fd deploy/termux-services       # 刪走 runsv 留低嘅 supervise/、pid 等 untracked 垃圾
+git status                                 # 應該乾淨返
+```
+
+再跑返上面嗰段正確嘅 symlink 指令。
 
 睇 log／狀態：
 

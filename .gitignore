@@ -19,3 +19,10 @@ secrets/
 # OS / editor cruft
 .DS_Store
 *.swp
+nohup.out
+
+# runit/termux-services runtime state — only ever appears here if a service
+# directory got symlinked whole instead of just its run file (see README §5)
+deploy/termux-services/*/supervise/
+deploy/termux-services/*/down
+deploy/termux-services/*/log/supervise/
