@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import express from "express";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -27,6 +28,9 @@ const OAUTH_CLIENT_SECRET = requireEnv("OAUTH_CLIENT_SECRET");
 // knows it's bound to loopback).
 const PUBLIC_BASE_URL = requireEnv("PUBLIC_BASE_URL").replace(/\/+$/, "");
 
+const MOLLY_LOG_PATH = process.env.MOLLY_LOG_PATH ?? "/sdcard/Tasker/log/molly-log.jsonl";
+const MOLLY_LOG_TAIL_LINES = 30;
+
 const PORT = Number(process.env.PORT ?? 8787);
 // Bind to loopback only: the public HTTPS surface is cloudflared, not this
 // process listening on the phone's network interface directly.
@@ -44,6 +48,21 @@ const oauthState = new OAuthState({
   storePath: TOKEN_STORE_PATH,
   accessTokenTtlSeconds: ACCESS_TOKEN_TTL_SECONDS,
 });
+
+// Best-effort, raw (unparsed) tail of a local Tasker log — used only to give
+// hub_ping's response some extra context when the file happens to be
+// readable. Any failure (missing file, no storage permission, whatever) is
+// swallowed so it never affects the ping itself.
+function readMollyLogTail(): string | undefined {
+  try {
+    const raw = readFileSync(MOLLY_LOG_PATH, "utf8");
+    const lines = raw.split("\n").filter((line) => line.length > 0);
+    const tail = lines.slice(-MOLLY_LOG_TAIL_LINES).join("\n");
+    return tail || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function buildMcpServer(): McpServer {
   const server = new McpServer({ name: "molly-hub", version: "0.5.0" });
@@ -74,8 +93,17 @@ function buildMcpServer(): McpServer {
         uptime_seconds: Math.round((now.getTime() - SERVER_STARTED_AT.getTime()) / 1000),
         now: now.toISOString(),
       };
+
+      const content: Array<{ type: "text"; text: string }> = [
+        { type: "text", text: JSON.stringify(payload) },
+      ];
+      const logTail = readMollyLogTail();
+      if (logTail) {
+        content.push({ type: "text", text: logTail });
+      }
+
       return {
-        content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+        content,
         structuredContent: payload,
       };
     }
