@@ -17,13 +17,13 @@ data class TunnelState(val state: String = "off", val detail: String? = null, va
  * Runs the bundled cloudflared (shipped as libcloudflared.so so Android allows executing it)
  * with the user's tunnel token, and restarts it with backoff if it exits.
  */
-class TunnelRunner(private val context: Context, private val scope: CoroutineScope) {
+class TunnelRunner(private val context: Context, private val scope: CoroutineScope, private val port: () -> Int) {
     private var job: Job? = null
     @Volatile private var process: Process? = null
     private var token: String? = null
 
-    fun apply(newToken: String) {
-        if (newToken == token) return
+    fun apply(newToken: String, force: Boolean = false) {
+        if (newToken == token && !force) return
         stop()
         token = newToken
         if (newToken.isBlank()) { state.value = TunnelState(); return }
@@ -31,6 +31,7 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
     }
 
     private suspend fun loop(token: String) {
+        val port = port()
         val bin = File(context.applicationInfo.nativeLibraryDir, "libcloudflared.so")
         if (!bin.exists()) { state.value = TunnelState("error", "這個版本沒有內建 cloudflared"); return }
         var backoff = 5_000L
@@ -39,7 +40,7 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
             state.value = TunnelState("connecting", "連線中…", state.value.log)
             try {
                 val pb = ProcessBuilder(bin.absolutePath, "tunnel", "--no-autoupdate", "--edge-ip-version", "auto",
-                    "--metrics", "127.0.0.1:0", "run")
+                    "--metrics", "127.0.0.1:0", "--url", "http://localhost:$port", "run")
                     .redirectErrorStream(true)
                     .directory(context.filesDir)
                 pb.environment().apply {
