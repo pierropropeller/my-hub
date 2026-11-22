@@ -1,5 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/sh
-# termux-services run script for the named cloudflared tunnel.
-# Config + credentials live at $HOME/.cloudflared/ — never inside the repo.
-
-exec cloudflared tunnel --config "$HOME/.cloudflared/config.yml" run

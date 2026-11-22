@@ -1,0 +1,59 @@
+package app.mollyhub
+
+import android.app.Notification
+import android.content.pm.ApplicationInfo
+import app.mollyhub.data.CategoryMapping
+import app.mollyhub.data.DefaultCategories
+import app.mollyhub.notifications.Msg
+import app.mollyhub.notifications.NotificationDedupe
+import app.mollyhub.notifications.ParsedNotification
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+
+class NotificationLogicTest {
+    private fun parsed(text: String, msgs: List<Msg> = emptyList()) = ParsedNotification(
+        key = "k", packageName = "com.tencent.mm", postedAt = 0, title = "群組", text = text,
+        bigText = null, subText = null, conversationTitle = null, isGroupConversation = false,
+        messages = msgs, androidCategory = null, channelId = null,
+    )
+
+    @Test fun onlyNewMessagesAreKept() {
+        val all = listOf(Msg("A", "早", 100), Msg("B", "安", 200), Msg("A", "吃飯沒", 300))
+        assertEquals(all, NotificationDedupe.newMessages(all, null))
+        assertEquals(listOf(Msg("A", "吃飯沒", 300)), NotificationDedupe.newMessages(all, 200))
+        assertEquals(emptyList<Msg>(), NotificationDedupe.newMessages(all, 300))
+    }
+
+    @Test fun messagesRoundTripThroughJson() {
+        val msgs = listOf(Msg(null, "我自己", 1), Msg("小明", "你好\n第二行", 2))
+        val json = NotificationDedupe.toJson(msgs)
+        assertEquals(msgs, NotificationDedupe.fromJson(json))
+        assertEquals(2L, NotificationDedupe.latestMessageTime(json))
+        assertEquals(null, NotificationDedupe.toJson(emptyList()))
+    }
+
+    @Test fun hashChangesWithContent() {
+        assertEquals(NotificationDedupe.hash(parsed("a"), emptyList()), NotificationDedupe.hash(parsed("a"), emptyList()))
+        assertNotEquals(NotificationDedupe.hash(parsed("a"), emptyList()), NotificationDedupe.hash(parsed("b"), emptyList()))
+    }
+
+    @Test fun mappingOrder() {
+        // Notification's own category wins over the app's store category.
+        assertEquals("chat", CategoryMapping.resolve(Notification.CATEGORY_MESSAGE, ApplicationInfo.CATEGORY_GAME, false))
+        assertEquals("game", CategoryMapping.resolve(null, ApplicationInfo.CATEGORY_GAME, false))
+        assertEquals("system", CategoryMapping.resolve(null, ApplicationInfo.CATEGORY_UNDEFINED, true))
+        assertEquals(DefaultCategories.UNCATEGORIZED, CategoryMapping.resolve(null, ApplicationInfo.CATEGORY_UNDEFINED, false))
+    }
+
+    @Test fun everyMappedKeyHasADefaultCategory() {
+        val keys = DefaultCategories.all.map { it.first }.toSet()
+        val cats = listOf(
+            Notification.CATEGORY_MESSAGE, Notification.CATEGORY_EMAIL, Notification.CATEGORY_SOCIAL,
+            Notification.CATEGORY_EVENT, Notification.CATEGORY_PROMO, Notification.CATEGORY_TRANSPORT,
+            Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_WORKOUT, Notification.CATEGORY_SYSTEM,
+        )
+        cats.forEach { assert(CategoryMapping.fromNotificationCategory(it) in keys) { it } }
+        (0..8).forEach { c -> CategoryMapping.fromAppCategory(c)?.let { assert(it in keys) { it } } }
+    }
+}

@@ -1,0 +1,81 @@
+package app.mollyhub.ui.common
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.provider.Settings
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import app.mollyhub.notifications.NotificationLogService
+import app.mollyhub.ui.theme.Molly
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val iconCache = LruCache<String, Bitmap>(128)
+private val missing = mutableSetOf<String>()
+
+/**
+ * The app's own system icon, drawn as-is (its own adaptive shape, no plate or frame).
+ * Uninstalled apps draw nothing but keep the space so rows stay aligned.
+ */
+@Composable
+fun AppIcon(packageName: String, size: Dp = 36.dp, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    val bmp = produceState(initialValue = iconCache.get(packageName), packageName) {
+        if (value != null || packageName in missing) return@produceState
+        value = withContext(Dispatchers.IO) {
+            try {
+                context.packageManager.getApplicationIcon(packageName).toBitmap(px, px).also {
+                    iconCache.put(packageName, it)
+                }
+            } catch (e: PackageManager.NameNotFoundException) {
+                missing += packageName
+                null
+            }
+        }
+    }.value
+    Box(modifier.size(size)) {
+        if (bmp != null) Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.size(size))
+    }
+}
+
+@Composable
+fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, contentDescription = null, tint = Molly.Pink, modifier = Modifier.size(44.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+object Permissions {
+    fun notificationAccessGranted(context: Context): Boolean {
+        val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
+        val me = ComponentName(context, NotificationLogService::class.java)
+        return flat.split(":").any { ComponentName.unflattenFromString(it) == me }
+    }
+}

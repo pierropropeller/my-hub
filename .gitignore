@@ -1,28 +1,23 @@
-node_modules/
-dist/
-*.log
-npm-debug.log*
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
 
 # secrets — never commit
 .env
 .env.*
-!.env.example
 *.token
 *.pem
 secrets/
-# cloudflared tunnel credentials (id.json) — only templates live in this repo
-*-tunnel-credentials.json
-# OAuth token store — real path lives at $HOME, never inside the repo, but
-# ignore defensively in case anyone points OAUTH_TOKEN_STORE_PATH here
-*oauth-store*.json
+release.keystore
 
 # OS / editor cruft
 .DS_Store
 *.swp
-nohup.out
-
-# runit/termux-services runtime state — only ever appears here if a service
-# directory got symlinked whole instead of just its run file (see README §5)
-deploy/termux-services/*/supervise/
-deploy/termux-services/*/down
-deploy/termux-services/*/log/supervise/
