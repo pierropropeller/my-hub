@@ -8,7 +8,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** On-device text recognition (Chinese + Latin). The model is fetched by Google Play services on first use. */
+/** On-device text recognition (Chinese + Latin). The model ships inside the app, so it works offline from the first shot. */
 object Ocr {
     private val recognizer by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
 

@@ -86,6 +86,20 @@ class UsageEventParserTest {
         assertEquals(1_000L, r.nextCursor)
     }
 
+    /** 11/21: Claude resumed 00:54, phone slept without logging screen-off, paused at 12:02. */
+    @Test fun sleepWithoutScreenOffIsCutAfterIdle() {
+        val min = 60_000L
+        val fgs = UsageEventParser.ACTIVITY_PAUSED + 18 // 20 = foreground service stop, not a sign of life
+        val r = parse(
+            RawEvent(0, R, "claude", "C"), RawEvent(5 * min, UsageEventParser.USER_INTERACTION, "claude"),
+            RawEvent(60 * min, fgs, "tasker"), RawEvent(300 * min, fgs, "tasker"),
+            RawEvent(668 * min, P, "claude", "C"),
+            RawEvent(669 * min, R, "tg", "T"), RawEvent(700 * min, P, "tg", "T"),
+            now = 1_000 * min,
+        )
+        assertEquals(listOf(Session("claude", 0, 6 * min), Session("tg", 669 * min, 700 * min)), r.sessions)
+    }
+
     @Test fun shortBouncesFoldIntoOneRow() {
         fun s(id: Long, pkg: String, a: Long, b: Long) = TimelineRow.Session(AppSessionEntity(id, pkg, pkg, a, b))
         val rows = listOf( // newest first

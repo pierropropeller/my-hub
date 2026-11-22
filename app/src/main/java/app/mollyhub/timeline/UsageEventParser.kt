@@ -8,11 +8,17 @@ package app.mollyhub.timeline
  * recently resumed app that is still up, but only while the screen is on and unlocked —
  * apps that resume behind the lock screen (e.g. when a notification wakes the screen) don't count.
  * A transparent overlay activity (like Autosign) closing hands the foreground back to the app below.
+ *
+ * Some phones (bedtime mode, some OEM builds) don't log screen-off at all, so an app left open
+ * when the phone goes to sleep would "run" until it is next touched. If nothing that needs a
+ * person (activity change, interaction, screen or lock change) happens for [IDLE_MS], the
+ * session is cut [IDLE_TAIL_MS] after the last such sign of life.
  */
 object UsageEventParser {
     // android.app.usage.UsageEvents.Event constants
     const val ACTIVITY_RESUMED = 1
     const val ACTIVITY_PAUSED = 2
+    const val USER_INTERACTION = 7
     const val SCREEN_INTERACTIVE = 15
     const val SCREEN_NON_INTERACTIVE = 16
     const val KEYGUARD_SHOWN = 17
@@ -33,8 +39,17 @@ object UsageEventParser {
     /** Same app back in front within this long counts as one session. */
     private const val MERGE_GAP_MS = 2_000L
     private const val MIN_SESSION_MS = 1_000L
+    const val IDLE_MS = 45 * 60_000L
+    const val IDLE_TAIL_MS = 60_000L
+    private val SIGNS_OF_LIFE = setOf(
+        ACTIVITY_RESUMED, ACTIVITY_PAUSED, USER_INTERACTION, SCREEN_INTERACTIVE, SCREEN_NON_INTERACTIVE,
+        KEYGUARD_SHOWN, KEYGUARD_HIDDEN, ACTIVITY_STOPPED, DEVICE_SHUTDOWN, DEVICE_STARTUP,
+    )
 
-    fun parse(events: List<RawEvent>, ignore: Set<String>, cursor: Long, now: Long): Result {
+    fun parse(
+        events: List<RawEvent>, ignore: Set<String>, cursor: Long, now: Long,
+        idleMs: Long = IDLE_MS, idleTailMs: Long = IDLE_TAIL_MS,
+    ): Result {
         val sessions = mutableListOf<Session>()
         val device = mutableListOf<Pair<Long, String>>()
 
@@ -47,6 +62,7 @@ object UsageEventParser {
         var fgStart = 0L
         // Earliest moment at which nothing is open — a safe restart point for the next sync.
         var quietSince: Long? = cursor
+        var lastAlive = cursor
 
         fun currentForeground(): String? {
             if (screenOff || locked) return null
@@ -76,6 +92,12 @@ object UsageEventParser {
         }
 
         for (e in events.sortedBy { it.time }) {
+            if (fg != null && e.time - lastAlive > idleMs) {
+                // Nobody has touched the phone for a long time: it was asleep without saying so.
+                resumed.clear(); stack.clear()
+                update(maxOf(fgStart, lastAlive + idleTailMs))
+            }
+            if (e.type in SIGNS_OF_LIFE) lastAlive = e.time
             when (e.type) {
                 ACTIVITY_RESUMED -> {
                     val pkg = e.pkg ?: continue

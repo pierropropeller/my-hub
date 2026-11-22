@@ -31,8 +31,10 @@ class ScreenshotRepository(private val context: Context, db: MollyDb, private va
         }
         val id = dao.insert(ScreenshotEntity(takenAt = now, packageName = pkg, appLabel = label, trigger = trigger,
             path = file.absolutePath, width = bitmap.width, height = bitmap.height))
-        if (config.screenshotsNow().ocrEnabled) runCatching { dao.setOcr(id, Ocr.read(bitmap)) }
-            .onFailure { Log.w("MollyHub", "OCR failed", it) }
+        if (config.screenshotsNow().ocrEnabled) {
+            runCatching { dao.setOcr(id, Ocr.read(bitmap)) }.onFailure { Log.w("MollyHub", "OCR failed", it) }
+            ocrBacklog(5) // pick up anything an earlier failure left behind
+        }
         return id
     }
 

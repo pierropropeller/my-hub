@@ -12,7 +12,7 @@ import app.mollyhub.data.SettingsStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val PARSER_VERSION = 2
+private const val PARSER_VERSION = 3
 
 class TimelineRepository(
     private val context: Context,

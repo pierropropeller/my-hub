@@ -23,6 +23,19 @@ data class ParsedNotification(
 )
 
 object NotificationDedupe {
+    const val RECENT_WINDOW_MS = 10 * 60_000L
+
+    /** Drops messages (same sender and text) already stored in one of [recentJson]. */
+    fun withoutRecent(messages: List<Msg>, recentJson: List<String?>): List<Msg> {
+        if (messages.isEmpty()) return messages
+        val seen = recentJson.flatMap { fromJson(it) }.map { it.sender to it.text }.toHashSet()
+        return messages.filter { (it.sender to it.text) !in seen }
+    }
+
+    /** A plain (non-chat) notification showing exactly what an earlier one showed. */
+    fun sameText(title: String?, text: String?, bigText: String?, p: ParsedNotification): Boolean =
+        (p.text != null || p.bigText != null) && title == p.title && text == p.text && bigText == p.bigText
+
     /**
      * Chat apps re-post the whole MessagingStyle history every time a new message arrives.
      * Keep only the messages newer than the newest one we already stored for this key.

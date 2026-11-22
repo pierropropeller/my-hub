@@ -246,14 +246,20 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         },
 
         Tool("screenshot_get", "Get a screenshot", "One screenshot as an image (downscaled), plus its OCR text.",
-            schema("id" to int("截圖 id（從 screenshots_list 取得）"), "max_side" to int("長邊像素上限，預設 1280"), required = listOf("id"))) { a ->
+            schema("id" to int("截圖 id（從 screenshots_list 取得）"), "max_side" to int("長邊像素上限，預設 1000"), required = listOf("id"))) { a ->
             val s = c.db.screenshots().get(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這張截圖")
             val path = s.path ?: return@Tool ToolResult.error("這張截圖已從手機刪除（可能還在 Notion）")
             val bmp = BitmapFactory.decodeFile(path) ?: return@Tool ToolResult.error("讀不到圖片檔")
-            val max = a.optInt("max_side", 1280).coerceIn(256, 2400)
+            val max = a.optInt("max_side", 1000).coerceIn(256, 2400)
             val scale = minOf(1f, max.toFloat() / maxOf(bmp.width, bmp.height))
             val out = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-            val bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+            // Keep the reply small: large bodies came back as 502 through the tunnel.
+            var quality = 80
+            var bytes: ByteArray
+            do {
+                bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+                quality -= 15
+            } while (bytes.size > 250_000 && quality >= 35)
             val content = JSONArray()
                 .put(JSONObject().put("type", "text").put("text", "${t(s.takenAt)} · ${s.appLabel ?: "?"} · ${s.trigger}" + (s.ocrText?.let { "\n\nOCR:\n$it" } ?: "")))
                 .put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
