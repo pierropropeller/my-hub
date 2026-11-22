@@ -12,6 +12,8 @@ import app.mollyhub.data.SettingsStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private const val PARSER_VERSION = 2
+
 class TimelineRepository(
     private val context: Context,
     db: MollyDb,
@@ -32,6 +34,13 @@ class TimelineRepository(
      * back-filled on the next sync. First run reads the last 7 days.
      */
     suspend fun sync(force: Boolean = false) = lock.withLock {
+        // Sessions written by an older, buggier parser are rebuilt from the system's own events.
+        if (settings.timelineParserVersion() < PARSER_VERSION) {
+            dao.clearSessions()
+            dao.clearEvents()
+            settings.clearTimelineCursor()
+            settings.setTimelineParserVersion(PARSER_VERSION)
+        }
         val now = System.currentTimeMillis()
         if (!force && now - settings.lastTimelineSync() < 5 * 60_000) return@withLock
         val usm = context.getSystemService(UsageStatsManager::class.java) ?: return@withLock
@@ -41,7 +50,7 @@ class TimelineRepository(
         val e = UsageEvents.Event()
         while (it.hasNextEvent()) {
             it.getNextEvent(e)
-            raw += UsageEventParser.RawEvent(e.timeStamp, e.eventType, e.packageName)
+            raw += UsageEventParser.RawEvent(e.timeStamp, e.eventType, e.packageName, e.className)
         }
         // queryEvents returns nothing without usage access; don't move the cursor then.
         if (raw.isEmpty()) return@withLock

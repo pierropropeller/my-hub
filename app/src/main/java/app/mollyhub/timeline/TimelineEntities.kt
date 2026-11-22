@@ -56,6 +56,12 @@ interface TimelineDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertGap(g: HubGapEntity)
 
+    @Query("DELETE FROM app_sessions")
+    suspend fun clearSessions()
+
+    @Query("DELETE FROM device_events")
+    suspend fun clearEvents()
+
     /** Sessions overlapping [from, to). */
     @Query("SELECT * FROM app_sessions WHERE endAt > :from AND startAt < :to ORDER BY startAt DESC")
     fun observeSessions(from: Long, to: Long): Flow<List<AppSessionEntity>>

@@ -30,6 +30,11 @@ class SettingsStore(private val context: Context) {
     private val listenerDownAtKey = longPreferencesKey("listener_down_at")
     private val lastTimelineSyncKey = longPreferencesKey("last_timeline_sync")
 
+    private val timelineParserKey = androidx.datastore.preferences.core.intPreferencesKey("timeline_parser_version")
+    suspend fun timelineParserVersion(): Int = context.dataStore.data.first()[timelineParserKey] ?: 1
+    suspend fun setTimelineParserVersion(v: Int) = context.dataStore.edit { it[timelineParserKey] = v }
+    suspend fun clearTimelineCursor() = context.dataStore.edit { it.remove(timelineCursorKey) }
+
     suspend fun timelineCursor(): Long? = context.dataStore.data.first()[timelineCursorKey]
     suspend fun setTimelineCursor(v: Long) = context.dataStore.edit { it[timelineCursorKey] = v }
     suspend fun lastExitHandled(): Long? = context.dataStore.data.first()[lastExitHandledKey]
