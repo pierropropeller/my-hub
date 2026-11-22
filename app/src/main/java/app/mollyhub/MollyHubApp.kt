@@ -15,6 +15,9 @@ class MollyHubApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        appScope.launch { container.notifications.ensureDefaultCategories() }
+        appScope.launch {
+            container.notifications.ensureDefaultCategories()
+            container.notifications.applyPresets()
+        }
     }
 }
