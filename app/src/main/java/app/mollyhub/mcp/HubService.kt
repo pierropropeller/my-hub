@@ -36,6 +36,7 @@ class HubService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        HubCrashGuard.serverStartedAt = System.currentTimeMillis()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "MCP 伺服器", NotificationManager.IMPORTANCE_MIN).apply {
             description = "MollyHub MCP 伺服器運作中時常駐顯示"
@@ -48,19 +49,28 @@ class HubService : Service() {
             container.config.ensureHubSecrets()
             container.config.hub.map { it.port }.distinctUntilChanged().collect { port ->
                 server?.stop()
+                server = null
                 val startedAt = System.currentTimeMillis()
+                if (!portFree(port)) {
+                    val msg = "連接埠 $port 已被佔用（舊的 Termux 版還在跑嗎？）"
+                    status.value = HubRuntime(false, port, 0, msg)
+                    update("MCP 伺服器未啟動：$msg")
+                    return@collect
+                }
                 try {
                     val tools = McpTools(applicationContext, container, startedAt)
                     val oauth = OAuthState(File(filesDir, "oauth-store.json"))
                     var cfg = container.config.hubNow()
                     scope.launch { container.config.hub.collect { cfg = it } }
+                    HubCrashGuard.serverStartedAt = startedAt
                     server = McpHttpServer({ cfg }, oauth, tools.tools, versionName()).also { it.start(port) }
                     status.value = HubRuntime(true, port, startedAt)
                     update("MCP 伺服器運作中 · 127.0.0.1:$port")
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Log.w("MollyHub", "MCP server failed to start", e)
-                    status.value = HubRuntime(false, port, 0, e.message ?: e.javaClass.simpleName)
-                    update("MCP 伺服器啟動失敗：${e.message}")
+                    val msg = HubCrashGuard.describe(e)
+                    status.value = HubRuntime(false, port, 0, msg)
+                    update("MCP 伺服器啟動失敗：$msg")
                 }
             }
         }
@@ -74,6 +84,11 @@ class HubService : Service() {
         scope.cancel()
         super.onDestroy()
     }
+
+    private fun portFree(port: Int): Boolean = try {
+        java.net.ServerSocket().use { it.reuseAddress = true; it.bind(java.net.InetSocketAddress("127.0.0.1", port)) }
+        true
+    } catch (e: Exception) { false }
 
     private fun versionName() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
 
@@ -95,7 +110,10 @@ class HubService : Service() {
         val status = MutableStateFlow(HubRuntime())
         val runtime: StateFlow<HubRuntime> get() = status
 
-        fun start(context: Context) = context.startForegroundService(Intent(context, HubService::class.java))
+        fun start(context: Context) {
+            try { context.startForegroundService(Intent(context, HubService::class.java)) }
+            catch (e: Exception) { Log.w("MollyHub", "can't start hub service", e); status.value = HubRuntime(error = e.message) }
+        }
         fun stop(context: Context) = context.stopService(Intent(context, HubService::class.java))
     }
 }

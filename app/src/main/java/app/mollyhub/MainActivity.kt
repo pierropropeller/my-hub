@@ -1,6 +1,8 @@
 package app.mollyhub
 
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
@@ -66,6 +68,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         val container = (application as MollyHubApp).container
+        // Start the MCP server from the foreground (Android blocks it from the background).
+        lifecycleScope.launch {
+            if (container.config.hubNow().serverEnabled && !app.mollyhub.mcp.HubService.status.value.running) app.mollyhub.mcp.HubService.start(this@MainActivity)
+        }
         setContent { MollyHubTheme { Root(container) } }
     }
 }
