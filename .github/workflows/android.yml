@@ -2,7 +2,6 @@ name: Android
 
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -29,12 +28,12 @@ jobs:
         with:
           name: MollyHub-apk
           path: MollyHub.apk
-      # On main, refresh a "latest" release so the APK can be downloaded straight from the phone.
+      # On the default branch, refresh a "latest" release so the APK can be downloaded straight from the phone.
       - name: Publish latest release
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest MollyHub.apk --title "MollyHub (latest main)" \
+          gh release create latest MollyHub.apk --title "MollyHub (latest)" \
             --notes "Built from ${GITHUB_SHA::7}. Install over the previous version; your data is kept." --latest

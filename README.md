@@ -11,7 +11,7 @@
 
 ## 安裝
 
-1. 到 GitHub 的 **Releases → latest** 下載 `MollyHub.apk`（每次合併到 `main` 會自動重建）。
+1. 到 GitHub 的 **Releases → latest** 下載 `MollyHub.apk`（每次合併到預設分支會自動重建）。
    PR 的建置可以在 Actions 頁面的 artifact 下載。
 2. 在手機上安裝。之後的新版本直接覆蓋安裝即可，資料會保留。
 3. 打開 app → 設定 → 通知存取 → 允許「MollyHub 通知記錄」。
