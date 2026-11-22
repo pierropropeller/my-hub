@@ -3,8 +3,11 @@ package app.mollyhub
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Notifications
@@ -55,7 +58,11 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Always light status-bar icons: the app is dark even when the phone is in light mode.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
         val container = (application as MollyHubApp).container
         setContent { MollyHubTheme { Root(container) } }
     }
@@ -97,9 +104,9 @@ private fun Root(container: AppContainer) {
             }
         },
     ) { pad ->
-        NavHost(nav, startDestination = Tab.Notifications.route, modifier = Modifier.padding(pad)) {
+        NavHost(nav, startDestination = Tab.Notifications.route, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())) {
             composable(Tab.Hub.route) {
-                EmptyState(Icons.Outlined.Cable, "MCP 連線（第四階段）", "之後會在這裡開關 MollyHub MCP 伺服器、設定 Cloudflare 通道和存取金鑰，並加入其他自架 MCP。")
+                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.Cable, title = "MCP 連線（第四階段）", body = "之後會在這裡開關 MollyHub MCP 伺服器、設定 Cloudflare 通道和存取金鑰，並加入其他自架 MCP。")
             }
             navigation(startDestination = "notif/list", route = Tab.Notifications.route) {
                 composable("notif/list") {
@@ -113,10 +120,10 @@ private fun Root(container: AppContainer) {
                 }
             }
             composable(Tab.Screenshots.route) {
-                EmptyState(Icons.Outlined.CameraAlt, "截圖（第二階段）", "開啟指定 App 時、前景每隔幾分鐘、或每天固定時間自動截圖，可選擇在手機上做文字辨識。")
+                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.CameraAlt, title = "截圖（第二階段）", body = "開啟指定 App 時、前景每隔幾分鐘、或每天固定時間自動截圖，可選擇在手機上做文字辨識。")
             }
             composable(Tab.Timeline.route) {
-                EmptyState(Icons.Outlined.Timeline, "App 時間線（第二階段）", "記錄每個 App 的開啟時間與使用時長、鎖屏與解鎖，以及 MollyHub 停止運作的空檔。")
+                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.Timeline, title = "App 時間線（第二階段）", body = "記錄每個 App 的開啟時間與使用時長、鎖屏與解鎖，以及 MollyHub 停止運作的空檔。")
             }
             composable(Tab.Settings.route) { SettingsScreen(container.settings) }
         }
