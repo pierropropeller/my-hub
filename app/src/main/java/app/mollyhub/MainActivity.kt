@@ -44,6 +44,8 @@ import app.mollyhub.ui.notifications.CategoriesScreen
 import app.mollyhub.ui.notifications.NotificationsScreen
 import app.mollyhub.ui.notifications.NotificationsViewModel
 import app.mollyhub.ui.settings.SettingsScreen
+import app.mollyhub.ui.timeline.TimelineScreen
+import app.mollyhub.ui.timeline.TimelineViewModel
 import app.mollyhub.ui.theme.Molly
 import app.mollyhub.ui.theme.MollyHubTheme
 
@@ -106,7 +108,7 @@ private fun Root(container: AppContainer) {
     ) { pad ->
         NavHost(nav, startDestination = Tab.Notifications.route, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())) {
             composable(Tab.Hub.route) {
-                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.Cable, title = "MCP 連線（第四階段）", body = "之後會在這裡開關 MollyHub MCP 伺服器、設定 Cloudflare 通道和存取金鑰，並加入其他自架 MCP。")
+                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.Cable, title = "MCP 連線（第五階段）", body = "之後會在這裡開關 MollyHub MCP 伺服器、設定 Cloudflare 通道和存取金鑰，並加入其他自架 MCP。")
             }
             navigation(startDestination = "notif/list", route = Tab.Notifications.route) {
                 composable("notif/list") {
@@ -120,10 +122,13 @@ private fun Root(container: AppContainer) {
                 }
             }
             composable(Tab.Screenshots.route) {
-                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.CameraAlt, title = "截圖（第二階段）", body = "開啟指定 App 時、前景每隔幾分鐘、或每天固定時間自動截圖，可選擇在手機上做文字辨識。")
+                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.CameraAlt, title = "截圖（第三階段）", body = "開啟指定 App 時、前景每隔幾分鐘、或每天固定時間自動截圖，可選擇在手機上做文字辨識。")
             }
             composable(Tab.Timeline.route) {
-                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.Timeline, title = "App 時間線（第二階段）", body = "記錄每個 App 的開啟時間與使用時長、鎖屏與解鎖，以及 MollyHub 停止運作的空檔。")
+                val vm: TimelineViewModel = viewModel(factory = viewModelFactory {
+                    initializer { TimelineViewModel(container.timeline) }
+                })
+                TimelineScreen(vm)
             }
             composable(Tab.Settings.route) { SettingsScreen(container.settings) }
         }
