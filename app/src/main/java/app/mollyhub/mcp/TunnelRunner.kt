@@ -39,8 +39,15 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
             val started = System.currentTimeMillis()
             state.value = TunnelState("connecting", "連線中…", state.value.log)
             try {
-                val pb = ProcessBuilder(bin.absolutePath, "tunnel", "--no-autoupdate", "--edge-ip-version", "auto",
-                    "--metrics", "127.0.0.1:0", "--url", "http://localhost:$port", "run")
+                // Android has no /etc/resolv.conf, so cloudflared's own DNS lookups fail.
+                // Resolve Cloudflare's edge with the phone's resolver and hand over the addresses.
+                val edges = edgeAddresses()
+                if (edges.isEmpty()) throw java.io.IOException("查不到 Cloudflare 的位址（網路沒通？）")
+                val args = mutableListOf(bin.absolutePath, "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:0",
+                    "--url", "http://127.0.0.1:$port")
+                edges.forEach { args += listOf("--edge", it) }
+                args += "run"
+                val pb = ProcessBuilder(args)
                     .redirectErrorStream(true)
                     .directory(context.filesDir)
                 pb.environment().apply {
@@ -64,6 +71,15 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(300_000L)
         }
+    }
+
+    private fun edgeAddresses(): List<String> {
+        val all = listOf("region1.v2.argotunnel.com", "region2.v2.argotunnel.com").flatMap { host ->
+            runCatching { java.net.InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
+        }
+        val v4 = all.filterIsInstance<java.net.Inet4Address>().map { "${it.hostAddress}:7844" }
+        val v6 = all.filterIsInstance<java.net.Inet6Address>().map { "[${it.hostAddress?.substringBefore('%')}]:7844" }
+        return (v4.ifEmpty { v6 }).distinct().take(8)
     }
 
     private fun onLine(raw: String) {
