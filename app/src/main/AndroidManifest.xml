@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- App timeline, lock/unlock. Granted by the user in Settings → Usage access. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- Needed to resolve labels/icons of every app that posts a notification. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"

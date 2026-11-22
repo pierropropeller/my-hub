@@ -68,6 +68,7 @@ import app.mollyhub.notifications.NotificationDedupe
 import app.mollyhub.ui.common.AppIcon
 import app.mollyhub.ui.common.EmptyState
 import app.mollyhub.ui.common.Permissions
+import app.mollyhub.ui.common.WeekStrip
 import app.mollyhub.ui.theme.Molly
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -76,7 +77,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-private val weekdays = listOf("一", "二", "三", "四", "五", "六", "日")
 
 private fun NotificationEntity.time(): String =
     Instant.ofEpochMilli(postedAt).atZone(ZoneId.systemDefault()).format(timeFmt)
@@ -205,57 +205,6 @@ private fun PermissionBanner(onGrant: () -> Unit) {
                 Text("在系統設定中允許「MollyHub 通知記錄」。", color = Molly.OnPinkContainer, style = MaterialTheme.typography.bodySmall)
             }
             Button(onClick = onGrant) { Text("前往開啟") }
-        }
-    }
-}
-
-@Composable
-private fun WeekStrip(
-    selected: LocalDate,
-    week: List<LocalDate>,
-    counts: Map<LocalDate, Int>,
-    onPick: (LocalDate) -> Unit,
-    onShift: (Long) -> Unit,
-) {
-    val today = LocalDate.now()
-    Column(Modifier.padding(horizontal = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onShift(-1) }) { Icon(Icons.Outlined.ChevronLeft, "上一週") }
-            Text(
-                "${selected.year} 年 ${selected.monthValue} 月",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f),
-            )
-            if (selected != today) {
-                Text("回到今天", color = Molly.Pink, modifier = Modifier.clickable { onPick(today) }.padding(8.dp))
-            }
-            IconButton(onClick = { onShift(1) }, enabled = week.last() < today) { Icon(Icons.Outlined.ChevronRight, "下一週") }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            week.forEachIndexed { i, d ->
-                val isSel = d == selected
-                val future = d > today
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSel) Molly.PinkContainer else Molly.Bg)
-                        .clickable(enabled = !future) { onPick(d) }
-                        .padding(vertical = 8.dp),
-                ) {
-                    Text(weekdays[i], style = MaterialTheme.typography.labelSmall, color = Molly.TextDim)
-                    Text(
-                        "${d.dayOfMonth}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = when { isSel -> Molly.OnPinkContainer; future -> Molly.Outline; d == today -> Molly.Pink; else -> Molly.Text },
-                    )
-                    Box(
-                        Modifier.padding(top = 3.dp).size(5.dp).clip(CircleShape)
-                            .background(if ((counts[d] ?: 0) > 0) Molly.Pink else Molly.Bg)
-                    )
-                }
-            }
         }
     }
 }

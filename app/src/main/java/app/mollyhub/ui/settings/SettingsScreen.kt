@@ -52,8 +52,10 @@ fun SettingsScreen(settings: SettingsStore) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var notifGranted by remember { mutableStateOf(Permissions.notificationAccessGranted(context)) }
+    var usageGranted by remember { mutableStateOf(Permissions.usageAccessGranted(context)) }
     LifecycleResumeEffect(Unit) {
         notifGranted = Permissions.notificationAccessGranted(context)
+        usageGranted = Permissions.usageAccessGranted(context)
         onPauseOrDispose { }
     }
     val recordUnc by settings.recordUncategorized.collectAsState(initial = true)
@@ -66,8 +68,10 @@ fun SettingsScreen(settings: SettingsStore) {
             PermissionRow(Icons.Outlined.Notifications, "通知存取", "記錄所有 App 的通知", notifGranted, enabled = true) {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            PermissionRow(Icons.Outlined.BarChart, "使用情況存取", "App 時間線與鎖屏記錄（下一階段）", null, enabled = false) {}
-            PermissionRow(Icons.Outlined.AccessibilityNew, "無障礙服務", "自動截圖（下一階段）", null, enabled = false) {}
+            PermissionRow(Icons.Outlined.BarChart, "使用情況存取", "App 時間線、鎖屏與解鎖記錄", usageGranted, enabled = true) {
+                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            PermissionRow(Icons.Outlined.AccessibilityNew, "無障礙服務", "自動截圖（第三階段）", null, enabled = false) {}
 
             Section("通知記錄")
             Toggle("記錄未分類的通知", "關閉後，未分類 App 的通知不儲存也不同步", recordUnc) { scope.launch { settings.setRecordUncategorized(it) } }
@@ -75,7 +79,7 @@ fun SettingsScreen(settings: SettingsStore) {
 
             Section("Notion 同步")
             Text(
-                "第三階段接上：填入 Internal Integration Token，再貼上通知資料庫與每日截圖資料庫的連結。",
+                "第四階段接上：填入 Internal Integration Token，再貼上通知資料庫與每日截圖資料庫的連結。",
                 style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )

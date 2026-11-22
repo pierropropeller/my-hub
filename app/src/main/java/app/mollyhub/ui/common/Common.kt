@@ -73,6 +73,14 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 }
 
 object Permissions {
+    fun usageAccessGranted(context: Context): Boolean {
+        val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+        val mode = ops.unsafeCheckOpNoThrow(
+            android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName,
+        )
+        return mode == android.app.AppOpsManager.MODE_ALLOWED
+    }
+
     fun notificationAccessGranted(context: Context): Boolean {
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
         val me = ComponentName(context, NotificationLogService::class.java)

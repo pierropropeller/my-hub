@@ -18,6 +18,8 @@ class MollyHubApp : Application() {
         appScope.launch {
             container.notifications.ensureDefaultCategories()
             container.notifications.applyPresets()
+            container.timeline.recordProcessGaps()
+            container.timeline.sync(force = true)
         }
     }
 }

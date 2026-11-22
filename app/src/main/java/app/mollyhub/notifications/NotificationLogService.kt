@@ -18,15 +18,26 @@ class NotificationLogService : NotificationListenerService() {
     // Serialize writes so the "is this new?" check and the insert don't race for the same key.
     private val mutex = Mutex()
 
+    private val container get() = (application as MollyHubApp).container
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val repo = (application as MollyHubApp).container.notifications
         scope.launch {
             try {
-                mutex.withLock { repo.record(sbn) }
+                mutex.withLock { container.notifications.record(sbn) }
+                // Piggy-back the timeline sync on notification traffic (throttled inside).
+                container.timeline.sync()
             } catch (e: Exception) {
                 Log.w("MollyHub", "failed to record notification ${sbn.key}", e)
             }
         }
+    }
+
+    override fun onListenerConnected() {
+        scope.launch { runCatching { container.timeline.listenerConnected(); container.timeline.sync() } }
+    }
+
+    override fun onListenerDisconnected() {
+        scope.launch { runCatching { container.timeline.listenerDisconnected() } }
     }
 
     override fun onDestroy() {
