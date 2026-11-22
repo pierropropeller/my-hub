@@ -32,6 +32,7 @@ class HubService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var server: McpHttpServer? = null
     @Volatile private var hubPort = 8787
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private val tunnel by lazy { TunnelRunner(applicationContext, scope) { hubPort } }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -47,6 +48,15 @@ class HubService : Service() {
         startForeground(1, buildNotification("啟動中…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
         val container = (application as MollyHubApp).container
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        netCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+            private var current: android.net.Network? = null
+            override fun onAvailable(network: android.net.Network) {
+                val prev = current
+                current = network
+                if (prev != null && prev != network) tunnel.networkChanged()
+            }
+        }.also { cm.registerDefaultNetworkCallback(it) }
         scope.launch {
             container.config.hub.map { it.port to it.tunnelToken }.distinctUntilChanged().collect { (p, t) -> hubPort = p; tunnel.apply(t, force = true) }
         }
@@ -84,6 +94,7 @@ class HubService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        netCallback?.let { runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         tunnel.stop()
         server?.stop()
         status.value = HubRuntime()

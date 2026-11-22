@@ -21,6 +21,7 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
     private var job: Job? = null
     @Volatile private var process: Process? = null
     private var token: String? = null
+    @Volatile private var kicked = false
 
     fun apply(newToken: String, force: Boolean = false) {
         if (newToken == token && !force) return
@@ -46,6 +47,8 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
                 val args = mutableListOf(bin.absolutePath, "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:0",
                     "--url", "http://127.0.0.1:$port")
                 edges.forEach { args += listOf("--edge", it) }
+                // HTTP/2 over TCP survives VPNs and network switches better than QUIC (UDP).
+                args += listOf("--protocol", "http2")
                 args += "run"
                 val pb = ProcessBuilder(args)
                     .redirectErrorStream(true)
@@ -68,7 +71,9 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
             if (!scope.isActive || this.token != token) return
             if (System.currentTimeMillis() - started > 120_000) backoff = 5_000L
             state.value = state.value.copy(state = "error", detail = state.value.detail?.takeIf { state.value.state == "error" } ?: "連線中斷，${backoff / 1000} 秒後重試")
-            delay(backoff)
+            var waited = 0L
+            while (waited < backoff && !kicked) { delay(1_000); waited += 1_000 }
+            if (kicked) { backoff = 5_000L; kicked = false; continue }
             backoff = (backoff * 2).coerceAtMost(300_000L)
         }
     }
@@ -88,6 +93,8 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
         append(line)
         when {
             "Registered tunnel connection" in line -> state.value = state.value.copy(state = "connected", detail = "已連上 Cloudflare")
+            "Connection terminated" in line || "Unregistered tunnel connection" in line || "Retrying connection" in line ->
+                state.value = state.value.copy(state = "connecting", detail = "重新連線中…")
             "Unauthorized" in line || "Invalid tunnel secret" in line || "token" in line.lowercase() && "invalid" in line.lowercase() ->
                 state.value = state.value.copy(state = "error", detail = "通道金鑰無效，請重新貼上")
             line.startsWith("ERR") && state.value.state != "connected" ->
@@ -97,6 +104,14 @@ class TunnelRunner(private val context: Context, private val scope: CoroutineSco
 
     private fun append(line: String) {
         state.value = state.value.copy(log = (state.value.log + line).takeLast(40))
+    }
+
+    /** The phone switched networks (Wi-Fi ↔ data, VPN on/off): reconnect right away. */
+    fun networkChanged() {
+        if (token.isNullOrBlank()) return
+        append("網路切換，重新連線")
+        kicked = true
+        process?.destroy()
     }
 
     fun stop() {
