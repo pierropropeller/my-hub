@@ -1,0 +1,263 @@
+package app.mollyhub.mcp
+
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.BatteryManager
+import android.util.Base64
+import app.mollyhub.AppContainer
+import app.mollyhub.notifications.NotificationDedupe
+import app.mollyhub.ui.common.Permissions
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+class ToolResult(val content: JSONArray, val structured: JSONObject? = null, val isError: Boolean = false) {
+    companion object {
+        fun text(s: String) = ToolResult(JSONArray().put(JSONObject().put("type", "text").put("text", s)))
+        fun json(o: JSONObject) = ToolResult(JSONArray().put(JSONObject().put("type", "text").put("text", o.toString())), o)
+        fun error(s: String) = ToolResult(JSONArray().put(JSONObject().put("type", "text").put("text", s)), isError = true)
+    }
+}
+
+class Tool(
+    val name: String,
+    val title: String,
+    val description: String,
+    val inputSchema: JSONObject,
+    val handler: suspend (JSONObject) -> ToolResult,
+)
+
+/** All MCP tools. Read-only: nothing here changes data on the phone. */
+class McpTools(private val context: Context, private val c: AppContainer, private val startedAt: Long) {
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+    private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    private fun t(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(fmt)
+
+    /** Accepts "2026-11-21", "2026-11-21 08:30", ISO-8601 with offset, or epoch ms. */
+    private fun parseTime(v: String?, default: Long): Long {
+        if (v.isNullOrBlank()) return default
+        v.toLongOrNull()?.let { return it }
+        runCatching { return OffsetDateTime.parse(v).toInstant().toEpochMilli() }
+        runCatching { return LocalDateTime.parse(v.replace(' ', 'T')).atZone(zone).toInstant().toEpochMilli() }
+        runCatching { return LocalDate.parse(v).atStartOfDay(zone).toInstant().toEpochMilli() }
+        throw IllegalArgumentException("看不懂的時間：$v（用 2026-11-21、2026-11-21 08:30 或 ISO-8601）")
+    }
+
+    private fun dayRange(date: String?): Pair<Long, Long> {
+        val d = if (date.isNullOrBlank()) LocalDate.now(zone) else LocalDate.parse(date)
+        return d.atStartOfDay(zone).toInstant().toEpochMilli() to d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+
+    private fun schema(vararg props: Pair<String, JSONObject>, required: List<String> = emptyList()) =
+        JSONObject().put("type", "object").put("properties", JSONObject().apply { props.forEach { (k, v) -> put(k, v) } })
+            .put("required", JSONArray(required)).put("additionalProperties", false)
+
+    private fun str(desc: String) = JSONObject().put("type", "string").put("description", desc)
+    private fun int(desc: String) = JSONObject().put("type", "integer").put("description", desc)
+    private fun bool(desc: String) = JSONObject().put("type", "boolean").put("description", desc)
+
+    private val sinceP = "since" to str("開始時間（含）。例：2026-11-21 或 2026-11-21 08:00。預設：24 小時前")
+    private val untilP = "until" to str("結束時間（不含）。預設：現在")
+
+    val tools: List<Tool> = listOf(
+        Tool("hub_ping", "Hub Ping", "Liveness check: when the MollyHub server started, uptime, and the phone's current time and time zone.", schema()) {
+            val now = System.currentTimeMillis()
+            ToolResult.json(JSONObject().put("server_started_at", t(startedAt)).put("uptime_seconds", (now - startedAt) / 1000)
+                .put("now", t(now)).put("time_zone", zone.id))
+        },
+
+        Tool("hub_status", "Hub Status",
+            "What MollyHub can see right now: granted permissions, record counts, latest notification time, battery, and MollyHub downtime gaps in the last 7 days. Call this first when something seems missing.",
+            schema()) {
+            val now = System.currentTimeMillis()
+            val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            val gaps = c.db.timeline().gaps(now - 7 * 86_400_000L, now)
+            val shot = c.config.screenshotsNow()
+            ToolResult.json(JSONObject()
+                .put("now", t(now)).put("time_zone", zone.id)
+                .put("permissions", JSONObject()
+                    .put("notification_access", Permissions.notificationAccessGranted(context))
+                    .put("usage_access", Permissions.usageAccessGranted(context))
+                    .put("screenshot_accessibility_service", Permissions.screenshotServiceEnabled(context)))
+                .put("notifications_stored", c.db.notifications().count())
+                .put("latest_notification_at", c.db.notifications().lastPostedAt()?.let(::t) ?: JSONObject.NULL)
+                .put("screenshots_stored", c.db.screenshots().count())
+                .put("screenshot_rules", JSONObject().put("enabled", shot.enabled).put("on_open_apps", JSONArray(shot.onOpenApps.toList()))
+                    .put("interval_minutes", shot.intervalMinutes).put("daily_times", JSONArray(shot.dailyTimes.toList())).put("ocr", shot.ocrEnabled))
+                .put("battery_percent", if (level >= 0) level * 100 / scale else JSONObject.NULL).put("charging", plugged)
+                .put("gaps_last_7_days", JSONArray().apply {
+                    gaps.forEach { put(JSONObject().put("from", t(it.startAt)).put("to", t(it.endAt)).put("reason", it.reason)) }
+                }))
+        },
+
+        Tool("notifications_search", "Search notifications",
+            "Notifications MollyHub recorded (it can't see ones from before it was installed or while it was stopped — see hub_status gaps). " +
+                "Chat apps store only the new messages of each post. Newest first.",
+            schema(sinceP, untilP,
+                "app" to str("App 名稱或套件名，例如 WhatsApp 或 com.whatsapp"),
+                "category" to str("分類名稱，例如 聊天、帳單與金融"),
+                "text" to str("在標題／內文中搜尋的文字"),
+                "limit" to int("最多幾筆，預設 50，上限 500"))) { a ->
+            val now = System.currentTimeMillis()
+            val from = parseTime(a.optString("since"), now - 86_400_000L)
+            val to = parseTime(a.optString("until"), now + 1)
+            val cats = c.db.categories().all()
+            val catName = cats.associate { it.id to it.name }
+            val catId = a.optString("category").takeIf { it.isNotBlank() }?.let { n ->
+                cats.firstOrNull { it.name == n }?.id ?: return@Tool ToolResult.error("沒有這個分類：$n。可用：${cats.joinToString("、") { it.name }}")
+            }
+            val app = a.optString("app").takeIf { it.isNotBlank() }
+            val text = a.optString("text").takeIf { it.isNotBlank() }?.let { "%$it%" }
+            val rows = c.db.notifications().search(from, to, app, catId, text, a.optInt("limit", 50).coerceIn(1, 500))
+            ToolResult.json(JSONObject().put("count", rows.size).put("notifications", JSONArray().apply {
+                rows.forEach { n ->
+                    put(JSONObject().put("id", n.id).put("time", t(n.postedAt)).put("app", n.appLabel).put("package", n.packageName)
+                        .put("category", catName[n.categoryId] ?: JSONObject.NULL)
+                        .put("title", n.conversationTitle ?: n.title ?: JSONObject.NULL)
+                        .put("text", n.bigText ?: n.text ?: JSONObject.NULL)
+                        .apply {
+                            val msgs = NotificationDedupe.fromJson(n.messagesJson)
+                            if (msgs.isNotEmpty()) put("messages", JSONArray().apply {
+                                msgs.forEach { m -> put(JSONObject().put("sender", m.sender ?: "我").put("text", m.text).put("time", t(m.time))) }
+                            })
+                            if (n.isGroupConversation) put("group_chat", true)
+                        })
+                }
+            }))
+        },
+
+        Tool("notification_categories", "Notification categories", "The notification categories and which apps are in each.", schema()) {
+            val cats = c.db.categories().all()
+            val apps = c.db.apps().all()
+            ToolResult.json(JSONObject().put("categories", JSONArray().apply {
+                cats.forEach { cat ->
+                    put(JSONObject().put("name", cat.name).put("sync_to_notion", cat.syncToNotion).put("apps", JSONArray(
+                        apps.filter { (it.manualCategoryId ?: it.autoCategoryId) == cat.id }.map { it.label })))
+                }
+            }))
+        },
+
+        Tool("timeline_day", "App timeline for a day",
+            "One day of phone use as MollyHub computed it: screen time, unlock count, per-app totals, every foreground session, lock/unlock events and MollyHub downtime gaps.",
+            schema("date" to str("日期 YYYY-MM-DD，預設今天"))) { a ->
+            c.timeline.sync()
+            val (from, to) = dayRange(a.optString("date"))
+            val sessions = c.db.timeline().sessions(from, to)
+            val events = c.db.timeline().events(from, to)
+            fun clip(s: app.mollyhub.timeline.AppSessionEntity) = (minOf(s.endAt, to) - maxOf(s.startAt, from)).coerceAtLeast(0)
+            val totals = sessions.groupBy { it.label }.mapValues { (_, l) -> l.sumOf(::clip) }.entries.sortedByDescending { it.value }
+            ToolResult.json(JSONObject()
+                .put("date", Instant.ofEpochMilli(from).atZone(zone).toLocalDate().toString())
+                .put("screen_time_minutes", totals.sumOf { it.value } / 60_000)
+                .put("unlocks", events.count { it.type == "unlock" })
+                .put("per_app_minutes", JSONObject().apply { totals.forEach { (k, v) -> put(k, v / 60_000.0) } })
+                .put("sessions", JSONArray().apply {
+                    sessions.forEach { put(JSONObject().put("app", it.label).put("package", it.packageName).put("from", t(it.startAt)).put("to", t(it.endAt)).put("seconds", (it.endAt - it.startAt) / 1000)) }
+                })
+                .put("device_events", JSONArray().apply { events.forEach { put(JSONObject().put("time", t(it.at)).put("type", it.type)) } })
+                .put("gaps", JSONArray().apply {
+                    c.db.timeline().gaps(from, to).forEach { put(JSONObject().put("from", t(it.startAt)).put("to", t(it.endAt)).put("reason", it.reason)) }
+                }))
+        },
+
+        Tool("usage_stats_system", "System usage totals",
+            "Android's own per-app foreground totals (the numbers behind Digital Wellbeing) for a day, straight from UsageStatsManager. Use to cross-check timeline_day.",
+            schema("date" to str("日期 YYYY-MM-DD，預設今天"))) { a ->
+            val (from, to) = dayRange(a.optString("date"))
+            val usm = context.getSystemService(UsageStatsManager::class.java)
+            val stats = usm.queryAndAggregateUsageStats(from, to)
+            val pm = context.packageManager
+            val rows = stats.values.filter { it.totalTimeVisible > 0 }.sortedByDescending { it.totalTimeVisible }
+            ToolResult.json(JSONObject().put("note", "Aggregated from system buckets, which may not align exactly with local midnight.")
+                .put("apps", JSONArray().apply {
+                    rows.forEach { s ->
+                        val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(s.packageName, 0)).toString() }.getOrDefault(s.packageName)
+                        put(JSONObject().put("app", label).put("package", s.packageName)
+                            .put("visible_minutes", s.totalTimeVisible / 60_000.0)
+                            .put("foreground_minutes", s.totalTimeInForeground / 60_000.0)
+                            .put("last_used", if (s.lastTimeUsed > 0) t(s.lastTimeUsed) else JSONObject.NULL))
+                    }
+                }))
+        },
+
+        Tool("usage_events_raw", "Raw usage events",
+            "Raw UsageStatsManager events, one per line as 'time,type,package,class'. Types: 1 resumed, 2 paused, 23 stopped, 15 screen on, 16 screen off, 17 lock shown, 18 lock hidden (unlock), 26 shutdown, 27 startup. For debugging the timeline.",
+            schema(sinceP, untilP,
+                "package" to str("只看這個套件（可省略）"),
+                "types" to str("只看這些事件類型，逗號分隔，例如 15,16,17,18（可省略）"),
+                "limit" to int("最多幾行，預設 3000，上限 20000"))) { a ->
+            val now = System.currentTimeMillis()
+            val from = parseTime(a.optString("since"), now - 86_400_000L)
+            val to = parseTime(a.optString("until"), now)
+            val pkg = a.optString("package").takeIf { it.isNotBlank() }
+            val types = a.optString("types").split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+            val limit = a.optInt("limit", 3000).coerceIn(1, 20_000)
+            val usm = context.getSystemService(UsageStatsManager::class.java)
+            val it = usm.queryEvents(from, to)
+            val e = UsageEvents.Event()
+            val sb = StringBuilder("time,type,package,class\n")
+            var n = 0; var total = 0
+            while (it.hasNextEvent()) {
+                it.getNextEvent(e)
+                if (pkg != null && e.packageName != pkg) continue
+                if (types.isNotEmpty() && e.eventType !in types) continue
+                total++
+                if (n >= limit) continue
+                sb.append(t(e.timeStamp)).append('.').append("%03d".format(e.timeStamp % 1000)).append(',')
+                    .append(e.eventType).append(',').append(e.packageName ?: "").append(',').append(e.className ?: "").append('\n')
+                n++
+            }
+            if (total > n) sb.append("… truncated: $total events matched, $n shown\n")
+            ToolResult.text(sb.toString())
+        },
+
+        Tool("screenshots_list", "List screenshots",
+            "Screenshots MollyHub took, newest first, with on-device OCR text when available. Read the text first; fetch the image with screenshot_get only when needed.",
+            schema(sinceP, untilP, "app" to str("App 名稱或套件名"), "limit" to int("最多幾張，預設 30，上限 200"))) { a ->
+            val now = System.currentTimeMillis()
+            val from = parseTime(a.optString("since"), now - 86_400_000L)
+            val to = parseTime(a.optString("until"), now + 1)
+            val app = a.optString("app").takeIf { it.isNotBlank() }
+            val rows = c.db.screenshots().range(from, to, 2000)
+                .filter { app == null || it.packageName == app || it.appLabel?.contains(app, true) == true }
+                .take(a.optInt("limit", 30).coerceIn(1, 200))
+            ToolResult.json(JSONObject().put("count", rows.size).put("screenshots", JSONArray().apply {
+                rows.forEach { s ->
+                    put(JSONObject().put("id", s.id).put("time", t(s.takenAt)).put("app", s.appLabel ?: JSONObject.NULL)
+                        .put("trigger", s.trigger).put("on_phone", s.path != null).put("ocr_text", s.ocrText ?: JSONObject.NULL))
+                }
+            }))
+        },
+
+        Tool("screenshot_get", "Get a screenshot", "One screenshot as an image (downscaled), plus its OCR text.",
+            schema("id" to int("截圖 id（從 screenshots_list 取得）"), "max_side" to int("長邊像素上限，預設 1280"), required = listOf("id"))) { a ->
+            val s = c.db.screenshots().get(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這張截圖")
+            val path = s.path ?: return@Tool ToolResult.error("這張截圖已從手機刪除（可能還在 Notion）")
+            val bmp = BitmapFactory.decodeFile(path) ?: return@Tool ToolResult.error("讀不到圖片檔")
+            val max = a.optInt("max_side", 1280).coerceIn(256, 2400)
+            val scale = minOf(1f, max.toFloat() / maxOf(bmp.width, bmp.height))
+            val out = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+            val bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+            val content = JSONArray()
+                .put(JSONObject().put("type", "text").put("text", "${t(s.takenAt)} · ${s.appLabel ?: "?"} · ${s.trigger}" + (s.ocrText?.let { "\n\nOCR:\n$it" } ?: "")))
+                .put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            ToolResult(content)
+        },
+    )
+}

@@ -22,18 +22,26 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --console=plain
       - name: Build APK
         run: ./gradlew :app:assembleRelease --console=plain
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk MollyHub.apk
+      - name: Name APK after the version
+        id: apk
+        run: |
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "file=mollyhub-$VER-release.apk" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/release/app-release.apk "mollyhub-$VER-release.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: MollyHub-apk
-          path: MollyHub.apk
-      # On the default branch, refresh a "latest" release so the APK can be downloaded straight from the phone.
-      - name: Publish latest release
+          name: mollyhub-${{ steps.apk.outputs.version }}-apk
+          path: ${{ steps.apk.outputs.file }}
+      # On the default branch, publish a release per version (rebuilt in place until the version is bumped).
+      - name: Publish release
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.apk.outputs.version }}
+          FILE: ${{ steps.apk.outputs.file }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest MollyHub.apk --title "MollyHub (latest)" \
+          gh release delete "v$VER" --yes --cleanup-tag || true
+          gh release create "v$VER" "$FILE" --title "MollyHub $VER" --target "$GITHUB_SHA" \
             --notes "Built from ${GITHUB_SHA::7}. Install over the previous version; your data is kept." --latest

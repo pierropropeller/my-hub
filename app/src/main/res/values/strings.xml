@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">MollyHub</string>
     <string name="notif_service_label">MollyHub 通知記錄</string>
+    <string name="shot_service_label">MollyHub 自動截圖</string>
+    <string name="shot_service_desc">依你在 MollyHub 設定的規則自動截圖（開啟指定 App 時、前景每隔幾分鐘、每天固定時間）。截圖只存在手機上，除非你開啟 Notion 同步。</string>
 </resources>

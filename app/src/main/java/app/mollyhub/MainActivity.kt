@@ -7,7 +7,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Notifications
@@ -37,10 +36,11 @@ import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Cable
-import app.mollyhub.ui.common.EmptyState
+import app.mollyhub.ui.hub.HubScreen
 import app.mollyhub.ui.notifications.CategoriesScreen
+import app.mollyhub.ui.screenshots.ScreenshotRulesScreen
+import app.mollyhub.ui.screenshots.ScreenshotsScreen
+import app.mollyhub.ui.screenshots.ScreenshotsViewModel
 import app.mollyhub.ui.notifications.NotificationsScreen
 import app.mollyhub.ui.notifications.NotificationsViewModel
 import app.mollyhub.ui.settings.SettingsScreen
@@ -108,7 +108,7 @@ private fun Root(container: AppContainer) {
     ) { pad ->
         NavHost(nav, startDestination = Tab.Notifications.route, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())) {
             composable(Tab.Hub.route) {
-                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.Cable, title = "MCP 連線（第五階段）", body = "之後會在這裡開關 MollyHub MCP 伺服器、設定 Cloudflare 通道和存取金鑰，並加入其他自架 MCP。")
+                HubScreen(container, snackbar)
             }
             navigation(startDestination = "notif/list", route = Tab.Notifications.route) {
                 composable("notif/list") {
@@ -121,8 +121,12 @@ private fun Root(container: AppContainer) {
                     CategoriesScreen(container.notifications, container.settings, onBack = { nav.popBackStack() })
                 }
             }
-            composable(Tab.Screenshots.route) {
-                EmptyState(modifier = Modifier.statusBarsPadding(), icon = Icons.Outlined.CameraAlt, title = "截圖（第三階段）", body = "開啟指定 App 時、前景每隔幾分鐘、或每天固定時間自動截圖，可選擇在手機上做文字辨識。")
+            navigation(startDestination = "shots/grid", route = Tab.Screenshots.route) {
+                composable("shots/grid") {
+                    val vm: ScreenshotsViewModel = viewModel(factory = viewModelFactory { initializer { ScreenshotsViewModel(container) } })
+                    ScreenshotsScreen(vm, snackbar, onOpenRules = { nav.navigate("shots/rules") })
+                }
+                composable("shots/rules") { ScreenshotRulesScreen(container, onBack = { nav.popBackStack() }) }
             }
             composable(Tab.Timeline.route) {
                 val vm: TimelineViewModel = viewModel(factory = viewModelFactory {
@@ -130,7 +134,7 @@ private fun Root(container: AppContainer) {
                 })
                 TimelineScreen(vm)
             }
-            composable(Tab.Settings.route) { SettingsScreen(container.settings) }
+            composable(Tab.Settings.route) { SettingsScreen(container) }
         }
     }
 }

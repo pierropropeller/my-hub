@@ -6,6 +6,7 @@ plugins {
 }
 
 android {
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "app.mollyhub"
     compileSdk = 35
 
@@ -13,8 +14,8 @@ android {
         applicationId = "app.mollyhub"
         minSdk = 31
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.2.1"
+        versionCode = 10
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -36,7 +37,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -47,6 +48,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    packaging {
+        resources.excludes += setOf("META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties", "META-INF/*.kotlin_module")
     }
     buildFeatures {
         compose = true
@@ -73,6 +77,10 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.ktor.server.core)
+    implementation(libs.ktor.server.cio)
+    implementation(libs.androidx.work)
+    implementation(libs.mlkit.text.zh)
     testImplementation(libs.junit)
     // Android's org.json is a stub on the JVM; use the real one in unit tests.
     testImplementation(libs.org.json)

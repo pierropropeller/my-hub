@@ -1,7 +1,7 @@
 # MollyHub
 
 一個原生 Android app，把手機上發生的事情記成一份長期的本機記錄：通知、截圖、App 使用時間線。
-之後透過 MCP 開放給 LLM 查詢，並可同步一份到 Notion。
+內建 MCP 伺服器開放給 claude.ai 查詢，並可同步一份到 Notion。
 
 > 舊版 Termux + Node 的 `hub_ping` spike 已移除，程式碼留在 git 歷史中；當時的規格見
 > [docs/legacy-termux-spike-spec.md](docs/legacy-termux-spike-spec.md)。
@@ -11,7 +11,7 @@
 
 ## 安裝
 
-1. 到 GitHub 的 **Releases → latest** 下載 `MollyHub.apk`（每次合併到預設分支會自動重建）。
+1. 到 GitHub 的 **Releases**（最新一版）下載 `mollyhub-版本-release.apk`（每次合併到預設分支會自動重建）。
    PR 的建置可以在 Actions 頁面的 artifact 下載。
 2. 在手機上安裝。之後的新版本直接覆蓋安裝即可，資料會保留。
 3. 打開 app → 設定 → 通知存取 → 允許「MollyHub 通知記錄」。
@@ -37,6 +37,19 @@
 - **空檔記錄**：MollyHub 被系統關閉、當機或通知監聽中斷時，會記下從停止到恢復的時段與原因，
   顯示在時間線上。這段時間的通知無法補回。
 - **月曆**：右上角切換，顏色深淺是當天螢幕使用時間，橘點是當天有空檔。
+
+## 第三到第五階段（0.3.0）
+
+- **MCP 伺服器（Hub 頁）**：app 內建，取代舊的 Termux 版。前景服務常駐在 `127.0.0.1:8787`，開機與更新後自動啟動。
+  Cloudflare 通道照舊指到這個埠。支援 claude.ai 自訂連接器的 OAuth（Client ID／Secret＋連線密碼），
+  也接受直接用存取金鑰當 Bearer。工具全部唯讀：`hub_status`、`notifications_search`、`notification_categories`、
+  `timeline_day`、`usage_stats_system`、`usage_events_raw`、`screenshots_list`、`screenshot_get`（含圖片與 OCR）。
+  其他自架 MCP 可以記在 Hub 頁並測試連線（不轉接工具）。
+- **截圖**：開啟「MollyHub 自動截圖」無障礙服務後，依規則截圖：開啟指定 App 時、指定 App 在前景時每 N 分鐘、每天固定時間。
+  標記為安全畫面的 App 無法截圖。長按多選刪除，可選「只刪手機」或「兩邊都刪」（連 Notion 的圖片一起）。
+- **OCR**：ML Kit 中文＋英文，在手機上辨識，不上傳。
+- **Notion 同步**：設定頁填 Internal Integration Token 與兩個資料庫連結。通知一則一列（缺的欄位自動補上），
+  截圖每天一頁、一張一個圖片區塊。約每 15 分鐘，以及有新資料後一分鐘同步；分類可以設定不同步。
 
 ## 開發
 

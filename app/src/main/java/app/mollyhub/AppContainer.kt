@@ -1,9 +1,11 @@
 package app.mollyhub
 
 import android.content.Context
+import app.mollyhub.data.ConfigStore
 import app.mollyhub.data.MollyDb
 import app.mollyhub.data.NotificationRepository
 import app.mollyhub.data.SettingsStore
+import app.mollyhub.screenshots.ScreenshotRepository
 import app.mollyhub.timeline.TimelineRepository
 
 /** Hand-rolled dependency container; small enough that a DI framework isn't worth it yet. */
@@ -12,4 +14,7 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(context)
     val notifications = NotificationRepository(context, db, settings)
     val timeline = TimelineRepository(context, db, settings)
+    val config = ConfigStore(context)
+    val screenshots = ScreenshotRepository(context, db, config)
+    val notion = app.mollyhub.notion.NotionSync(context, db, config)
 }
