@@ -1,0 +1,130 @@
+package app.mollyhub.data
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.service.notification.StatusBarNotification
+import androidx.room.withTransaction
+import app.mollyhub.notifications.NotificationDedupe
+import app.mollyhub.notifications.NotificationParser
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class NotificationRepository(
+    private val context: Context,
+    private val db: MollyDb,
+    private val settings: SettingsStore,
+) {
+    private val notifications = db.notifications()
+    private val categories = db.categories()
+    private val apps = db.apps()
+
+    private val seedLock = Mutex()
+
+    suspend fun ensureDefaultCategories() = seedLock.withLock {
+        if (categories.count() > 0) return@withLock
+        categories.insertAll(
+            DefaultCategories.all.mapIndexed { i, (key, name) ->
+                CategoryEntity(name = name, sortOrder = i, systemKey = key)
+            }
+        )
+    }
+
+    /** Called from the listener service for every posted notification. */
+    suspend fun record(sbn: StatusBarNotification) {
+        if (NotificationParser.shouldIgnore(context, sbn, settings.skipOngoingNow())) return
+        ensureDefaultCategories()
+        val p = NotificationParser.parse(context, sbn)
+
+        val last = notifications.latestForKey(p.key)
+        val messages = NotificationDedupe.newMessages(p.messages, NotificationDedupe.latestMessageTime(last?.messagesJson))
+        // A messaging update whose messages we've all seen already: nothing new.
+        if (last != null && p.messages.isNotEmpty() && messages.isEmpty()) return
+        val hash = NotificationDedupe.hash(p, messages)
+        if (last != null && last.contentHash == hash) return
+
+        val (label, appInfo) = appInfo(p.packageName)
+        val autoKey = CategoryMapping.resolve(
+            p.androidCategory,
+            appInfo?.category ?: ApplicationInfo.CATEGORY_UNDEFINED,
+            appInfo != null && appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+        )
+        val all = categories.all()
+        val byKey = all.associateBy { it.systemKey }
+        val uncategorized = byKey[DefaultCategories.UNCATEGORIZED] ?: all.last()
+        val autoCategory = byKey[autoKey] ?: uncategorized
+        val now = System.currentTimeMillis()
+
+        db.withTransaction {
+            apps.touch(p.packageName, label, autoCategory.id, now)
+            val categoryId = apps.get(p.packageName)?.manualCategoryId ?: autoCategory.id
+            if (categoryId == uncategorized.id && !settings.recordUncategorizedNow()) return@withTransaction
+            notifications.insert(
+                NotificationEntity(
+                    sbnKey = p.key,
+                    packageName = p.packageName,
+                    appLabel = label,
+                    postedAt = p.postedAt,
+                    title = p.title,
+                    text = if (messages.isNotEmpty()) messages.joinToString("\n") { m -> m.text } else p.text,
+                    bigText = p.bigText,
+                    subText = p.subText,
+                    conversationTitle = p.conversationTitle,
+                    isGroupConversation = p.isGroupConversation,
+                    messagesJson = NotificationDedupe.toJson(messages),
+                    androidCategory = p.androidCategory,
+                    channelId = p.channelId,
+                    categoryId = categoryId,
+                    contentHash = hash,
+                )
+            )
+        }
+    }
+
+    private fun appInfo(pkg: String): Pair<String, ApplicationInfo?> = try {
+        val info = context.packageManager.getApplicationInfo(pkg, 0)
+        context.packageManager.getApplicationLabel(info).toString() to info
+    } catch (e: PackageManager.NameNotFoundException) {
+        pkg to null
+    }
+
+    fun observeRange(from: Long, to: Long) = notifications.observeRange(from, to)
+    fun observeCategoryCounts(from: Long, to: Long) = notifications.observeCategoryCounts(from, to)
+    fun observeDayCounts(from: Long, to: Long, offsetMs: Long) = notifications.observeDayCounts(from, to, offsetMs)
+    fun observeCategories(): Flow<List<CategoryEntity>> = categories.observeAll()
+    fun observeApps(): Flow<List<AppEntity>> = apps.observeAll()
+
+    /** Deletes and returns the rows, so the caller can offer undo. */
+    suspend fun delete(ids: List<Long>): List<NotificationEntity> = db.withTransaction {
+        val rows = notifications.byIds(ids)
+        notifications.deleteIds(ids)
+        rows
+    }
+
+    suspend fun restore(rows: List<NotificationEntity>) = notifications.insertAll(rows)
+
+    /** Move an app to a category (null = back to automatic). Past notifications follow. */
+    suspend fun setAppCategory(pkg: String, categoryId: Long?) = db.withTransaction {
+        apps.setManual(pkg, categoryId)
+        val app = apps.get(pkg) ?: return@withTransaction
+        notifications.setCategoryForPackage(pkg, categoryId ?: app.autoCategoryId)
+    }
+
+    suspend fun addCategory(name: String) {
+        val max = categories.all().maxOfOrNull { it.sortOrder } ?: 0
+        categories.insert(CategoryEntity(name = name, sortOrder = max + 1, systemKey = null))
+    }
+
+    suspend fun updateCategory(c: CategoryEntity) = categories.update(c)
+
+    /** Deleting a category moves its apps and notifications to 未分類. 未分類 itself can't be deleted. */
+    suspend fun deleteCategory(c: CategoryEntity) = db.withTransaction {
+        if (c.systemKey == DefaultCategories.UNCATEGORIZED) return@withTransaction
+        val unc = categories.all().first { it.systemKey == DefaultCategories.UNCATEGORIZED }
+        apps.clearManualFor(c.id)
+        apps.moveAuto(c.id, unc.id)
+        notifications.moveCategory(c.id, unc.id)
+        categories.delete(c.id)
+    }
+}
