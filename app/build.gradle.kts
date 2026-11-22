@@ -1,3 +1,7 @@
+import java.io.File as JFile
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -14,9 +18,13 @@ android {
         applicationId = "app.mollyhub"
         minSdk = 31
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.1"
+        versionCode = 12
+        versionName = "0.4.0"
+        // The phone is arm64; skipping other ABIs keeps the APK (and the bundled cloudflared) small.
+        ndk { abiFilters += "arm64-v8a" }
     }
+
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("cloudflared/jniLibs"))
 
     signingConfigs {
         // A fixed debug key checked into the repo, so every CI build can be
@@ -50,6 +58,8 @@ android {
         jvmTarget = "17"
     }
     packaging {
+        // Extract native libs to disk so the bundled cloudflared can be executed.
+        jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties", "META-INF/*.kotlin_module")
     }
     buildFeatures {
@@ -85,3 +95,23 @@ dependencies {
     // Android's org.json is a stub on the JVM; use the real one in unit tests.
     testImplementation(libs.org.json)
 }
+
+// Cloudflare Tunnel client, shipped inside the APK as a "native library" so Android lets the app run it.
+// Downloaded at build time (pinned + checksummed) instead of committing a 38 MB binary.
+val cloudflaredVersion = "2026.11.1"
+val cloudflaredSha256 = "b155cec3e48e489cfb8e5c602769fb8c771083018d8881d68b4d18a791567c5a"
+val fetchCloudflared by tasks.registering {
+    val out = layout.buildDirectory.file("cloudflared/jniLibs/arm64-v8a/libcloudflared.so")
+    outputs.file(out)
+    doLast {
+        val f = out.get().asFile
+        fun sha(file: JFile): String = MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes()).joinToString("") { b -> "%02x".format(b) }
+        if (f.exists() && sha(f) == cloudflaredSha256) return@doLast
+        f.parentFile.mkdirs()
+        val url = URI("https://github.com/cloudflare/cloudflared/releases/download/$cloudflaredVersion/cloudflared-linux-arm64").toURL()
+        url.openStream().use { input -> f.outputStream().use { input.copyTo(it) } }
+        check(sha(f) == cloudflaredSha256) { "cloudflared checksum mismatch" }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchCloudflared) }

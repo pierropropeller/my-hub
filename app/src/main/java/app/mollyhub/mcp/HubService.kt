@@ -31,6 +31,7 @@ data class HubRuntime(val running: Boolean = false, val port: Int = 0, val start
 class HubService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var server: McpHttpServer? = null
+    private val tunnel by lazy { TunnelRunner(applicationContext, scope) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,6 +46,9 @@ class HubService : Service() {
         startForeground(1, buildNotification("啟動中…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
         val container = (application as MollyHubApp).container
+        scope.launch {
+            container.config.hub.map { it.tunnelToken }.distinctUntilChanged().collect { tunnel.apply(it) }
+        }
         scope.launch {
             container.config.ensureHubSecrets()
             container.config.hub.map { it.port }.distinctUntilChanged().collect { port ->
@@ -79,6 +83,7 @@ class HubService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        tunnel.stop()
         server?.stop()
         status.value = HubRuntime()
         scope.cancel()

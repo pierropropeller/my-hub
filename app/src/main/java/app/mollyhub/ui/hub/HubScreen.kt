@@ -84,6 +84,7 @@ fun HubScreen(c: AppContainer, snackbar: SnackbarHostState) {
     val scope = rememberCoroutineScope()
     val saved by c.config.hub.collectAsState(initial = null)
     val runtime by HubService.status.collectAsState()
+    val tunnelState by app.mollyhub.mcp.TunnelRunner.state.collectAsState()
     val others by c.config.otherMcps.collectAsState(initial = emptyList())
     var draft by remember { mutableStateOf<HubConfig?>(null) }
     LaunchedEffect(Unit) { c.config.ensureHubSecrets() }
@@ -138,9 +139,25 @@ fun HubScreen(c: AppContainer, snackbar: SnackbarHostState) {
                 context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             }
 
-            SectionTitle("連線設定")
-            Hint("Cloudflare 通道指向 127.0.0.1:${d.port}。在 claude.ai 新增自訂連接器時，貼上下面的連接器網址、Client ID 和 Client Secret；授權頁要求的連線密碼就是存取金鑰。")
-            Field("公開網址（通道）", d.publicBaseUrl, "https://hub.example.com") { draft = d.copy(publicBaseUrl = it) }
+            SectionTitle("Cloudflare 通道")
+            Hint("MollyHub 內建 Cloudflare 通道，不需要 Termux。在 Cloudflare 建立通道後，把它給的金鑰（或整行安裝指令）貼進來，公開網址填你在 Cloudflare 設定的網址（服務指向 http://localhost:${d.port}）。")
+            Secret("通道金鑰", d.tunnelToken, { draft = d.copy(tunnelToken = it) }, { copy("通道金鑰", d.tunnelToken) }, showRegenerate = false) {}
+            if (s.tunnelToken.isNotBlank()) {
+                val (label, color) = when (tunnelState.state) {
+                    "connected" -> "通道：已連上" to Molly.Ok
+                    "connecting" -> "通道：連線中…" to Molly.TextDim
+                    "error" -> "通道：${tunnelState.detail ?: "出錯了"}" to Molly.Warn
+                    else -> (if (s.serverEnabled) "通道：等待伺服器啟動" else "通道：伺服器關閉中") to Molly.TextDim
+                }
+                Text(label, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                if (tunnelState.log.isNotEmpty()) {
+                    var showLog by remember { mutableStateOf(false) }
+                    TextButton(onClick = { showLog = !showLog }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(if (showLog) "收起記錄" else "看通道記錄") }
+                    if (showLog) Text(tunnelState.log.takeLast(15).joinToString("\n"), fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+            }
+            Field("公開網址", d.publicBaseUrl, "https://hub.example.com") { draft = d.copy(publicBaseUrl = it) }
             if (d.publicBaseUrl.isNotBlank()) {
                 val connector = d.publicBaseUrl.trim().trimEnd('/') + "/mcp"
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -151,11 +168,13 @@ fun HubScreen(c: AppContainer, snackbar: SnackbarHostState) {
                     IconButton(onClick = { copy("連接器網址", connector) }) { Icon(Icons.Outlined.ContentCopy, "複製") }
                 }
             }
+
+            SectionTitle("claude.ai 連接器")
+            Hint("在 claude.ai 新增自訂連接器時，貼上上面的連接器網址，進階設定填 Client ID 和 Client Secret。授權頁要的連線密碼就是存取金鑰。")
             Field("連接埠", d.port.toString(), "8787", KeyboardType.Number) { v -> v.toIntOrNull()?.let { draft = d.copy(port = it.coerceIn(1024, 65535)) } }
             Secret("存取金鑰（連線密碼）", d.hubToken, { draft = d.copy(hubToken = it) }, { copy("存取金鑰", d.hubToken) }) { draft = d.copy(hubToken = ConfigStore.randomSecret(24)) }
             Secret("OAuth Client ID", d.clientId, { draft = d.copy(clientId = it) }, { copy("Client ID", d.clientId) }, secret = false) { draft = d.copy(clientId = "mollyhub-" + ConfigStore.randomSecret(6)) }
             Secret("OAuth Client Secret", d.clientSecret, { draft = d.copy(clientSecret = it) }, { copy("Client Secret", d.clientSecret) }) { draft = d.copy(clientSecret = ConfigStore.randomSecret(32)) }
-            Hint("從舊的 Termux 版搬過來時，把 ~/.molly-hub.env 裡的 PUBLIC_BASE_URL、HUB_TOKEN、OAUTH_CLIENT_ID、OAUTH_CLIENT_SECRET 貼進來，claude.ai 那邊就不用重設。")
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Button(enabled = d != s.copy(serverEnabled = d.serverEnabled), onClick = {
                     scope.launch {
@@ -195,7 +214,7 @@ private fun Field(label: String, value: String, placeholder: String, type: Keybo
 }
 
 @Composable
-private fun Secret(label: String, value: String, onChange: (String) -> Unit, onCopy: () -> Unit, secret: Boolean = true, onRegenerate: () -> Unit) {
+private fun Secret(label: String, value: String, onChange: (String) -> Unit, onCopy: () -> Unit, secret: Boolean = true, showRegenerate: Boolean = true, onRegenerate: () -> Unit) {
     var show by remember { mutableStateOf(!secret) }
     OutlinedTextField(
         value, onChange, singleLine = true, label = { Text(label) },
@@ -204,7 +223,7 @@ private fun Secret(label: String, value: String, onChange: (String) -> Unit, onC
             Row {
                 if (secret) IconButton(onClick = { show = !show }) { Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "顯示") }
                 IconButton(onClick = onCopy) { Icon(Icons.Outlined.ContentCopy, "複製") }
-                IconButton(onClick = onRegenerate) { Icon(Icons.Outlined.Refresh, "重新產生") }
+                if (showRegenerate) IconButton(onClick = onRegenerate) { Icon(Icons.Outlined.Refresh, "重新產生") }
             }
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
