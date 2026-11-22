@@ -1,0 +1,116 @@
+package app.mollyhub.mcp
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.util.Log
+import app.mollyhub.MainActivity
+import app.mollyhub.MollyHubApp
+import app.mollyhub.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.io.File
+
+data class HubRuntime(val running: Boolean = false, val port: Int = 0, val startedAt: Long = 0, val error: String? = null)
+
+/** Foreground service that keeps the MCP server alive. Shows a quiet ongoing notification. */
+class HubService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var server: McpHttpServer? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "MCP 伺服器", NotificationManager.IMPORTANCE_MIN).apply {
+            description = "MollyHub MCP 伺服器運作中時常駐顯示"
+            setShowBadge(false)
+        })
+        startForeground(1, buildNotification("啟動中…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+
+        val container = (application as MollyHubApp).container
+        scope.launch {
+            container.config.ensureHubSecrets()
+            container.config.hub.map { it.port }.distinctUntilChanged().collect { port ->
+                server?.stop()
+                val startedAt = System.currentTimeMillis()
+                try {
+                    val tools = McpTools(applicationContext, container, startedAt)
+                    val oauth = OAuthState(File(filesDir, "oauth-store.json"))
+                    var cfg = container.config.hubNow()
+                    scope.launch { container.config.hub.collect { cfg = it } }
+                    server = McpHttpServer({ cfg }, oauth, tools.tools, versionName()).also { it.start(port) }
+                    status.value = HubRuntime(true, port, startedAt)
+                    update("MCP 伺服器運作中 · 127.0.0.1:$port")
+                } catch (e: Exception) {
+                    Log.w("MollyHub", "MCP server failed to start", e)
+                    status.value = HubRuntime(false, port, 0, e.message ?: e.javaClass.simpleName)
+                    update("MCP 伺服器啟動失敗：${e.message}")
+                }
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        server?.stop()
+        status.value = HubRuntime()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun versionName() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+
+    private fun update(text: String) = getSystemService(NotificationManager::class.java).notify(1, buildNotification(text))
+
+    private fun buildNotification(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_hub)
+            .setContentTitle("MollyHub")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL = "hub"
+        val status = MutableStateFlow(HubRuntime())
+        val runtime: StateFlow<HubRuntime> get() = status
+
+        fun start(context: Context) = context.startForegroundService(Intent(context, HubService::class.java))
+        fun stop(context: Context) = context.stopService(Intent(context, HubService::class.java))
+    }
+}
+
+/** Restarts the MCP server after a reboot or an app update, if the user had it on. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as MollyHubApp
+        val pending = goAsync()
+        app.appScope.launch {
+            try {
+                if (app.container.config.hubNow().serverEnabled) HubService.start(context)
+            } catch (e: Exception) {
+                Log.w("MollyHub", "boot start failed", e)
+            } finally { pending.finish() }
+        }
+    }
+}

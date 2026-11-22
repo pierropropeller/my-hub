@@ -56,6 +56,15 @@ interface TimelineDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertGap(g: HubGapEntity)
 
+    @Query("SELECT * FROM app_sessions WHERE endAt > :from AND startAt < :to ORDER BY startAt")
+    suspend fun sessions(from: Long, to: Long): List<AppSessionEntity>
+
+    @Query("SELECT * FROM device_events WHERE at >= :from AND at < :to ORDER BY at")
+    suspend fun events(from: Long, to: Long): List<DeviceEventEntity>
+
+    @Query("SELECT * FROM hub_gaps WHERE endAt > :from AND startAt < :to ORDER BY startAt")
+    suspend fun gaps(from: Long, to: Long): List<HubGapEntity>
+
     @Query("DELETE FROM app_sessions")
     suspend fun clearSessions()
 

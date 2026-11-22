@@ -32,6 +32,28 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE id IN (:ids)")
     suspend fun byIds(ids: List<Long>): List<NotificationEntity>
 
+    /** Free-form query for MCP: all filters optional. */
+    @Query(
+        "SELECT * FROM notifications WHERE postedAt >= :from AND postedAt < :to " +
+            "AND (:pkg IS NULL OR packageName = :pkg OR appLabel LIKE :pkg) " +
+            "AND (:categoryId IS NULL OR categoryId = :categoryId) " +
+            "AND (:text IS NULL OR title LIKE :text OR text LIKE :text OR bigText LIKE :text OR conversationTitle LIKE :text) " +
+            "ORDER BY postedAt DESC LIMIT :limit"
+    )
+    suspend fun search(from: Long, to: Long, pkg: String?, categoryId: Long?, text: String?, limit: Int): List<NotificationEntity>
+
+    @Query("SELECT * FROM notifications WHERE notionSyncedAt IS NULL ORDER BY postedAt LIMIT :limit")
+    suspend fun unsynced(limit: Int): List<NotificationEntity>
+
+    @Query("UPDATE notifications SET notionSyncedAt = :at WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<Long>, at: Long)
+
+    @Query("SELECT COUNT(*) FROM notifications")
+    suspend fun count(): Int
+
+    @Query("SELECT MAX(postedAt) FROM notifications")
+    suspend fun lastPostedAt(): Long?
+
     @Query("DELETE FROM notifications WHERE id IN (:ids)")
     suspend fun deleteIds(ids: List<Long>)
 

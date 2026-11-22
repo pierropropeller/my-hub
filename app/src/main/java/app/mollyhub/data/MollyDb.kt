@@ -5,6 +5,8 @@ import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import app.mollyhub.screenshots.ScreenshotDao
+import app.mollyhub.screenshots.ScreenshotEntity
 import app.mollyhub.timeline.AppSessionEntity
 import app.mollyhub.timeline.DeviceEventEntity
 import app.mollyhub.timeline.HubGapEntity
@@ -14,16 +16,18 @@ import app.mollyhub.timeline.TimelineDao
     entities = [
         NotificationEntity::class, CategoryEntity::class, AppEntity::class,
         AppSessionEntity::class, DeviceEventEntity::class, HubGapEntity::class,
+        ScreenshotEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class MollyDb : RoomDatabase() {
     abstract fun notifications(): NotificationDao
     abstract fun categories(): CategoryDao
     abstract fun apps(): AppDao
     abstract fun timeline(): TimelineDao
+    abstract fun screenshots(): ScreenshotDao
 
     companion object {
         fun build(context: Context): MollyDb =

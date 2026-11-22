@@ -26,6 +26,7 @@ class NotificationLogService : NotificationListenerService() {
                 mutex.withLock { container.notifications.record(sbn) }
                 // Piggy-back the timeline sync on notification traffic (throttled inside).
                 container.timeline.sync()
+                container.notion.kickIfEnabled()
             } catch (e: Exception) {
                 Log.w("MollyHub", "failed to record notification ${sbn.key}", e)
             }

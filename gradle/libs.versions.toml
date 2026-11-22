@@ -11,6 +11,9 @@ room = "2.6.1"
 datastore = "1.1.1"
 junit = "4.13.2"
 orgJson = "20240303"
+ktor = "3.0.3"
+work = "2.10.0"
+mlkitZh = "16.0.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -29,6 +32,10 @@ androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = 
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }
+ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "ktor" }
+androidx-work = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+mlkit-text-zh = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition-chinese", version.ref = "mlkitZh" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [plugins]

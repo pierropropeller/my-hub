@@ -20,6 +20,9 @@ class MollyHubApp : Application() {
             container.notifications.applyPresets()
             container.timeline.recordProcessGaps()
             container.timeline.sync(force = true)
+            if (container.config.notionNow().enabled) container.notion.schedule()
+            if (container.config.hubNow().serverEnabled) runCatching { app.mollyhub.mcp.HubService.start(this@MollyHubApp) }
+            container.screenshots.ocrBacklog()
         }
     }
 }

@@ -73,6 +73,12 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 }
 
 object Permissions {
+    fun screenshotServiceEnabled(context: Context): Boolean {
+        val flat = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val me = ComponentName(context, app.mollyhub.screenshots.ScreenshotService::class.java)
+        return flat.split(":").any { ComponentName.unflattenFromString(it) == me }
+    }
+
     fun usageAccessGranted(context: Context): Boolean {
         val ops = context.getSystemService(android.app.AppOpsManager::class.java)
         val mode = ops.unsafeCheckOpNoThrow(
