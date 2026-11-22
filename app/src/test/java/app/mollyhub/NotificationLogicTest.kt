@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.pm.ApplicationInfo
 import app.mollyhub.data.CategoryMapping
 import app.mollyhub.data.DefaultCategories
+import app.mollyhub.data.PresetPackages
 import app.mollyhub.notifications.Msg
 import app.mollyhub.notifications.NotificationDedupe
 import app.mollyhub.notifications.ParsedNotification
@@ -40,13 +41,25 @@ class NotificationLogicTest {
 
     @Test fun mappingOrder() {
         // Notification's own category wins over the app's store category.
-        assertEquals("chat", CategoryMapping.resolve(Notification.CATEGORY_MESSAGE, ApplicationInfo.CATEGORY_GAME, false))
-        assertEquals("game", CategoryMapping.resolve(null, ApplicationInfo.CATEGORY_GAME, false))
-        assertEquals("system", CategoryMapping.resolve(null, ApplicationInfo.CATEGORY_UNDEFINED, true))
-        assertEquals(DefaultCategories.UNCATEGORIZED, CategoryMapping.resolve(null, ApplicationInfo.CATEGORY_UNDEFINED, false))
+        assertEquals("chat", CategoryMapping.resolve("x.y", Notification.CATEGORY_MESSAGE, ApplicationInfo.CATEGORY_GAME, false))
+        assertEquals("game", CategoryMapping.resolve("x.y", null, ApplicationInfo.CATEGORY_GAME, false))
+        assertEquals("system", CategoryMapping.resolve("x.y", null, ApplicationInfo.CATEGORY_UNDEFINED, true))
+        assertEquals(DefaultCategories.UNCATEGORIZED, CategoryMapping.resolve("x.y", null, ApplicationInfo.CATEGORY_UNDEFINED, false))
+    }
+
+    @Test fun presetListWinsOverSystemGuess() {
+        assertEquals("chat", CategoryMapping.resolve("com.whatsapp", Notification.CATEGORY_SYSTEM, ApplicationInfo.CATEGORY_UNDEFINED, false))
+        assertEquals("finance", CategoryMapping.resolve("com.mox.app", null, ApplicationInfo.CATEGORY_UNDEFINED, false))
+        assertEquals("system", CategoryMapping.resolve("com.android.chrome", null, ApplicationInfo.CATEGORY_UNDEFINED, false))
+        assertEquals(DefaultCategories.UNCATEGORIZED, CategoryMapping.resolve("io.molly.drawer", null, ApplicationInfo.CATEGORY_UNDEFINED, false))
     }
 
     @Test fun everyMappedKeyHasADefaultCategory() {
+        val all = DefaultCategories.all.map { it.first }.toSet()
+        listOf("com.whatsapp", "com.microsoft.teams", "com.mox.app", "com.taobao.taobao", "ctrip.english",
+            "tv.danmaku.bili", "com.nianticlabs.pikmin", "app.linear", "com.android.vending")
+            .forEach { p -> PresetPackages.categoryKeyFor(p)?.let { assert(it in all) { p } } }
+
         val keys = DefaultCategories.all.map { it.first }.toSet()
         val cats = listOf(
             Notification.CATEGORY_MESSAGE, Notification.CATEGORY_EMAIL, Notification.CATEGORY_SOCIAL,

@@ -9,6 +9,7 @@ object DefaultCategories {
 
     val all: List<Pair<String, String>> = listOf(
         "chat" to "聊天",
+        "work" to "工作",
         "social" to "社交",
         "email" to "郵件",
         "finance" to "帳單與金融",
@@ -26,7 +27,8 @@ object DefaultCategories {
 
 /**
  * Automatic category mapping, in this order:
- *  1. the user's package list (manual choice) — handled by the caller,
+ *  0. the user's manual choice — handled by the caller,
+ *  1. the preset package list ([PresetPackages]),
  *  2. the notification's own category (Notification.category),
  *  3. the app's category from the Play Store manifest (ApplicationInfo.category),
  *  4. otherwise 未分類.
@@ -59,8 +61,9 @@ object CategoryMapping {
         else -> null
     }
 
-    fun resolve(notificationCategory: String?, appCategory: Int, isSystemApp: Boolean): String =
-        fromNotificationCategory(notificationCategory)
+    fun resolve(pkg: String, notificationCategory: String?, appCategory: Int, isSystemApp: Boolean): String =
+        PresetPackages.categoryKeyFor(pkg)
+            ?: fromNotificationCategory(notificationCategory)
             ?: fromAppCategory(appCategory)
             ?: if (isSystemApp) "system" else DefaultCategories.UNCATEGORIZED
 }

@@ -77,6 +77,9 @@ interface AppDao {
     @Query("SELECT * FROM apps ORDER BY label COLLATE NOCASE")
     fun observeAll(): Flow<List<AppEntity>>
 
+    @Query("SELECT * FROM apps")
+    suspend fun all(): List<AppEntity>
+
     @Query("UPDATE apps SET manualCategoryId = :categoryId WHERE packageName = :pkg")
     suspend fun setManual(pkg: String, categoryId: Long?)
 

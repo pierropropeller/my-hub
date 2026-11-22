@@ -22,13 +22,46 @@ class NotificationRepository(
 
     private val seedLock = Mutex()
 
+    /**
+     * Creates the built-in categories on first run, and adds any built-in ones introduced by a
+     * later version (e.g. 工作) without touching the user's renames or deletions of existing ones.
+     */
     suspend fun ensureDefaultCategories() = seedLock.withLock {
-        if (categories.count() > 0) return@withLock
-        categories.insertAll(
-            DefaultCategories.all.mapIndexed { i, (key, name) ->
-                CategoryEntity(name = name, sortOrder = i, systemKey = key)
+        val existing = categories.all()
+        val haveKeys = existing.mapNotNull { it.systemKey }.toSet()
+        if (existing.isEmpty()) {
+            categories.insertAll(
+                DefaultCategories.all.mapIndexed { i, (key, name) ->
+                    CategoryEntity(name = name, sortOrder = i * 10, systemKey = key)
+                }
+            )
+            return@withLock
+        }
+        val seeded = haveKeys.isNotEmpty()
+        DefaultCategories.all.forEachIndexed { i, (key, name) ->
+            if (seeded && key !in haveKeys && key in addedLater) {
+                categories.insert(CategoryEntity(name = name, sortOrder = i * 10 - 5, systemKey = key))
             }
-        )
+        }
+    }
+
+    /** Built-in categories added after the first release; only these get back-filled on upgrade. */
+    private val addedLater = setOf("work")
+
+    /**
+     * Re-runs the preset package list over apps already seen, so apps recorded before a preset
+     * existed move to their preset category. Apps the user moved by hand are left alone.
+     */
+    suspend fun applyPresets() = db.withTransaction {
+        val byKey = categories.all().associateBy { it.systemKey }
+        apps.all().filter { it.manualCategoryId == null }.forEach { a ->
+            val key = PresetPackages.categoryKeyFor(a.packageName) ?: return@forEach
+            val cat = byKey[key] ?: return@forEach
+            if (cat.id != a.autoCategoryId) {
+                apps.upsert(a.copy(autoCategoryId = cat.id))
+                notifications.setCategoryForPackage(a.packageName, cat.id)
+            }
+        }
     }
 
     /** Called from the listener service for every posted notification. */
@@ -46,6 +79,7 @@ class NotificationRepository(
 
         val (label, appInfo) = appInfo(p.packageName)
         val autoKey = CategoryMapping.resolve(
+            p.packageName,
             p.androidCategory,
             appInfo?.category ?: ApplicationInfo.CATEGORY_UNDEFINED,
             appInfo != null && appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
