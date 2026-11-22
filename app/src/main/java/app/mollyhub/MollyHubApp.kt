@@ -14,14 +14,19 @@ class MollyHubApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        app.mollyhub.mcp.HubCrashGuard.install(this)
         container = AppContainer(this)
+        val crashed = app.mollyhub.mcp.HubCrashGuard.takeCrash(this)
         appScope.launch {
+            if (crashed != null) {
+                container.config.updateHub { it.copy(serverEnabled = false) }
+                app.mollyhub.mcp.HubService.status.value = app.mollyhub.mcp.HubRuntime(error = "上次啟動時讓 App 當掉，已自動關閉：$crashed")
+            }
             container.notifications.ensureDefaultCategories()
             container.notifications.applyPresets()
             container.timeline.recordProcessGaps()
             container.timeline.sync(force = true)
             if (container.config.notionNow().enabled) container.notion.schedule()
-            if (container.config.hubNow().serverEnabled) runCatching { app.mollyhub.mcp.HubService.start(this@MollyHubApp) }
             container.screenshots.ocrBacklog()
         }
     }
