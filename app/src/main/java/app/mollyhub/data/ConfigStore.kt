@@ -26,6 +26,8 @@ data class HubConfig(
     val hubToken: String = "",
     val clientId: String = "",
     val clientSecret: String = "",
+    /** Cloudflare Tunnel token; when set, the app runs cloudflared itself. */
+    val tunnelToken: String = "",
 )
 
 data class OtherMcp(val name: String, val url: String, val token: String)
@@ -57,6 +59,7 @@ class ConfigStore(private val context: Context) {
         val hubToken = stringPreferencesKey("hub_token")
         val clientId = stringPreferencesKey("oauth_client_id")
         val clientSecret = stringPreferencesKey("oauth_client_secret")
+        val tunnelToken = stringPreferencesKey("tunnel_token")
         val otherMcps = stringPreferencesKey("other_mcps")
         val notionEnabled = booleanPreferencesKey("notion_enabled")
         val notionToken = stringPreferencesKey("notion_token")
@@ -77,6 +80,7 @@ class ConfigStore(private val context: Context) {
         hubToken = this[K.hubToken] ?: "",
         clientId = this[K.clientId] ?: "",
         clientSecret = this[K.clientSecret] ?: "",
+        tunnelToken = this[K.tunnelToken] ?: "",
     )
 
     val hub: Flow<HubConfig> = context.configStore.data.map { it.hub() }
@@ -97,6 +101,7 @@ class ConfigStore(private val context: Context) {
         it[K.hubToken] = n.hubToken.trim()
         it[K.clientId] = n.clientId.trim()
         it[K.clientSecret] = n.clientSecret.trim()
+        it[K.tunnelToken] = extractTunnelToken(n.tunnelToken)
     }
 
     val otherMcps: Flow<List<OtherMcp>> = context.configStore.data.map { p ->
@@ -146,6 +151,10 @@ class ConfigStore(private val context: Context) {
     }
 
     companion object {
+        /** Accepts the bare token or the whole install command Cloudflare shows (…service install eyJ… / --token eyJ…). */
+        fun extractTunnelToken(input: String): String =
+            Regex("eyJ[A-Za-z0-9_\\-+/=]{20,}").findAll(input).lastOrNull()?.value ?: input.trim()
+
         private val rng = SecureRandom()
         fun randomSecret(bytes: Int): String {
             val b = ByteArray(bytes).also { rng.nextBytes(it) }

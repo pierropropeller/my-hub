@@ -48,4 +48,11 @@ class HubLogicTest {
         assertNotNull(r)
         assertTrue(OAuthState(f).isValidAccessToken(r!!.access)) // persisted
     }
+
+    @Test fun tunnelTokenFromPastedCommand() {
+        val tok = "eyJhIjoiYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoiLCJ0IjoiMTIzIn0="
+        assertEquals(tok, app.mollyhub.data.ConfigStore.extractTunnelToken("sudo cloudflared service install $tok"))
+        assertEquals(tok, app.mollyhub.data.ConfigStore.extractTunnelToken("cloudflared tunnel run --token $tok\n"))
+        assertEquals(tok, app.mollyhub.data.ConfigStore.extractTunnelToken("  $tok "))
+    }
 }
