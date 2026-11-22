@@ -164,12 +164,14 @@ fun TimelineScreen(vm: TimelineViewModel) {
                         is TimelineRow.Session -> "s${r.s.id}"
                         is TimelineRow.Device -> "d${r.e.id}"
                         is TimelineRow.Gap -> "g${r.g.id}"
+                        is TimelineRow.Cluster -> "c${r.items.first().id}"
                     }
                 }) { r ->
                     when (r) {
                         is TimelineRow.Session -> SessionRow(r)
                         is TimelineRow.Device -> DeviceRow(r)
                         is TimelineRow.Gap -> GapRow(r)
+                        is TimelineRow.Cluster -> ClusterRow(r)
                     }
                 }
             }
@@ -186,9 +188,13 @@ private fun Stat(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun SessionRow(r: TimelineRow.Session) {
+private fun SessionRow(r: TimelineRow.Session, indent: Boolean = false) {
     val x = r.s
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().background(if (indent) Molly.Surface else Molly.Bg)
+            .padding(start = if (indent) 32.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(t(x.startAt), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
         AppIcon(x.packageName, size = 32.dp)
         Spacer(Modifier.width(12.dp))
@@ -197,6 +203,32 @@ private fun SessionRow(r: TimelineRow.Session) {
             Text("${t(x.startAt)} – ${t(x.endAt)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
         }
         Text(formatDuration(x.endAt - x.startAt), style = MaterialTheme.typography.labelLarge, color = Molly.Pink)
+    }
+}
+
+@Composable
+private fun ClusterRow(r: TimelineRow.Cluster) {
+    var open by remember { mutableStateOf(false) }
+    val apps = r.items.distinctBy { it.packageName }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(t(r.start), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
+            Box(Modifier.width(44.dp)) {
+                apps.take(2).forEachIndexed { i, a ->
+                    AppIcon(a.packageName, size = 26.dp, modifier = Modifier.padding(start = (i * 14).dp, top = (i * 8).dp))
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f)) {
+                Text(apps.take(3).joinToString(" ⇄ ") { it.label }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                Text("${t(r.start)} – ${t(r.end)} · 來回切換 ${r.items.size} 次", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+            }
+            Text(formatDuration(r.totalMs), style = MaterialTheme.typography.labelLarge, color = Molly.Pink)
+        }
+        if (open) r.items.forEach { SessionRow(TimelineRow.Session(it), indent = true) }
     }
 }
 

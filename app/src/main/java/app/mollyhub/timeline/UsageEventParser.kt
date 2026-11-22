@@ -3,11 +3,17 @@ package app.mollyhub.timeline
 /**
  * Turns the raw UsageStats event stream into foreground sessions and device events.
  * Pure Kotlin so it can be unit-tested; Android event-type numbers are passed in as-is.
+ *
+ * Model: an app is "up" while any of its activities is resumed. The foreground app is the most
+ * recently resumed app that is still up, but only while the screen is on and unlocked —
+ * apps that resume behind the lock screen (e.g. when a notification wakes the screen) don't count.
+ * A transparent overlay activity (like Autosign) closing hands the foreground back to the app below.
  */
 object UsageEventParser {
     // android.app.usage.UsageEvents.Event constants
     const val ACTIVITY_RESUMED = 1
     const val ACTIVITY_PAUSED = 2
+    const val SCREEN_INTERACTIVE = 15
     const val SCREEN_NON_INTERACTIVE = 16
     const val KEYGUARD_SHOWN = 17
     const val KEYGUARD_HIDDEN = 18
@@ -15,54 +21,101 @@ object UsageEventParser {
     const val DEVICE_SHUTDOWN = 26
     const val DEVICE_STARTUP = 27
 
-    data class RawEvent(val time: Long, val type: Int, val pkg: String?)
+    data class RawEvent(val time: Long, val type: Int, val pkg: String?, val cls: String? = null)
     data class Session(val pkg: String, val start: Long, val end: Long)
     data class Result(
         val sessions: List<Session>,
         val deviceEvents: List<Pair<Long, String>>,
-        /** Where the next sync should start reading from (start of the still-open session, if any). */
+        /** Where the next sync should start reading from. */
         val nextCursor: Long,
     )
 
-    /** Same app resumed again within this long (e.g. switching activities inside it) counts as one session. */
+    /** Same app back in front within this long counts as one session. */
     private const val MERGE_GAP_MS = 2_000L
     private const val MIN_SESSION_MS = 1_000L
 
     fun parse(events: List<RawEvent>, ignore: Set<String>, cursor: Long, now: Long): Result {
         val sessions = mutableListOf<Session>()
         val device = mutableListOf<Pair<Long, String>>()
-        var openPkg: String? = null
-        var openStart = 0L
 
-        fun close(at: Long) {
-            val pkg = openPkg ?: return
-            openPkg = null
-            if (at - openStart < MIN_SESSION_MS) return
-            val last = sessions.lastOrNull()
-            if (last != null && last.pkg == pkg && openStart - last.end <= MERGE_GAP_MS) {
-                sessions[sessions.size - 1] = last.copy(end = at)
-            } else {
-                sessions += Session(pkg, openStart, at)
+        // pkg -> resumed activity classes; insertion order of `stack` = resume order.
+        val resumed = HashMap<String, MutableSet<String>>()
+        val stack = ArrayList<String>()
+        var screenOff = false
+        var locked = false
+        var fg: String? = null
+        var fgStart = 0L
+        // Earliest moment at which nothing is open — a safe restart point for the next sync.
+        var quietSince: Long? = cursor
+
+        fun currentForeground(): String? {
+            if (screenOff || locked) return null
+            for (i in stack.indices.reversed()) {
+                val p = stack[i]
+                if (resumed[p].isNullOrEmpty()) continue
+                return if (p in ignore) null else p
             }
+            return null
+        }
+
+        fun update(at: Long) {
+            val next = currentForeground()
+            if (next == fg) return
+            fg?.let { pkg ->
+                if (at - fgStart >= MIN_SESSION_MS) {
+                    val last = sessions.lastOrNull()
+                    if (last != null && last.pkg == pkg && fgStart - last.end <= MERGE_GAP_MS) {
+                        sessions[sessions.size - 1] = last.copy(end = at)
+                    } else {
+                        sessions += Session(pkg, fgStart, at)
+                    }
+                }
+            }
+            fg = next
+            fgStart = at
         }
 
         for (e in events.sortedBy { it.time }) {
             when (e.type) {
                 ACTIVITY_RESUMED -> {
                     val pkg = e.pkg ?: continue
-                    if (pkg == openPkg) continue
-                    close(e.time)
-                    if (pkg !in ignore) { openPkg = pkg; openStart = e.time }
+                    resumed.getOrPut(pkg) { HashSet() } += (e.cls ?: "")
+                    stack.remove(pkg); stack += pkg
                 }
-                ACTIVITY_PAUSED, ACTIVITY_STOPPED -> if (e.pkg != null && e.pkg == openPkg) close(e.time)
-                SCREEN_NON_INTERACTIVE -> close(e.time)
-                KEYGUARD_SHOWN -> { close(e.time); device += e.time to DeviceEventType.LOCK }
-                KEYGUARD_HIDDEN -> device += e.time to DeviceEventType.UNLOCK
-                DEVICE_SHUTDOWN -> { close(e.time); device += e.time to DeviceEventType.SHUTDOWN }
-                DEVICE_STARTUP -> device += e.time to DeviceEventType.STARTUP
+                ACTIVITY_PAUSED, ACTIVITY_STOPPED -> {
+                    val pkg = e.pkg ?: continue
+                    val set = resumed[pkg] ?: continue
+                    if (e.cls == null) set.clear() else set -= e.cls
+                    if (set.isEmpty()) { resumed.remove(pkg); stack.remove(pkg) }
+                }
+                SCREEN_NON_INTERACTIVE -> {
+                    // Everything pauses when the screen goes off; drop any activity whose pause
+                    // event got lost so it can't leak into the next unlock.
+                    screenOff = true; resumed.clear(); stack.clear()
+                }
+                SCREEN_INTERACTIVE -> screenOff = false
+                KEYGUARD_SHOWN -> { locked = true; device += e.time to DeviceEventType.LOCK }
+                KEYGUARD_HIDDEN -> { locked = false; device += e.time to DeviceEventType.UNLOCK }
+                DEVICE_SHUTDOWN -> {
+                    screenOff = true; resumed.clear(); stack.clear()
+                    device += e.time to DeviceEventType.SHUTDOWN
+                }
+                DEVICE_STARTUP -> {
+                    resumed.clear(); stack.clear()
+                    device += e.time to DeviceEventType.STARTUP
+                }
+                else -> continue
             }
+            update(e.time)
+            // Restart point: the screen just went off / got locked and nothing is open. Re-reading
+            // from this event (inclusive) rebuilds the locked state correctly.
+            if (fg == null && (e.type == KEYGUARD_SHOWN || e.type == SCREEN_NON_INTERACTIVE)) quietSince = e.time
         }
-        val next = if (openPkg != null) openStart else (events.maxOfOrNull { it.time }?.plus(1) ?: cursor)
+        // Never write the in-progress session; re-read from the last lock/screen-off next time.
+        val next = when {
+            fg != null || screenOff || locked -> quietSince ?: cursor
+            else -> events.maxOfOrNull { it.time }?.plus(1) ?: cursor
+        }
         return Result(sessions, device, minOf(next, now))
     }
 }

@@ -26,6 +26,35 @@ sealed interface TimelineRow {
     data class Session(val s: AppSessionEntity) : TimelineRow { override val at get() = s.startAt }
     data class Device(val e: DeviceEventEntity) : TimelineRow { override val at get() = e.at }
     data class Gap(val g: HubGapEntity) : TimelineRow { override val at get() = g.startAt }
+    /** A burst of short back-and-forth sessions (e.g. an overlay app and the app under it), newest first. */
+    data class Cluster(val items: List<AppSessionEntity>) : TimelineRow {
+        override val at get() = items.last().startAt
+        val start get() = items.last().startAt
+        val end get() = items.first().endAt
+        val totalMs get() = items.sumOf { it.endAt - it.startAt }
+    }
+}
+
+/** Folds runs of 4+ short sessions (each under a minute, gaps under 10 s) into one row. */
+fun compact(rows: List<TimelineRow>): List<TimelineRow> {
+    val out = mutableListOf<TimelineRow>()
+    val run = mutableListOf<AppSessionEntity>()
+    fun flush() {
+        if (run.size >= 4) out += TimelineRow.Cluster(run.toList())
+        else run.forEach { out += TimelineRow.Session(it) }
+        run.clear()
+    }
+    for (r in rows) {
+        val s = (r as? TimelineRow.Session)?.s
+        val short = s != null && s.endAt - s.startAt < 60_000
+        val close = run.isEmpty() || (s != null && run.last().startAt - s.endAt < 10_000)
+        if (short && close) { run += s!! } else {
+            flush()
+            if (short) run += s!! else out += r
+        }
+    }
+    flush()
+    return out
 }
 
 data class AppTotal(val packageName: String, val label: String, val ms: Long)
@@ -84,7 +113,7 @@ class TimelineViewModel(private val repo: TimelineRepository) : ViewModel() {
             sessions.forEach { add(TimelineRow.Session(it)) }
             events.forEach { add(TimelineRow.Device(it)) }
             gaps.forEach { add(TimelineRow.Gap(it)) }
-        }.sortedByDescending { it.at }
+        }.sortedByDescending { it.at }.let(::compact)
         fun clipped(s: AppSessionEntity) = (minOf(s.endAt, to) - maxOf(s.startAt, from)).coerceAtLeast(0)
         val top = sessions.groupBy { it.packageName }
             .map { (pkg, list) -> AppTotal(pkg, list.first().label, list.sumOf(::clipped)) }
