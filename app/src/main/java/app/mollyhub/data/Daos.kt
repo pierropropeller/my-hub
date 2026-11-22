@@ -19,6 +19,9 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE sbnKey = :key ORDER BY postedAt DESC, id DESC LIMIT 1")
     suspend fun latestForKey(key: String): NotificationEntity?
 
+    @Query("SELECT * FROM notifications WHERE packageName = :pkg AND postedAt >= :since ORDER BY postedAt DESC LIMIT 50")
+    suspend fun recentForPackage(pkg: String, since: Long): List<NotificationEntity>
+
     @Query("SELECT * FROM notifications WHERE postedAt >= :from AND postedAt < :to ORDER BY postedAt DESC, id DESC")
     fun observeRange(from: Long, to: Long): Flow<List<NotificationEntity>>
 

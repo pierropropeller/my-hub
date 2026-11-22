@@ -60,6 +60,7 @@ class HubService : Service() {
         scope.launch {
             container.config.hub.map { it.port to it.tunnelToken }.distinctUntilChanged().collect { (p, t) -> hubPort = p; tunnel.apply(t, force = true) }
         }
+        scope.launch { watchScreenshotService(container) }
         scope.launch {
             container.config.ensureHubSecrets()
             container.config.hub.map { it.port }.distinctUntilChanged().collect { port ->
@@ -122,8 +123,37 @@ class HubService : Service() {
             .build()
     }
 
+    /**
+     * Android switches accessibility services off after a crash or on some battery savers.
+     * When screenshots are on but the service is off, post a reminder that opens the settings.
+     */
+    private suspend fun watchScreenshotService(container: app.mollyhub.AppContainer) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, "提醒", NotificationManager.IMPORTANCE_DEFAULT))
+        var warned = false
+        while (true) {
+            val on = app.mollyhub.ui.common.Permissions.screenshotServiceEnabled(this)
+            val wanted = runCatching { container.config.screenshotsNow().enabled }.getOrDefault(false)
+            if (wanted && !on && !warned) {
+                val open = PendingIntent.getActivity(this, 3,
+                    Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE)
+                nm.notify(3, Notification.Builder(this, ALERT_CHANNEL)
+                    .setSmallIcon(R.drawable.ic_stat_hub)
+                    .setContentTitle("截圖服務被系統關掉了")
+                    .setContentText("點這裡到「無障礙」重新開啟 MollyHub，截圖才會繼續")
+                    .setContentIntent(open).setAutoCancel(true).build())
+                warned = true
+            } else if (on && warned) {
+                nm.cancel(3); warned = false
+            }
+            kotlinx.coroutines.delay(10 * 60_000L)
+        }
+    }
+
     companion object {
         private const val CHANNEL = "hub"
+        private const val ALERT_CHANNEL = "alerts"
         val status = MutableStateFlow(HubRuntime())
         val runtime: StateFlow<HubRuntime> get() = status
 

@@ -29,7 +29,9 @@ import java.time.ZoneId
  * Screens marked secure by their app (banking etc.) can't be captured; those are skipped.
  */
 class ScreenshotService : AccessibilityService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // A crash here makes Android switch the accessibility service off for good, so never let one escape.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default +
+        kotlinx.coroutines.CoroutineExceptionHandler { _, e -> Log.w("MollyHub", "screenshot service error", e) })
     private var foreground: String? = null
     private var lastIntervalShot = 0L
     private var ticker: Job? = null

@@ -69,4 +69,13 @@ class NotificationLogicTest {
         cats.forEach { assert(CategoryMapping.fromNotificationCategory(it) in keys) { it } }
         (0..8).forEach { c -> CategoryMapping.fromAppCategory(c)?.let { assert(it in keys) { it } } }
     }
+
+    @Test fun xRepostUnderNewKeyIsDropped() {
+        val stored = NotificationDedupe.toJson(listOf(Msg("Ann", "我由於現實太忙了", 1_000)))
+        val again = listOf(Msg("Ann", "我由於現實太忙了", 5_000), Msg("Ann", "新的一句", 5_001))
+        assertEquals(listOf(Msg("Ann", "新的一句", 5_001)), NotificationDedupe.withoutRecent(again, listOf(stored, null)))
+        val p = ParsedNotification("k2", "com.twitter.android", 0, "Ann", "我由於現實太忙了", null, null, null, false, emptyList(), null, null)
+        assertEquals(true, NotificationDedupe.sameText("Ann", "我由於現實太忙了", null, p))
+        assertEquals(false, NotificationDedupe.sameText("Ann", "別的", null, p))
+    }
 }

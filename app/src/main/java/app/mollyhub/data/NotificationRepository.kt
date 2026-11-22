@@ -71,11 +71,18 @@ class NotificationRepository(
         val p = NotificationParser.parse(context, sbn)
 
         val last = notifications.latestForKey(p.key)
-        val messages = NotificationDedupe.newMessages(p.messages, NotificationDedupe.latestMessageTime(last?.messagesJson))
+        // Some apps (X) re-post the same message under a new key or with fresh timestamps,
+        // so also compare against what this app posted in the last few minutes.
+        val recent = notifications.recentForPackage(p.packageName, p.postedAt - NotificationDedupe.RECENT_WINDOW_MS)
+        val messages = NotificationDedupe.withoutRecent(
+            NotificationDedupe.newMessages(p.messages, NotificationDedupe.latestMessageTime(last?.messagesJson)),
+            recent.map { it.messagesJson },
+        )
         // A messaging update whose messages we've all seen already: nothing new.
-        if (last != null && p.messages.isNotEmpty() && messages.isEmpty()) return
+        if (p.messages.isNotEmpty() && messages.isEmpty()) return
         val hash = NotificationDedupe.hash(p, messages)
         if (last != null && last.contentHash == hash) return
+        if (p.messages.isEmpty() && recent.any { NotificationDedupe.sameText(it.title, it.text, it.bigText, p) }) return
 
         val (label, appInfo) = appInfo(p.packageName)
         val autoKey = CategoryMapping.resolve(
