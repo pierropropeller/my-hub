@@ -34,8 +34,12 @@ object UsageEventParser {
         val deviceEvents: List<Pair<Long, String>>,
         /** Where the next sync should start reading from. */
         val nextCursor: Long,
+        /** The app in front right now (not stored; it isn't finished). */
+        val ongoing: Session? = null,
     )
 
+    /** A lock followed by an unlock this quickly is the same wake-up logged twice, not a real unlock. */
+    private const val LOCK_BLIP_MS = 2_000L
     /** Same app back in front within this long counts as one session. */
     private const val MERGE_GAP_MS = 2_000L
     private const val MIN_SESSION_MS = 1_000L
@@ -116,8 +120,19 @@ object UsageEventParser {
                     screenOff = true; resumed.clear(); stack.clear()
                 }
                 SCREEN_INTERACTIVE -> screenOff = false
-                KEYGUARD_SHOWN -> { locked = true; device += e.time to DeviceEventType.LOCK }
-                KEYGUARD_HIDDEN -> { locked = false; device += e.time to DeviceEventType.UNLOCK }
+                KEYGUARD_SHOWN -> {
+                    if (device.lastOrNull()?.second != DeviceEventType.LOCK) device += e.time to DeviceEventType.LOCK
+                    locked = true
+                }
+                KEYGUARD_HIDDEN -> {
+                    val prev = device.lastOrNull()
+                    when {
+                        prev?.second == DeviceEventType.UNLOCK -> {}
+                        prev?.second == DeviceEventType.LOCK && e.time - prev.first <= LOCK_BLIP_MS -> device.removeAt(device.size - 1)
+                        else -> device += e.time to DeviceEventType.UNLOCK
+                    }
+                    locked = false
+                }
                 DEVICE_SHUTDOWN -> {
                     screenOff = true; resumed.clear(); stack.clear()
                     device += e.time to DeviceEventType.SHUTDOWN
@@ -138,6 +153,7 @@ object UsageEventParser {
             fg != null || screenOff || locked -> quietSince ?: cursor
             else -> events.maxOfOrNull { it.time }?.plus(1) ?: cursor
         }
-        return Result(sessions, device, minOf(next, now))
+        val ongoing = fg?.takeIf { now - lastAlive <= idleMs }?.let { Session(it, fgStart, now) }
+        return Result(sessions, device, minOf(next, now), ongoing)
     }
 }

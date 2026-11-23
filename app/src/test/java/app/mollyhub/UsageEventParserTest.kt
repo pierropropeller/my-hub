@@ -100,6 +100,27 @@ class UsageEventParserTest {
         assertEquals(listOf(Session("claude", 0, 6 * min), Session("tg", 669 * min, 700 * min)), r.sessions)
     }
 
+    @Test fun lockBlipIsNotAnUnlock() {
+        val r = parse(
+            RawEvent(1_000, UNLOCK, null), RawEvent(50_000, LOCK, null), RawEvent(50_400, UNLOCK, null),
+            RawEvent(90_000, LOCK, null), RawEvent(90_001, LOCK, null), RawEvent(200_000, UNLOCK, null),
+        )
+        assertEquals(listOf(1_000L to DeviceEventType.UNLOCK, 90_000L to DeviceEventType.LOCK, 200_000L to DeviceEventType.UNLOCK), r.deviceEvents)
+    }
+
+    @Test fun appInFrontIsReportedAsOngoing() {
+        val r = parse(RawEvent(5_000, R, "claude", "C"), now = 60_000)
+        assertEquals(Session("claude", 5_000, 60_000), r.ongoing)
+        assertEquals(emptyList<Session>(), r.sessions)
+    }
+
+    @Test fun ocrKeepsTheMoreConfidentLine() {
+        val L = app.mollyhub.screenshots.Ocr::OcrLine
+        val zh = listOf(L("洛伊可講", 0.9f, 100, 10, 140), L("For yov", 0.4f, 0, 10, 40))
+        val ja = listOf(L("For you", 0.8f, 2, 12, 41), L("洛イ可講", 0.5f, 101, 10, 140), L("44%", 0.7f, 0, 900, 30))
+        assertEquals(listOf("For you", "44%", "洛伊可講"), app.mollyhub.screenshots.Ocr.merge(zh, ja))
+    }
+
     @Test fun shortBouncesFoldIntoOneRow() {
         fun s(id: Long, pkg: String, a: Long, b: Long) = TimelineRow.Session(AppSessionEntity(id, pkg, pkg, a, b))
         val rows = listOf( // newest first

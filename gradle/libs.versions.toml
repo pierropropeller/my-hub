@@ -36,6 +36,7 @@ ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref =
 ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "ktor" }
 androidx-work = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 mlkit-text-zh = { group = "com.google.mlkit", name = "text-recognition-chinese", version.ref = "mlkitZh" }
+mlkit-text-ja = { group = "com.google.mlkit", name = "text-recognition-japanese", version.ref = "mlkitZh" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [plugins]

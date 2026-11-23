@@ -50,6 +50,9 @@ interface TimelineDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSessions(list: List<AppSessionEntity>)
 
+    @Query("SELECT * FROM app_sessions WHERE packageName = :pkg AND startAt BETWEEN :from AND :to LIMIT 1")
+    suspend fun sessionNear(pkg: String, from: Long, to: Long): AppSessionEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertEvents(list: List<DeviceEventEntity>)
 
