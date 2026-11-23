@@ -154,11 +154,15 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         },
 
         Tool("timeline_day", "App timeline for a day",
-            "One day of phone use as MollyHub computed it: screen time, unlock count, per-app totals, every foreground session, lock/unlock events and MollyHub downtime gaps.",
+            "One day of phone use as MollyHub computed it: screen time, unlock count, per-app totals, every foreground session, lock/unlock events and MollyHub downtime gaps. For today, the app in front right now is included as a session with ongoing=true (until now), and counts toward the totals.",
             schema("date" to str("日期 YYYY-MM-DD，預設今天"))) { a ->
-            c.timeline.sync()
+            c.timeline.sync(force = true)
             val (from, to) = dayRange(a.optString("date"))
-            val sessions = c.db.timeline().sessions(from, to)
+            val nowMs = System.currentTimeMillis()
+            val live = c.timeline.ongoing?.takeIf { it.startAt < to && nowMs > from }?.copy(endAt = nowMs)
+            // One row per app and start second, in case an old sync stored the same session twice.
+            val sessions = (c.db.timeline().sessions(from, to).distinctBy { it.packageName to it.startAt / 1000 } + listOfNotNull(live))
+                .sortedBy { it.startAt }
             val events = c.db.timeline().events(from, to)
             fun clip(s: app.mollyhub.timeline.AppSessionEntity) = (minOf(s.endAt, to) - maxOf(s.startAt, from)).coerceAtLeast(0)
             val totals = sessions.groupBy { it.label }.mapValues { (_, l) -> l.sumOf(::clip) }.entries.sortedByDescending { it.value }
@@ -168,7 +172,7 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 .put("unlocks", events.count { it.type == "unlock" })
                 .put("per_app_minutes", JSONObject().apply { totals.forEach { (k, v) -> put(k, v / 60_000.0) } })
                 .put("sessions", JSONArray().apply {
-                    sessions.forEach { put(JSONObject().put("app", it.label).put("package", it.packageName).put("from", t(it.startAt)).put("to", t(it.endAt)).put("seconds", (it.endAt - it.startAt) / 1000)) }
+                    sessions.forEach { put(JSONObject().put("app", it.label).put("package", it.packageName).put("from", t(it.startAt)).put("to", t(it.endAt)).put("seconds", (it.endAt - it.startAt) / 1000).apply { if (it === live) put("ongoing", true) }) }
                 })
                 .put("device_events", JSONArray().apply { events.forEach { put(JSONObject().put("time", t(it.at)).put("type", it.type)) } })
                 .put("gaps", JSONArray().apply {

@@ -12,7 +12,7 @@ import app.mollyhub.data.SettingsStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val PARSER_VERSION = 3
+private const val PARSER_VERSION = 4
 
 class TimelineRepository(
     private val context: Context,
@@ -33,6 +33,10 @@ class TimelineRepository(
      * The system keeps these events for several days, so time when MollyHub wasn't running is
      * back-filled on the next sync. First run reads the last 7 days.
      */
+    /** The app in front at the last sync, from its start until then. Never stored. */
+    @Volatile var ongoing: AppSessionEntity? = null
+        private set
+
     suspend fun sync(force: Boolean = false) = lock.withLock {
         // Sessions written by an older, buggier parser are rebuilt from the system's own events.
         if (settings.timelineParserVersion() < PARSER_VERSION) {
@@ -60,7 +64,10 @@ class TimelineRepository(
         fun label(pkg: String) = labels.getOrPut(pkg) {
             try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: PackageManager.NameNotFoundException) { pkg }
         }
-        dao.insertSessions(result.sessions.map { s -> AppSessionEntity(packageName = s.pkg, label = label(s.pkg), startAt = s.start, endAt = s.end) })
+        ongoing = result.ongoing?.let { AppSessionEntity(packageName = it.pkg, label = label(it.pkg), startAt = it.start, endAt = it.end) }
+        // Skip a session that is already stored with (nearly) the same start, e.g. from an overlapping re-read.
+        val fresh = result.sessions.filter { s -> dao.sessionNear(s.pkg, s.start - 2_000, s.start + 2_000) == null }
+        dao.insertSessions(fresh.map { s -> AppSessionEntity(packageName = s.pkg, label = label(s.pkg), startAt = s.start, endAt = s.end) })
         dao.insertEvents(result.deviceEvents.map { (at, type) -> DeviceEventEntity(at = at, type = type) })
         settings.setTimelineCursor(result.nextCursor)
         settings.setLastTimelineSync(now)
