@@ -20,19 +20,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --console=plain
-      - name: Build APK
-        run: ./gradlew :app:assembleRelease --console=plain
+      - name: Build APKs
+        run: ./gradlew :app:assembleRelease :app:assembleDebug --console=plain
       - name: Name APK after the version
         id: apk
         run: |
           VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "file=mollyhub-$VER-release.apk" >> "$GITHUB_OUTPUT"
+          echo "debug=mollyhub-$VER-debug.apk" >> "$GITHUB_OUTPUT"
           cp app/build/outputs/apk/release/app-release.apk "mollyhub-$VER-release.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "mollyhub-$VER-debug.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: mollyhub-${{ steps.apk.outputs.version }}-apk
-          path: ${{ steps.apk.outputs.file }}
+          path: |
+            ${{ steps.apk.outputs.file }}
+            ${{ steps.apk.outputs.debug }}
       # On the default branch, publish a release per version (rebuilt in place until the version is bumped).
       - name: Publish release
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
@@ -40,8 +44,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ steps.apk.outputs.version }}
           FILE: ${{ steps.apk.outputs.file }}
+          DEBUG: ${{ steps.apk.outputs.debug }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release delete "v$VER" --yes --cleanup-tag || true
-          gh release create "v$VER" "$FILE" --title "MollyHub $VER" --target "$GITHUB_SHA" \
-            --notes "Built from ${GITHUB_SHA::7}. Install over the previous version; your data is kept." --latest
+          gh release create "v$VER" "$FILE" "$DEBUG" --title "MollyHub $VER" --target "$GITHUB_SHA" \
+            --notes "Built from ${GITHUB_SHA::7}. Install the **release** APK (smaller, optimized); the debug APK is for troubleshooting. Both install over the previous version; your data is kept." --latest

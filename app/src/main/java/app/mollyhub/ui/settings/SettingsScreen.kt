@@ -2,6 +2,7 @@ package app.mollyhub.ui.settings
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -55,7 +57,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(c: AppContainer) {
+fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}) {
     val settings = c.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -92,9 +94,24 @@ fun SettingsScreen(c: AppContainer) {
             Section("Notion 同步")
             NotionSection(c)
 
+            Section("資料")
+            LinkRow("匯出資料", "打包成一個檔案，搬到新版 MollyHub", onExport)
+            LinkRow("從舊版匯入", "選舊版匯出的 .mhub 檔", onImport)
+
             Section("關於")
             Text("MollyHub ${BuildConfigInfo.versionName(context)}", color = Molly.TextDim, modifier = Modifier.padding(horizontal = 16.dp))
         }
+    }
+}
+
+@Composable
+private fun LinkRow(title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Molly.TextDim)
     }
 }
 
