@@ -92,9 +92,13 @@ class OAuthState(private val storeFile: File, private val accessTtlSeconds: Long
     }
 
     companion object {
+        /** Sites allowed to receive a login code: Claude and Grok (xAI), https only. */
+        val ALLOWED_HOSTS = listOf("claude.ai", "claude.com", "grok.com", "x.ai", "x.com")
+
         fun isAllowedRedirect(uri: String): Boolean = runCatching {
             val u = URI(uri)
-            u.scheme == "https" && (u.host == "claude.ai" || u.host.endsWith(".claude.ai") || u.host == "claude.com" || u.host.endsWith(".claude.com"))
+            val host = u.host?.lowercase() ?: return false
+            u.scheme == "https" && u.userInfo == null && ALLOWED_HOSTS.any { host == it || host.endsWith(".$it") }
         }.getOrDefault(false)
 
         fun constantTimeEquals(a: String, b: String): Boolean =
