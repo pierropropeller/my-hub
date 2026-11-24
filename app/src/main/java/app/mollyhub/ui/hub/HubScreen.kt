@@ -169,8 +169,8 @@ fun HubScreen(c: AppContainer, snackbar: SnackbarHostState) {
                 }
             }
 
-            SectionTitle("claude.ai 連接器")
-            Hint("在 claude.ai 新增自訂連接器時，貼上上面的連接器網址，進階設定填 Client ID 和 Client Secret。授權頁要的連線密碼就是存取金鑰。")
+            SectionTitle("claude.ai / Grok 連接器")
+            Hint("在 claude.ai 或 Grok 新增自訂連接器時，貼上上面的連接器網址，再填這裡的 Client ID 和 Client Secret。授權頁要的連線密碼就是存取金鑰。")
             Field("連接埠", d.port.toString(), "8787", KeyboardType.Number) { v -> v.toIntOrNull()?.let { draft = d.copy(port = it.coerceIn(1024, 65535)) } }
             Secret("存取金鑰（連線密碼）", d.hubToken, { draft = d.copy(hubToken = it) }, { copy("存取金鑰", d.hubToken) }) { draft = d.copy(hubToken = ConfigStore.randomSecret(24)) }
             Secret("OAuth Client ID", d.clientId, { draft = d.copy(clientId = it) }, { copy("Client ID", d.clientId) }, secret = false) { draft = d.copy(clientId = "mollyhub-" + ConfigStore.randomSecret(6)) }

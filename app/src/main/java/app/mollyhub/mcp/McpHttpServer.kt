@@ -179,7 +179,7 @@ class McpHttpServer(
 
     private fun checkClient(clientId: String?, redirect: String?): String? = when {
         clientId == null || clientId != config().clientId -> "unknown client_id"
-        redirect == null || !OAuthState.isAllowedRedirect(redirect) -> "redirect_uri not allowed"
+        redirect == null || !OAuthState.isAllowedRedirect(redirect) -> "redirect_uri not allowed: ${redirect ?: "(missing)"}"
         else -> null
     }
 
@@ -193,7 +193,7 @@ class McpHttpServer(
 h2{color:#F27BB0}input{width:100%;padding:12px;font-size:16px;box-sizing:border-box;border-radius:10px;border:1px solid #3A3040;background:#17131A;color:#EDE6EC}
 button{width:100%;padding:12px;font-size:16px;margin-top:12px;border:0;border-radius:10px;background:#F27BB0;color:#3B0A24}
 .e{color:#FFB86B}.r{color:#A89BA6;font-size:13px;word-break:break-all}</style></head>
-<body><h2>MollyHub</h2><p>claude.ai 想連接到你的手機。請輸入 MollyHub 連線密碼（在 App 的 Hub 頁）。</p>
+<body><h2>MollyHub</h2><p>${esc(runCatching { java.net.URI(p["redirect_uri"]).host }.getOrNull() ?: "AI")} 想連接到你的手機。請輸入 MollyHub 連線密碼（在 App 的 Hub 頁）。</p>
 <form method="POST" action="/authorize">
 <input type="hidden" name="client_id" value="${esc(p["client_id"])}">
 <input type="hidden" name="redirect_uri" value="${esc(p["redirect_uri"])}">

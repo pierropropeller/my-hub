@@ -28,6 +28,10 @@ class HubLogicTest {
         assertTrue(OAuthState.isAllowedRedirect("https://claude.com/api/mcp/auth_callback"))
         assertFalse(OAuthState.isAllowedRedirect("http://claude.ai/api/mcp/auth_callback"))
         assertFalse(OAuthState.isAllowedRedirect("https://claude.ai.evil.com/cb"))
+        assertTrue(OAuthState.isAllowedRedirect("https://grok.com/oauth/callback"))
+        assertTrue(OAuthState.isAllowedRedirect("https://accounts.x.ai/callback"))
+        assertFalse(OAuthState.isAllowedRedirect("https://notgrok.com/cb"))
+        assertFalse(OAuthState.isAllowedRedirect("https://evil@grok.com/cb"))
     }
 
     @Test fun pkceCodeExchange() {
