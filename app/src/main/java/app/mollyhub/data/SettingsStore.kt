@@ -30,6 +30,10 @@ class SettingsStore(private val context: Context) {
     private val listenerDownAtKey = longPreferencesKey("listener_down_at")
     private val lastTimelineSyncKey = longPreferencesKey("last_timeline_sync")
 
+    private val importOfferedKey = booleanPreferencesKey("import_offered")
+    suspend fun importOffered(): Boolean = context.dataStore.data.first()[importOfferedKey] ?: false
+    suspend fun setImportOffered() = context.dataStore.edit { it[importOfferedKey] = true }
+
     private val timelineParserKey = androidx.datastore.preferences.core.intPreferencesKey("timeline_parser_version")
     suspend fun timelineParserVersion(): Int = context.dataStore.data.first()[timelineParserKey] ?: 1
     suspend fun setTimelineParserVersion(v: Int) = context.dataStore.edit { it[timelineParserKey] = v }

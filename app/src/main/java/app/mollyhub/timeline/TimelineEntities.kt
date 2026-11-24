@@ -71,6 +71,21 @@ interface TimelineDao {
     @Query("DELETE FROM app_sessions")
     suspend fun clearSessions()
 
+    @Query("DELETE FROM hub_gaps")
+    suspend fun clearGaps()
+
+    @Query("SELECT * FROM app_sessions ORDER BY startAt")
+    suspend fun allSessions(): List<AppSessionEntity>
+
+    @Query("SELECT * FROM device_events ORDER BY at")
+    suspend fun allEvents(): List<DeviceEventEntity>
+
+    @Query("SELECT * FROM hub_gaps ORDER BY startAt")
+    suspend fun allGaps(): List<HubGapEntity>
+
+    @Query("SELECT COUNT(*) FROM app_sessions")
+    suspend fun sessionCount(): Int
+
     @Query("DELETE FROM device_events")
     suspend fun clearEvents()
 

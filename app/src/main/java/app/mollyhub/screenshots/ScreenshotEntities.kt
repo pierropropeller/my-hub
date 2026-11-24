@@ -66,4 +66,16 @@ interface ScreenshotDao {
 
     @Query("SELECT COUNT(*) FROM screenshots")
     suspend fun count(): Int
+
+    @Query("SELECT * FROM screenshots ORDER BY takenAt")
+    suspend fun all(): List<ScreenshotEntity>
+
+    @Query("SELECT id FROM screenshots WHERE takenAt = :takenAt LIMIT 1")
+    suspend fun idAt(takenAt: Long): Long?
+
+    @Query("UPDATE screenshots SET path = :path WHERE id = :id")
+    suspend fun setPath(id: Long, path: String)
+
+    @Query("DELETE FROM screenshots")
+    suspend fun clearAll()
 }

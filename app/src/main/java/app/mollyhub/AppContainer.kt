@@ -17,4 +17,6 @@ class AppContainer(context: Context) {
     val config = ConfigStore(context)
     val screenshots = ScreenshotRepository(context, db, config)
     val notion = app.mollyhub.notion.NotionSync(context, db, config)
+    val notionRestore = app.mollyhub.backup.NotionRestore(context, db, config)
+    val backup = app.mollyhub.backup.BackupManager(context, this)
 }

@@ -82,6 +82,13 @@ private fun Root(container: AppContainer) {
     val snackbar = remember { SnackbarHostState() }
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
+    // A fresh install with nothing recorded yet: offer to bring data over from the old app, once.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!container.settings.importOffered() && container.db.notifications().count() == 0) {
+            container.settings.setImportOffered()
+            nav.navigate("import")
+        }
+    }
 
     Scaffold(
         containerColor = Molly.Bg,
@@ -140,7 +147,9 @@ private fun Root(container: AppContainer) {
                 })
                 TimelineScreen(vm)
             }
-            composable(Tab.Settings.route) { SettingsScreen(container) }
+            composable(Tab.Settings.route) { SettingsScreen(container, onExport = { nav.navigate("export") }, onImport = { nav.navigate("import") }) }
+            composable("export") { app.mollyhub.ui.backup.ExportScreen(container, onBack = { nav.popBackStack() }) }
+            composable("import") { app.mollyhub.ui.backup.ImportScreen(container, onBack = { nav.popBackStack() }) }
         }
     }
 }

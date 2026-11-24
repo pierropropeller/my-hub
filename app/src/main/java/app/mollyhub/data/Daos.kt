@@ -54,6 +54,18 @@ interface NotificationDao {
     @Query("SELECT COUNT(*) FROM notifications")
     suspend fun count(): Int
 
+    @Query("SELECT * FROM notifications WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun page(afterId: Long, limit: Int): List<NotificationEntity>
+
+    @Query("SELECT COUNT(*) FROM notifications WHERE sbnKey = :key AND postedAt = :postedAt AND contentHash = :hash")
+    suspend fun countSame(key: String, postedAt: Long, hash: String): Int
+
+    @Query("SELECT MIN(postedAt) FROM notifications")
+    suspend fun firstPostedAt(): Long?
+
+    @Query("DELETE FROM notifications")
+    suspend fun clearAll()
+
     @Query("SELECT MAX(postedAt) FROM notifications")
     suspend fun lastPostedAt(): Long?
 
@@ -89,6 +101,9 @@ interface CategoryDao {
 
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM categories")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -104,6 +119,9 @@ interface AppDao {
 
     @Query("SELECT * FROM apps")
     suspend fun all(): List<AppEntity>
+
+    @Query("DELETE FROM apps")
+    suspend fun clearAll()
 
     @Query("UPDATE apps SET manualCategoryId = :categoryId WHERE packageName = :pkg")
     suspend fun setManual(pkg: String, categoryId: Long?)
