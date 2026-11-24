@@ -15,11 +15,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.mollyhub"
+        applicationId = "io.molly.hub"
         minSdk = 31
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.5.0"
+        versionCode = 19
+        versionName = "0.6.0"
         // The phone is arm64; skipping other ABIs keeps the APK (and the bundled cloudflared) small.
         ndk { abiFilters += "arm64-v8a" }
     }
