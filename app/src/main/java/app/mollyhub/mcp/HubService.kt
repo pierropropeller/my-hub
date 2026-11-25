@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 data class HubRuntime(val running: Boolean = false, val port: Int = 0, val startedAt: Long = 0, val error: String? = null)
@@ -33,7 +34,11 @@ class HubService : Service() {
     private var server: McpHttpServer? = null
     @Volatile private var hubPort = 8787
     private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
-    private val tunnel by lazy { TunnelRunner(applicationContext, scope) { hubPort } }
+    @Volatile private var publicUrl = ""
+    private val tunnel by lazy {
+        TunnelRunner(applicationContext, scope, { hubPort }, { publicUrl }, onLocalDead = { scope.launch { restartServer() } })
+    }
+    private val serverLock = kotlinx.coroutines.sync.Mutex()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,13 +62,22 @@ class HubService : Service() {
                 if (prev != null && prev != network) tunnel.networkChanged()
             }
         }.also { cm.registerDefaultNetworkCallback(it) }
+        scope.launch { container.config.hub.collect { publicUrl = it.publicBaseUrl } }
         scope.launch {
             container.config.hub.map { it.port to it.tunnelToken }.distinctUntilChanged().collect { (p, t) -> hubPort = p; tunnel.apply(t, force = true) }
         }
         scope.launch { watchScreenshotService(container) }
         scope.launch {
             container.config.ensureHubSecrets()
-            container.config.hub.map { it.port }.distinctUntilChanged().collect { port ->
+            container.config.hub.map { it.port }.distinctUntilChanged().collect { port -> serverLock.withLock { startServer(port) } }
+        }
+    }
+
+    private suspend fun restartServer() = serverLock.withLock { startServer(hubPort) }
+
+    private suspend fun startServer(port: Int) {
+        val container = (application as MollyHubApp).container
+        run {
                 server?.stop()
                 server = null
                 val startedAt = System.currentTimeMillis()
@@ -71,7 +85,7 @@ class HubService : Service() {
                     val msg = "連接埠 $port 已被佔用（舊的 Termux 版還在跑嗎？）"
                     status.value = HubRuntime(false, port, 0, msg)
                     update("MCP 伺服器未啟動：$msg")
-                    return@collect
+                    return
                 }
                 try {
                     val tools = McpTools(applicationContext, container, startedAt)
@@ -88,7 +102,6 @@ class HubService : Service() {
                     status.value = HubRuntime(false, port, 0, msg)
                     update("MCP 伺服器啟動失敗：$msg")
                 }
-            }
         }
     }
 
