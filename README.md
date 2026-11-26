@@ -51,6 +51,16 @@
 - **Notion 同步**：設定頁填 Internal Integration Token 與兩個資料庫連結。通知一則一列（缺的欄位自動補上），
   截圖每天一頁、一張一個圖片區塊。約每 15 分鐘，以及有新資料後一分鐘同步；分類可以設定不同步。
 
+## 推特與分享（0.7.0）
+
+- MCP 工具 `x_tweet_fetch`：Claude 丟推文連結（x.com／twitter.com／fxtwitter／t.co 或含連結的分享文字），
+  手機即時抓作者（名稱、頭像、banner）、內文、時間、互動數、圖片／影片、引用推文、投票，並存進 MollyHub。
+  走跟 Drawer 一樣的免登入公開 API（api.fxtwitter.com，掛了改用 api.vxtwitter.com）；上鎖帳號、需登入的內容抓不到。
+  抓不到時（例如推文已刪），有存過的話回傳存檔並標 `stale`。
+- `x_profile_fetch`（帳號資料＋頭像／banner）、`x_tweets_search`（搜尋存過的推文）。
+- Android 分享選單「存入 MollyHub」：分享推文連結、任何文字或圖片進來，直接存檔（不開畫面）；
+  推文連結會自動抓內容並把圖片存到手機。Claude 用 `shares_list`、`share_image_get` 讀。
+
 ## 開發
 
 ```bash

@@ -12,6 +12,7 @@ import android.util.Base64
 import app.mollyhub.AppContainer
 import app.mollyhub.notifications.NotificationDedupe
 import app.mollyhub.ui.common.Permissions
+import app.mollyhub.x.XTools
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,7 +41,7 @@ class Tool(
     val handler: suspend (JSONObject) -> ToolResult,
 )
 
-/** All MCP tools. Read-only: nothing here changes data on the phone. */
+/** All MCP tools. Read-only, except that x_tweet_fetch saves the tweets it fetches. */
 class McpTools(private val context: Context, private val c: AppContainer, private val startedAt: Long) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -98,6 +99,8 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 .put("notifications_stored", c.db.notifications().count())
                 .put("latest_notification_at", c.db.notifications().lastPostedAt()?.let(::t) ?: JSONObject.NULL)
                 .put("screenshots_stored", c.db.screenshots().count())
+                .put("tweets_saved", c.db.x().tweetCount())
+                .put("shares_saved", c.db.x().shareCount())
                 .put("screenshot_rules", JSONObject().put("enabled", shot.enabled).put("on_open_apps", JSONArray(shot.onOpenApps.toList()))
                     .put("interval_minutes", shot.intervalMinutes).put("daily_times", JSONArray(shot.dailyTimes.toList())).put("ocr", shot.ocrEnabled))
                 .put("battery_percent", if (level >= 0) level * 100 / scale else JSONObject.NULL).put("charging", plugged)
@@ -269,5 +272,5 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 .put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
             ToolResult(content)
         },
-    )
+    ) + XTools(context, c, ::parseTime) { p, r -> schema(*p, required = r) }.tools
 }
