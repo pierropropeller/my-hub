@@ -19,7 +19,10 @@ object PresetPackages {
             "com.bochk.app.aos", "com.mox.app", "hk.alipay.wallet", "com.eg.android.AlipayGphone",
             "com.octopuscards.nfc_reader", "hk.org.empf", "com.TownGas", "com.cherrypicks.clp",
             "com.pccw.myhkt", "com.one2free.cs", "com.sinovatech.unicom.ui", "hk.gov.wsd.wsdapp",
+            "hk.com.hsbc.paymefromhsbc", "com.google.android.apps.walletnfcrel",
         )
+        add("email", "com.google.android.gm")
+        add("schedule", "com.google.android.calendar", "com.google.android.apps.tasks")
         add("shopping",
             "com.taobao.taobao", "com.taobao.idlefish", "com.mcdonalds.mobileapp", "com.openrice.android",
             "com.sankuai.meituan", "com.sankuai.sailor.afooddelivery", "com.dianping.v1",
@@ -44,6 +47,10 @@ object PresetPackages {
             "bin.mt.plus", "com.termux", "com.termux.api", "com.termux.tasker", "net.dinglisch.android.taskerm",
             "com.joaomgcd.autoappshub", "com.joaomgcd.autoinput", "com.joaomgcd.autonotification",
             "com.clipboard.easycopy", "jp.takoboto", "com.google.android.calculator",
+            // Autosign (老大's own app), Google Fit and other Google apps.
+            "app.xiaoweiba", "com.google.android.apps.fitness", "com.google.android.googlequicksearchbox",
+            "com.google.android.apps.wellbeing", "com.google.android.deskclock", "com.google.android.keep",
+            "com.google.android.apps.bard",
         )
         add("system",
             "com.android.vending", "com.google.android.gms", "app.revanced.android.gms",

@@ -23,7 +23,16 @@ class NotificationLogService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         scope.launch {
             try {
-                mutex.withLock { container.notifications.record(sbn) }
+                mutex.withLock {
+                    // 通知託管: decide first, record with the decision, then cancel / re-post.
+                    val decision = runCatching { container.takeover.decide(sbn) }
+                        .onFailure { Log.w("MollyHub", "takeover decide failed", it) }.getOrNull()
+                    try {
+                        container.notifications.record(sbn, decision)
+                    } finally {
+                        container.takeover.apply(this@NotificationLogService, sbn, decision)
+                    }
+                }
                 // Piggy-back the timeline sync on notification traffic (throttled inside).
                 container.timeline.sync()
                 container.notion.kickIfEnabled()

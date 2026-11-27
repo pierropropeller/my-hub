@@ -41,9 +41,13 @@ interface NotificationDao {
             "AND (:pkg IS NULL OR packageName = :pkg OR appLabel LIKE :pkg) " +
             "AND (:categoryId IS NULL OR categoryId = :categoryId) " +
             "AND (:text IS NULL OR title LIKE :text OR text LIKE :text OR bigText LIKE :text OR conversationTitle LIKE :text) " +
+            "AND (:route IS NULL OR route = :route) AND (:channel IS NULL OR takeoverChannel = :channel) " +
             "ORDER BY postedAt DESC LIMIT :limit"
     )
-    suspend fun search(from: Long, to: Long, pkg: String?, categoryId: Long?, text: String?, limit: Int): List<NotificationEntity>
+    suspend fun search(
+        from: Long, to: Long, pkg: String?, categoryId: Long?, text: String?, limit: Int,
+        route: String? = null, channel: String? = null,
+    ): List<NotificationEntity>
 
     @Query("SELECT * FROM notifications WHERE notionSyncedAt IS NULL ORDER BY postedAt LIMIT :limit")
     suspend fun unsynced(limit: Int): List<NotificationEntity>

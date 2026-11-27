@@ -128,11 +128,25 @@ private fun Root(container: AppContainer) {
                     val vm: NotificationsViewModel = viewModel(factory = viewModelFactory {
                         initializer { NotificationsViewModel(container.notifications) }
                     })
-                    NotificationsScreen(vm, snackbar, onOpenCategories = { nav.navigate("notif/categories") })
+                    NotificationsScreen(vm, snackbar, onOpenCategories = { nav.navigate("notif/categories") }, onOpenTakeover = { nav.navigate("notif/takeover") })
                 }
                 composable("notif/categories") {
                     CategoriesScreen(container.notifications, container.settings, onBack = { nav.popBackStack() })
                 }
+                composable("notif/takeover") {
+                    app.mollyhub.ui.takeover.TakeoverHomeScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("notif/takeover/$it") })
+                }
+                composable("notif/takeover/apps") { app.mollyhub.ui.takeover.TakeoverAppsScreen(container, onBack = { nav.popBackStack() }) }
+                composable("notif/takeover/channels") {
+                    app.mollyhub.ui.takeover.TakeoverChannelsScreen(container, onBack = { nav.popBackStack() },
+                        onEdit = { key -> nav.navigate("notif/takeover/channel?key=${key ?: ""}") })
+                }
+                composable("notif/takeover/channel?key={key}") { e ->
+                    val key = e.arguments?.getString("key")?.takeIf { it.isNotBlank() }
+                    app.mollyhub.ui.takeover.ChannelEditScreen(container, key, onBack = { nav.popBackStack() })
+                }
+                composable("notif/takeover/rules") { app.mollyhub.ui.takeover.TakeoverRulesScreen(container, onBack = { nav.popBackStack() }) }
+                composable("notif/takeover/pending") { app.mollyhub.ui.takeover.TakeoverPendingScreen(container, snackbar, onBack = { nav.popBackStack() }) }
             }
             navigation(startDestination = "shots/grid", route = Tab.Screenshots.route) {
                 composable("shots/grid") {

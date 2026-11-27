@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 /** One captured notification post. Updates of the same notification that add nothing new are not stored. */
 @Entity(
     tableName = "notifications",
-    indices = [Index("postedAt"), Index("packageName"), Index("categoryId"), Index("sbnKey")],
+    indices = [Index("postedAt"), Index("packageName"), Index("categoryId"), Index("sbnKey"), Index("route")],
 )
 data class NotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -30,6 +30,12 @@ data class NotificationEntity(
     val categoryId: Long,
     val contentHash: String,
     val notionSyncedAt: Long? = null,
+    /** 通知託管: native, reposted, junk or pending. Null = recorded before takeover existed or while it was off. */
+    val route: String? = null,
+    /** Takeover channel key when route = reposted. */
+    val takeoverChannel: String? = null,
+    /** The rule that decided the route. */
+    val ruleId: Long? = null,
 )
 
 @Entity(tableName = "categories")

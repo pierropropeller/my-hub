@@ -24,6 +24,46 @@ class SettingsStore(private val context: Context) {
     suspend fun setRecordUncategorized(v: Boolean) = context.dataStore.edit { it[recordUncategorizedKey] = v }
     suspend fun setSkipOngoing(v: Boolean) = context.dataStore.edit { it[skipOngoingKey] = v }
 
+    // 通知託管
+    private val takeoverEnabledKey = booleanPreferencesKey("takeover_enabled")
+    private val takeoverModeKey = androidx.datastore.preferences.core.stringPreferencesKey("takeover_mode")
+    private val nativeAppsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("takeover_native_apps")
+    private val managedAppsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("takeover_managed_apps")
+    private val showPendingKey = booleanPreferencesKey("takeover_show_pending")
+    private val takeoverSeededKey = booleanPreferencesKey("takeover_seeded")
+
+    data class Takeover(
+        val enabled: Boolean,
+        val mode: String,
+        val nativeApps: Set<String>,
+        val managedApps: Set<String>,
+        val showPending: Boolean,
+    )
+
+    val takeover: Flow<Takeover> = context.dataStore.data.map {
+        Takeover(
+            enabled = it[takeoverEnabledKey] ?: false,
+            mode = it[takeoverModeKey] ?: app.mollyhub.takeover.TakeoverRules.MODE_WHITELIST,
+            nativeApps = it[nativeAppsKey] ?: app.mollyhub.takeover.TakeoverRules.DEFAULT_NATIVE,
+            managedApps = it[managedAppsKey] ?: emptySet(),
+            showPending = it[showPendingKey] ?: true,
+        )
+    }
+    suspend fun takeoverNow() = takeover.first()
+    suspend fun setTakeoverEnabled(v: Boolean) = context.dataStore.edit { it[takeoverEnabledKey] = v }
+    suspend fun setTakeoverMode(v: String) = context.dataStore.edit { it[takeoverModeKey] = v }
+    suspend fun setShowPending(v: Boolean) = context.dataStore.edit { it[showPendingKey] = v }
+    suspend fun setNativeApp(pkg: String, native: Boolean) = context.dataStore.edit {
+        val cur = it[nativeAppsKey] ?: app.mollyhub.takeover.TakeoverRules.DEFAULT_NATIVE
+        it[nativeAppsKey] = if (native) cur + pkg else cur - pkg
+    }
+    suspend fun setManagedApp(pkg: String, managed: Boolean) = context.dataStore.edit {
+        val cur = it[managedAppsKey] ?: emptySet()
+        it[managedAppsKey] = if (managed) cur + pkg else cur - pkg
+    }
+    suspend fun takeoverSeeded(): Boolean = context.dataStore.data.first()[takeoverSeededKey] ?: false
+    suspend fun setTakeoverSeeded() = context.dataStore.edit { it[takeoverSeededKey] = true }
+
     // Internal bookkeeping (not shown in Settings).
     private val timelineCursorKey = longPreferencesKey("timeline_cursor")
     private val lastExitHandledKey = longPreferencesKey("last_exit_handled")

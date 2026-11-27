@@ -41,7 +41,7 @@ class Tool(
     val handler: suspend (JSONObject) -> ToolResult,
 )
 
-/** All MCP tools. Read-only, except that x_tweet_fetch saves the tweets it fetches. */
+/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets and the takeover_* rule tools edit 通知託管 rules. */
 class McpTools(private val context: Context, private val c: AppContainer, private val startedAt: Long) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -116,6 +116,8 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 "app" to str("App 名稱或套件名，例如 WhatsApp 或 com.whatsapp"),
                 "category" to str("分類名稱，例如 聊天、帳單與金融"),
                 "text" to str("在標題／內文中搜尋的文字"),
+                "route" to str("通知託管去向：native（原生放行）、reposted（MollyHub 代發）、junk（垃圾，只存不顯示）、pending（規則未命中的待定）。Day end 拿垃圾就用 junk"),
+                "takeover_channel" to str("代發分類的 key 或名稱，例如 pay 或 收付款（只對 reposted 有意義）"),
                 "limit" to int("最多幾筆，預設 50，上限 500"))) { a ->
             val now = System.currentTimeMillis()
             val from = parseTime(a.optString("since"), now - 86_400_000L)
@@ -127,11 +129,24 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
             }
             val app = a.optString("app").takeIf { it.isNotBlank() }
             val text = a.optString("text").takeIf { it.isNotBlank() }?.let { "%$it%" }
-            val rows = c.db.notifications().search(from, to, app, catId, text, a.optInt("limit", 50).coerceIn(1, 500))
+            val route = a.optString("route").takeIf { it.isNotBlank() }?.also { r ->
+                if (r !in listOf("native", "reposted", "junk", "pending")) return@Tool ToolResult.error("route 只可以是 native、reposted、junk、pending")
+            }
+            val tChannels = c.db.takeover().channels()
+            val channel = a.optString("takeover_channel").takeIf { it.isNotBlank() }?.let { n ->
+                tChannels.firstOrNull { it.key == n || it.name == n }?.key
+                    ?: return@Tool ToolResult.error("沒有這個代發分類：$n。可用：${tChannels.joinToString("、") { "${it.name}(${it.key})" }}")
+            }
+            val chName = tChannels.associate { it.key to it.name }
+            val rows = c.db.notifications().search(from, to, app, catId, text, a.optInt("limit", 50).coerceIn(1, 500), route, channel)
             ToolResult.json(JSONObject().put("count", rows.size).put("notifications", JSONArray().apply {
                 rows.forEach { n ->
                     put(JSONObject().put("id", n.id).put("time", t(n.postedAt)).put("app", n.appLabel).put("package", n.packageName)
                         .put("category", catName[n.categoryId] ?: JSONObject.NULL)
+                        .apply {
+                            n.route?.let { put("route", it) }
+                            n.takeoverChannel?.let { put("takeover_channel", chName[it] ?: it) }
+                        }
                         .put("title", n.conversationTitle ?: n.title ?: JSONObject.NULL)
                         .put("text", n.bigText ?: n.text ?: JSONObject.NULL)
                         .apply {
@@ -272,5 +287,6 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 .put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
             ToolResult(content)
         },
-    ) + XTools(context, c, ::parseTime) { p, r -> schema(*p, required = r) }.tools
+    ) + XTools(context, c, ::parseTime) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.takeover.TakeoverTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools
 }

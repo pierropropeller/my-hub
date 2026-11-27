@@ -65,7 +65,7 @@ class NotificationRepository(
     }
 
     /** Called from the listener service for every posted notification. */
-    suspend fun record(sbn: StatusBarNotification) {
+    suspend fun record(sbn: StatusBarNotification, decision: app.mollyhub.takeover.Decision? = null) {
         if (NotificationParser.shouldIgnore(context, sbn, settings.skipOngoingNow())) return
         ensureDefaultCategories()
         val p = NotificationParser.parse(context, sbn)
@@ -118,6 +118,9 @@ class NotificationRepository(
                     channelId = p.channelId,
                     categoryId = categoryId,
                     contentHash = hash,
+                    route = decision?.route,
+                    takeoverChannel = decision?.channelKey,
+                    ruleId = decision?.ruleId,
                 )
             )
         }
