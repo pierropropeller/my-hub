@@ -57,6 +57,8 @@
   手機即時抓作者（名稱、頭像、banner）、內文、時間、互動數、圖片／影片、引用推文、投票，並存進 MollyHub。
   走跟 Drawer 一樣的免登入公開 API（api.fxtwitter.com，掛了改用 api.vxtwitter.com）；上鎖帳號、需登入的內容抓不到。
   抓不到時（例如推文已刪），有存過的話回傳存檔並標 `stale`。
+- 影片（0.7.1）：抓最高畫質 mp4 原片。分享進來的推文、或 `x_tweet_fetch` 加 `save_media=true`，會把原片和封面存到手機；
+  `x_video_frames` 從原片平均截幾張畫面給 Claude 看（沒有聲音）。分享選單也收影片檔。
 - `x_profile_fetch`（帳號資料＋頭像／banner）、`x_tweets_search`（搜尋存過的推文）。
 - Android 分享選單「存入 MollyHub」：分享推文連結、任何文字或圖片進來，直接存檔（不開畫面）；
   推文連結會自動抓內容並把圖片存到手機。Claude 用 `shares_list`、`share_image_get` 讀。
