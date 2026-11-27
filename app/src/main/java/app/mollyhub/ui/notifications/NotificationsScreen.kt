@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.SelectAll
@@ -87,6 +88,7 @@ fun NotificationsScreen(
     vm: NotificationsViewModel,
     snackbar: SnackbarHostState,
     onOpenCategories: () -> Unit,
+    onOpenTakeover: () -> Unit = {},
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -122,6 +124,7 @@ fun NotificationsScreen(
             TopAppBar(
                 title = { Text("通知記錄", fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    IconButton(onClick = onOpenTakeover) { Icon(Icons.Outlined.Inbox, "通知託管") }
                     IconButton(onClick = onOpenCategories) { Icon(Icons.AutoMirrored.Outlined.Label, "通知分類") }
                 },
             )

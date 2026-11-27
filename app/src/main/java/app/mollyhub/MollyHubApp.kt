@@ -24,6 +24,7 @@ class MollyHubApp : Application() {
             }
             container.notifications.ensureDefaultCategories()
             container.notifications.applyPresets()
+            container.takeover.ensureSeeded()
             container.timeline.recordProcessGaps()
             container.timeline.sync(force = true)
             if (container.config.notionNow().enabled) container.notion.schedule()

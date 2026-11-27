@@ -18,10 +18,11 @@ import app.mollyhub.timeline.TimelineDao
         AppSessionEntity::class, DeviceEventEntity::class, HubGapEntity::class,
         ScreenshotEntity::class,
         app.mollyhub.x.TweetEntity::class, app.mollyhub.x.ShareEntity::class,
+        app.mollyhub.takeover.TakeoverChannelEntity::class, app.mollyhub.takeover.TakeoverRuleEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
 abstract class MollyDb : RoomDatabase() {
     abstract fun notifications(): NotificationDao
@@ -30,6 +31,7 @@ abstract class MollyDb : RoomDatabase() {
     abstract fun timeline(): TimelineDao
     abstract fun screenshots(): ScreenshotDao
     abstract fun x(): app.mollyhub.x.XDao
+    abstract fun takeover(): app.mollyhub.takeover.TakeoverDao
 
     companion object {
         fun build(context: Context): MollyDb =
