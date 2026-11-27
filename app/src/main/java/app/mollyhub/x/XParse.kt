@@ -3,7 +3,11 @@ package app.mollyhub.x
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A photo, video or GIF on a tweet. [local] is the copy on the phone, when one was saved. */
+/**
+ * A photo, video or GIF on a tweet. [url] is the full-size photo or the best mp4.
+ * [local] is the saved copy on the phone (the photo, or the original video file);
+ * [localThumb] is the saved poster frame of a video/GIF.
+ */
 data class XMedia(
     val type: String,
     val url: String,
@@ -11,13 +15,19 @@ data class XMedia(
     val width: Int? = null,
     val height: Int? = null,
     val local: String? = null,
+    val durationSec: Double? = null,
+    val localThumb: String? = null,
 ) {
+    val isVideo get() = type != "photo"
+
     fun toJson(): JSONObject = JSONObject().put("type", type).put("url", url)
         .apply {
             thumbnailUrl?.let { put("thumbnail_url", it) }
             width?.let { put("width", it) }
             height?.let { put("height", it) }
             local?.let { put("local", it) }
+            durationSec?.let { put("duration_seconds", it) }
+            localThumb?.let { put("local_thumb", it) }
         }
 
     companion object {
@@ -26,6 +36,8 @@ data class XMedia(
             o.optString("thumbnail_url").ifBlank { null },
             o.optInt("width", 0).takeIf { it > 0 }, o.optInt("height", 0).takeIf { it > 0 },
             o.optString("local").ifBlank { null },
+            o.optDouble("duration_seconds").takeIf { !it.isNaN() },
+            o.optString("local_thumb").ifBlank { null },
         )
 
         fun listToJson(l: List<XMedia>) = JSONArray().apply { l.forEach { put(it.toJson()) } }
@@ -189,7 +201,10 @@ object XParse {
         if (all != null) for (i in 0 until all.length()) {
             val m = all.optJSONObject(i) ?: continue
             val url = m.str("url") ?: continue
-            media += XMedia(m.str("type") ?: "photo", url, m.str("thumbnail_url"), m.int("width"), m.int("height"))
+            val type = m.str("type") ?: "photo"
+            val best = if (type == "photo") url else bestMp4(m) ?: url
+            media += XMedia(type, best, m.str("thumbnail_url"), m.int("width"), m.int("height"),
+                durationSec = m.optDouble("duration").takeIf { !it.isNaN() && it > 0 })
         }
         val created = t.long("created_timestamp")?.let { it * 1000 }
         return XTweet(
@@ -206,6 +221,23 @@ object XParse {
             poll = t.optJSONObject("poll"),
             via = "fxtwitter",
         )
+    }
+
+    /** Highest-bitrate mp4 among fxtwitter's `variants`/`formats`, when it lists them. */
+    fun bestMp4(m: JSONObject): String? {
+        var best: String? = null
+        var rate = -1L
+        for (key in listOf("variants", "formats")) {
+            val a = m.optJSONArray(key) ?: continue
+            for (i in 0 until a.length()) {
+                val v = a.optJSONObject(i) ?: continue
+                val u = v.str("url") ?: continue
+                val mp4 = (v.str("container") ?: v.str("content_type") ?: u).contains("mp4", true) && !u.contains(".m3u8")
+                val r = v.long("bitrate") ?: 0L
+                if (mp4 && r > rate) { best = u; rate = r }
+            }
+        }
+        return best
     }
 
     /** `api.vxtwitter.com/i/status/<id>` → tweet (fallback when fxtwitter is down). */

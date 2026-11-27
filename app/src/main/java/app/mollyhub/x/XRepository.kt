@@ -77,6 +77,30 @@ class XClient {
         throw XException("查不到 @$handle：${e.message ?: e.javaClass.simpleName}")
     }
 
+    /** Streams [url] into [to] (via a temp file), up to [max] bytes. */
+    fun downloadTo(url: String, to: File, max: Long = 300_000_000L) {
+        val c = open(url)
+        val tmp = File(to.parentFile, to.name + ".part")
+        try {
+            c.readTimeout = 60_000
+            if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
+            if (c.contentLengthLong > max) throw IOException("影片太大（${c.contentLengthLong / 1_000_000} MB）")
+            var n = 0L
+            c.inputStream.use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val r = input.read(buf); if (r < 0) break
+                        n += r; if (n > max) throw IOException("影片太大")
+                        out.write(buf, 0, r)
+                    }
+                }
+            }
+            if (n == 0L) throw IOException("empty")
+            if (!tmp.renameTo(to)) throw IOException("rename failed")
+        } finally { c.disconnect(); tmp.delete() }
+    }
+
     fun download(url: String, max: Int = 15_000_000): ByteArray {
         val c = open(url)
         try {
@@ -101,17 +125,27 @@ class XRepository(private val context: Context, private val db: MollyDb, val cli
     }
 
     /**
-     * Fetches the tweet live and (when [save]) stores it. With [saveMedia], photos (and video
-     * thumbnails) are downloaded to the phone so they survive the tweet being deleted.
+     * Fetches the tweet live and (when [save]) stores it. With [saveMedia], photos, original
+     * videos/GIFs and their poster frames are downloaded to the phone so they survive the tweet being deleted.
      */
     suspend fun fetch(ref: XParse.TweetRef, save: Boolean, saveMedia: Boolean, source: String): Pair<XTweet, TweetEntity?> = withContext(Dispatchers.IO) {
         val tw = client.tweet(ref.id, ref.handle)
         if (!save) return@withContext tw to null
         val old = dao.tweet(tw.id)
-        val oldLocal = XMedia.listFromJson(old?.mediaJson).associate { it.url to it.local }
+        val oldByUrl = XMedia.listFromJson(old?.mediaJson).associateBy { it.url }
+        val oldByIndex = XMedia.listFromJson(old?.mediaJson)
         val media = tw.media.mapIndexed { i, m ->
-            val keep = oldLocal[m.url]?.takeIf { File(it).exists() }
-            m.copy(local = keep ?: if (saveMedia) runCatching { saveMediaFile(tw.id, i, m) }.getOrNull() else null)
+            val prev = oldByUrl[m.url] ?: oldByIndex.getOrNull(i)?.takeIf { it.type == m.type }
+            fun ok(p: String?) = p?.takeIf { File(it).exists() }
+            // 0.7.0 saved only the poster frame of a video, in `local`.
+            val prevIsThumbOnly = m.isVideo && prev?.local?.let { it.endsWith(".jpg") || it.endsWith(".png") } == true
+            var local = ok(prev?.local)?.takeUnless { prevIsThumbOnly }
+            var thumb = ok(prev?.localThumb) ?: if (prevIsThumbOnly) ok(prev?.local) else null
+            if (saveMedia) {
+                if (local == null) local = runCatching { saveMediaFile(tw.id, i, m) }.getOrNull()
+                if (m.isVideo && thumb == null) thumb = runCatching { saveThumb(tw.id, i, m) }.getOrNull()
+            }
+            m.copy(local = local, localThumb = thumb)
         }
         val now = System.currentTimeMillis()
         val e = TweetEntity(
@@ -125,11 +159,23 @@ class XRepository(private val context: Context, private val db: MollyDb, val cli
     }
 
     private fun saveMediaFile(id: String, i: Int, m: XMedia): String {
-        // Photos: ask pbs.twimg.com for the original size. Videos/GIFs: keep the poster frame only.
-        val src = if (m.type == "photo") origPhoto(m.url) else m.thumbnailUrl ?: throw IOException("no thumbnail")
-        val bytes = runCatching { client.download(src) }.getOrElse { client.download(if (m.type == "photo") m.url else src) }
+        if (m.isVideo) {
+            // The original mp4 (GIFs come as mp4 too).
+            val f = File(mediaDir, "${id}_$i.mp4")
+            client.downloadTo(m.url, f)
+            return f.absolutePath
+        }
+        // Photos: ask pbs.twimg.com for the original size.
+        val bytes = runCatching { client.download(origPhoto(m.url)) }.getOrElse { client.download(m.url) }
+        return writeImage(bytes, "${id}_$i")
+    }
+
+    private fun saveThumb(id: String, i: Int, m: XMedia): String =
+        writeImage(client.download(m.thumbnailUrl ?: throw IOException("no thumbnail")), "${id}_${i}_thumb")
+
+    private fun writeImage(bytes: ByteArray, base: String): String {
         val ext = if (bytes.size > 3 && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte()) "png" else "jpg"
-        val f = File(mediaDir, "${id}_$i.$ext")
+        val f = File(mediaDir, "$base.$ext")
         f.writeBytes(bytes)
         return f.absolutePath
     }
@@ -187,7 +233,10 @@ class XRepository(private val context: Context, private val db: MollyDb, val cli
         e.createdAt?.let { put("created_at", t(it)) }
         val media = XMedia.listFromJson(e.mediaJson)
         if (media.isNotEmpty()) put("media", JSONArray().apply {
-            media.forEach { m -> put(m.copy(local = null).toJson().put("saved_on_phone", m.local?.let { File(it).exists() } == true)) }
+            media.forEach { m ->
+                put(m.copy(local = null, localThumb = null).toJson().put("saved_on_phone", m.local?.let { File(it).exists() } == true)
+                    .apply { if (m.isVideo) put("video_mb", m.local?.let { File(it) }?.takeIf { it.exists() }?.let { Math.round(it.length() / 1e5) / 10.0 } ?: JSONObject.NULL) })
+            }
         })
         put("saved_at", t(e.savedAt)).put("fetched_at", t(e.fetchedAt)).put("source", e.source)
     }

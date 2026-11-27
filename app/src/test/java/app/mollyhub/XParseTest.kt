@@ -98,8 +98,21 @@ class XParseTest {
         try { XParse.vxTweet("""{"error":"Tweet not found"}"""); fail() } catch (e: XException) { assertTrue(e.notFound) }
     }
 
+    @Test fun picksBestMp4() {
+        val m = JSONObject("""{"type":"video","url":"https://video.twimg.com/low.mp4","thumbnail_url":"t","duration":12.5,
+            "variants":[{"content_type":"application/x-mpegURL","url":"https://video.twimg.com/pl.m3u8"},
+                        {"content_type":"video/mp4","bitrate":832000,"url":"https://video.twimg.com/mid.mp4"},
+                        {"content_type":"video/mp4","bitrate":2176000,"url":"https://video.twimg.com/hi.mp4"}]}""")
+        assertEquals("https://video.twimg.com/hi.mp4", XParse.bestMp4(m))
+        val t = XParse.fxTweet("""{"code":200,"tweet":{"id":"1","text":"v","author":{"screen_name":"a"},"media":{"all":[$m]}}}""")
+        assertEquals("https://video.twimg.com/hi.mp4", t.media.single().url)
+        assertEquals(12.5, t.media.single().durationSec!!, 0.001)
+        assertTrue(t.media.single().isVideo)
+        assertNull(XParse.bestMp4(JSONObject("""{"url":"x"}""")))
+    }
+
     @Test fun mediaRoundTrip() {
-        val l = listOf(XMedia("photo", "u1", local = "/p/1.jpg"), XMedia("video", "u2", "th", 1, 2))
+        val l = listOf(XMedia("photo", "u1", local = "/p/1.jpg"), XMedia("video", "u2", "th", 1, 2, "/p/2.mp4", 3.5, "/p/2_thumb.jpg"))
         assertEquals(l, XMedia.listFromJson(XMedia.listToJson(l).toString()))
         assertEquals(emptyList<XMedia>(), XMedia.listFromJson("garbage"))
         assertTrue(JSONObject(XParse.tweetJson(XParse.fxTweet(fx)) { "" }.toString()).has("media"))
