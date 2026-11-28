@@ -74,6 +74,32 @@ class XTools(
         } finally { runCatching { r.release() } }
     }
 
+    private suspend fun replyStatus(focalId: String): JSONObject {
+        val d = c.db.xReplies()
+        val j = d.job(focalId)
+        return JSONObject().put("tweet_id", focalId).put("saved_replies", d.count(focalId))
+            .put("x_logged_in", app.mollyhub.x.XWebSession.loggedIn())
+            .put("state", if (c.xReplies.running(focalId)) "running" else j?.state ?: "never_fetched")
+            .apply {
+                j?.let { put("pages_seen", it.pages).put("last_update", x.t(it.updatedAt)) }
+                j?.message?.let { put("message", it) }
+            }
+    }
+
+    private suspend fun replyRows(focalId: String, sort: String, text: String?, limit: Int, offset: Int) = JSONArray().apply {
+        c.db.xReplies().list(focalId, sort, text?.let { "%$it%" }, limit, offset).forEach { r ->
+            put(JSONObject().put("id", r.replyId).put("author", r.authorHandle).put("name", r.authorName ?: JSONObject.NULL)
+                .put("text", r.text).put("likes", r.likes ?: 0).put("replies", r.replies ?: 0)
+                .apply {
+                    r.createdAt?.let { put("time", x.t(it)) }
+                    r.retweets?.takeIf { it > 0 }?.let { put("retweets", it) }
+                    r.views?.let { put("views", it) }
+                    if (r.inReplyToId != null && r.inReplyToId != focalId) put("reply_to", r.inReplyToId)
+                    XMedia.listFromJson(r.mediaJson).takeIf { it.isNotEmpty() }?.let { put("media", XMedia.listToJson(it)) }
+                })
+        }
+    }
+
     val tools: List<Tool> = listOf(
         Tool("x_tweet_fetch", "Fetch a tweet",
             "Fetches a public tweet (X/Twitter) live by link or id, without login, and saves it in MollyHub. Returns author (name, handle, avatar, banner), text, time, stats, " +
@@ -139,6 +165,43 @@ class XTools(
                 shots.forEach { content.put(it.second) }
                 ToolResult(content)
             }
+        },
+
+        Tool("x_replies_fetch", "Fetch a tweet's replies",
+            "Fetches the replies under a tweet through the X account the user logged in with inside MollyHub (Settings → X 帳號). " +
+                "It runs X's own web page on the phone, scrolls to the end and opens the folded 'show more' / 'probable spam' sections, " +
+                "saving every reply X shows a logged-in user (deleted replies and locked accounts stay hidden). Big tweets take minutes: " +
+                "this waits up to wait_seconds, then keeps going in the background; read results with x_replies_list. Calling it again on " +
+                "an unfinished tweet continues where it stopped.",
+            s("url" to str("推文連結或 id"),
+                "max_minutes" to int("這次最多跑幾分鐘，預設 5，上限 30"),
+                "wait_seconds" to int("先等多久再回覆（期間抓到的會一起回傳），預設 40，上限 80"),
+                required = listOf("url"))) { a ->
+            val input = a.getString("url")
+            val ref = x.resolve(input) ?: return@Tool ToolResult.error("看不出這是哪則推文：$input")
+            val r = c.xReplies
+            val started = r.start(ref, app.mollyhub.x.XReplies.Opts(a.optInt("max_minutes", 5).coerceIn(1, 30)))
+            if (started == "not_logged_in") return@Tool ToolResult.error("MollyHub 還沒登入 X。請使用者到 MollyHub → 設定 → X 帳號 登入（建議用小號）。")
+            if (started == "running" || started == "already_running") {
+                val until = System.currentTimeMillis() + a.optInt("wait_seconds", 40).coerceIn(0, 80) * 1000L
+                while (System.currentTimeMillis() < until && r.running(ref.id)) kotlinx.coroutines.delay(1000)
+            }
+            ToolResult.json(replyStatus(ref.id).put("started", started).put("top_by_likes", replyRows(ref.id, "likes", null, 20, 0)))
+        },
+
+        Tool("x_replies_list", "Read saved replies",
+            "Replies MollyHub saved for a tweet (see x_replies_fetch), with fetch progress. sort: likes (default), time (oldest first), or x (the order X ranked them).",
+            s("url" to str("推文連結或 id"),
+                "sort" to str("likes / time / x，預設 likes"),
+                "text" to str("只看包含這段文字（內文或作者）的留言"),
+                "limit" to int("最多幾條，預設 100，上限 500"),
+                "offset" to int("略過前幾條，用來翻頁"),
+                required = listOf("url"))) { a ->
+            val input = a.getString("url")
+            val ref = x.resolve(input) ?: return@Tool ToolResult.error("看不出這是哪則推文：$input")
+            val sort = when (a.optString("sort")) { "time" -> "time"; "x", "relevance" -> "seq"; else -> "likes" }
+            ToolResult.json(replyStatus(ref.id).put("replies", replyRows(ref.id, sort, a.optString("text").ifBlank { null },
+                a.optInt("limit", 100).coerceIn(1, 500), a.optInt("offset", 0).coerceAtLeast(0))))
         },
 
         Tool("x_profile_fetch", "Fetch an X profile",

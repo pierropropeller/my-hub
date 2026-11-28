@@ -8,6 +8,8 @@
         tools:ignore="ProtectedPermissions" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets MollyHub run X's web page invisibly to read a tweet's replies when Claude asks. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -39,6 +41,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".x.XLoginActivity"
+            android:exported="false"
+            android:label="登入 X"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name=".x.XRepliesActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="抓留言"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- Share a tweet link, text or images from any app straight into the log (no screen). -->
         <activity

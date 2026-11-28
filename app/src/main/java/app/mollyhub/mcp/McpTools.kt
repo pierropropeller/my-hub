@@ -101,6 +101,8 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 .put("screenshots_stored", c.db.screenshots().count())
                 .put("tweets_saved", c.db.x().tweetCount())
                 .put("shares_saved", c.db.x().shareCount())
+                .put("x_logged_in", app.mollyhub.x.XWebSession.loggedIn())
+                .put("x_replies_saved", c.db.xReplies().total())
                 .put("screenshot_rules", JSONObject().put("enabled", shot.enabled).put("on_open_apps", JSONArray(shot.onOpenApps.toList()))
                     .put("interval_minutes", shot.intervalMinutes).put("daily_times", JSONArray(shot.dailyTimes.toList())).put("ocr", shot.ocrEnabled))
                 .put("battery_percent", if (level >= 0) level * 100 / scale else JSONObject.NULL).put("charging", plugged)
