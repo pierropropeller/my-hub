@@ -241,7 +241,7 @@ class XTools(
 
         Tool("shares_list", "Things shared into MollyHub",
             "What the user shared into MollyHub from other apps (Android share → 存入 MollyHub): text/links, images, and the tweet when the link was one. Newest first. " +
-                "Fetch an image with share_image_get.",
+                "Fetch an image with share_image_get. Other web links shared in are also opened and captured: see web_captures_list.",
             s("since" to str("開始時間（含）。預設：7 天前"),
                 "until" to str("結束時間（不含）。預設：現在"),
                 "limit" to int("最多幾筆，預設 30，上限 200"))) { a ->

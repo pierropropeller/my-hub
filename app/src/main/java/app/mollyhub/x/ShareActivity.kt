@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import app.mollyhub.MollyHubApp
+import app.mollyhub.web.WebTrim
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +52,17 @@ class ShareActivity : Activity() {
                 onFailure = { "存不進 MollyHub：${it.message ?: it.javaClass.simpleName}" },
             )
             withContext(Dispatchers.Main) { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
+            // A non-X link (e.g. a QR ordering menu): read the page's data in the background for Claude.
+            val link = saved.getOrNull()?.takeIf { it.tweetId == null }?.text?.let { WebTrim.findUrl(it) }
+            if (link != null && XParse.findTweet(link) == null && !Regex("//(\\w+\\.)?(x|twitter)\\.com/|//t\\.co/").containsMatchIn(link)) {
+                withContext(Dispatchers.Main) { Toast.makeText(app, "正在讀取網頁資料給 Claude…", Toast.LENGTH_SHORT).show() }
+                val w = runCatching { app.container.web.fetch(link, 35, true, "share") }
+                val wm = w.fold(
+                    onSuccess = { r -> "網頁讀好了：${r.title.ifBlank { r.finalUrl }.take(40)}（${r.parts.size} 個資料回應）" },
+                    onFailure = { "網頁讀不到：${it.message ?: it.javaClass.simpleName}" },
+                )
+                withContext(Dispatchers.Main) { Toast.makeText(app, wm, Toast.LENGTH_LONG).show() }
+            }
         }
     }
 }

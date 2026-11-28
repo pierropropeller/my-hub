@@ -66,6 +66,15 @@
 - Android 分享選單「存入 MollyHub」：分享推文連結、任何文字或圖片進來，直接存檔（不開畫面）；
   推文連結會自動抓內容並把圖片存到手機。Claude 用 `shares_list`、`share_image_get` 讀。
 
+### 網頁資料（0.10.0）
+
+- `web_capture_fetch`：Claude 丟任何網址（例如點餐 QR code 的原始連結：pinme、fnbees…），手機用隱形瀏覽器開，
+  讓網頁自己的 JS 跑、自動往下捲，把它載入的所有 JSON／文字回應（fetch、XHR、WebSocket）＋最後的頁面文字＋內嵌 JSON 全部記下。
+  不寫任何網站專用解析，原始資料直接給 Claude 消化（預設會去掉空值、圖片網址、base64、分析／追蹤請求）。
+- `web_capture_read` 分頁讀某一個回應（`trim=false` 看原始 JSON），`web_captures_list` 看最近抓過的頁面（保留最新 40 個）。
+- 分享選單分享非 X 的網址進來，也會在背景抓一次，抓好會跳提示。
+- 要點一下才進入的封面頁、要登入的頁面抓不到資料。跟抓留言一樣用「顯示在其他應用程式上層」權限在背景跑。
+
 ## 開發
 
 ```bash

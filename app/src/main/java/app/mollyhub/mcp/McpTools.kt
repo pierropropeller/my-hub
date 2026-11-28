@@ -290,5 +290,6 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
             ToolResult(content)
         },
     ) + XTools(context, c, ::parseTime) { p, r -> schema(*p, required = r) }.tools +
-        app.mollyhub.takeover.TakeoverTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools
+        app.mollyhub.takeover.TakeoverTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.web.WebTools(c.web, ::t) { p, r -> schema(*p, required = r) }.tools
 }
