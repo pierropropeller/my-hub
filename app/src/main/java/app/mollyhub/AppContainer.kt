@@ -20,6 +20,7 @@ class AppContainer(context: Context) {
     val notionRestore = app.mollyhub.backup.NotionRestore(context, db, config)
     val x = app.mollyhub.x.XRepository(context, db)
     val xReplies = app.mollyhub.x.XReplies(context, db)
+    val web = app.mollyhub.web.WebCaptures(context)
     val backup = app.mollyhub.backup.BackupManager(context, this)
     val takeover = app.mollyhub.takeover.TakeoverEngine(context, db, settings)
 }
