@@ -5,6 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -15,6 +19,8 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.util.LruCache
 import androidx.core.graphics.PathParser
+import androidx.core.graphics.drawable.toBitmap
+import app.mollyhub.MainActivity
 import app.mollyhub.data.MollyDb
 import app.mollyhub.data.NotificationEntity
 import app.mollyhub.data.SettingsStore
@@ -93,14 +99,14 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
                     val ch = dao.channel(decision.channel)
                     // Never lose a notification: if we can't show ours, keep the original.
                     if (ch == null || !canPost()) return
-                    repost(sbn, ch)
+                    repost(sbn, ch, cfg)
                     service.cancelNotification(sbn.key)
                 }
                 is Decision.Junk -> service.cancelNotification(sbn.key)
                 Decision.Pending -> {
                     if (cfg.showPending) {
                         if (!canPost()) return
-                        repost(sbn, null)
+                        repost(sbn, null, cfg)
                     }
                     service.cancelNotification(sbn.key)
                 }
@@ -156,39 +162,85 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
         dao.deleteChannel(key)
     }
 
-    private fun repost(sbn: StatusBarNotification, ch: TakeoverChannelEntity?) {
+    private fun repost(sbn: StatusBarNotification, ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover) {
         val p = NotificationParser.parse(context, sbn)
         val label = appLabel(sbn.packageName)
         val title = p.conversationTitle ?: p.title ?: label
         val text = p.messages.lastOrNull()?.let { m -> listOfNotNull(m.sender, m.text).joinToString("：") } ?: p.text ?: p.bigText ?: ""
         val b = Notification.Builder(context, ensureChannel(ch))
             .setSmallIcon(Icon.createWithBitmap(iconBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS)))
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(p.bigText ?: text))
             .setSubText(listOfNotNull(ch?.name ?: "待定", label).joinToString(" · "))
             .setWhen(sbn.postTime).setShowWhen(true)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(sbn.notification.contentIntent ?: launchIntent(sbn.packageName))
         ch?.let { b.setColor(it.color.toInt()) }
-        // Right-hand picture: the category's icon on its colour, instead of the source app's icon.
-        b.setLargeIcon(Icon.createWithBitmap(badgeBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS, ch?.color ?: PENDING_COLOR)))
+        val useApp = cfg.iconKind == SettingsStore.ICON_APP
+        val avatar = (if (useApp) appIconBitmap(sbn.packageName) else null)
+            ?: badgeBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS, ch?.color ?: PENDING_COLOR)
+        if (cfg.iconSide == SettingsStore.SIDE_LEFT) {
+            val id = if (useApp) "th_app_${sbn.packageName}" else "th_${ch?.key ?: "pending"}"
+            asConversation(b, id, if (useApp) label else ch?.name ?: "待定", title, p.bigText ?: text, sbn.postTime, avatar)
+        } else {
+            b.setContentTitle(title).setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(p.bigText ?: text))
+                .setLargeIcon(Icon.createWithBitmap(avatar))
+        }
         if (ch?.key == "otp") b.setTimeoutAfter(10 * 60_000L)
         b.extras.putString(EXTRA_ORIGINAL_KEY, sbn.key)
         nm.notify(TAG, sbn.key.hashCode(), b.build())
     }
 
+    /**
+     * Conversation layout: Android shows the shortcut's icon as a big avatar on the left, with the
+     * small icon as a badge. That needs MessagingStyle plus a long-lived shortcut for the conversation.
+     */
+    private fun asConversation(b: Notification.Builder, shortcutId: String, shortcutLabel: String, title: String, text: String, time: Long, avatar: Bitmap) {
+        val icon = Icon.createWithBitmap(avatar)
+        val sender = Person.Builder().setName(title).setIcon(icon).setKey(shortcutId).build()
+        val stamp = "${avatar.generationId}|$shortcutLabel"
+        if (pushedShortcuts.get(shortcutId) != stamp) {
+            runCatching {
+                sm.pushDynamicShortcut(
+                    ShortcutInfo.Builder(context, shortcutId)
+                        .setShortLabel(shortcutLabel)
+                        .setLongLived(true)
+                        .setIcon(icon)
+                        .setPerson(Person.Builder().setName(shortcutLabel).setIcon(icon).setKey(shortcutId).build())
+                        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
+                        .build(),
+                )
+                pushedShortcuts.put(shortcutId, stamp)
+            }.onFailure { Log.w("MollyHub", "shortcut push failed", it) }
+        }
+        b.setShortcutId(shortcutId)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(
+                Notification.MessagingStyle(Person.Builder().setName("我").build())
+                    .setConversationTitle(title)
+                    .setGroupConversation(false)
+                    .addMessage(Notification.MessagingStyle.Message(text, time, sender)),
+            )
+    }
+
     /** A sample notification so the user can see a channel's icon and sound. */
-    fun testPost(ch: TakeoverChannelEntity) {
+    suspend fun testPost(ch: TakeoverChannelEntity) {
+        val cfg = settings.takeoverNow()
+        val avatar = (if (cfg.iconKind == SettingsStore.ICON_APP) appIconBitmap(context.packageName) else null) ?: badgeBitmap(ch.iconPath, ch.color)
+        val title = "試發：${ch.name}"
+        val text = "這是 MollyHub 代發通知的樣子"
         val b = Notification.Builder(context, ensureChannel(ch))
             .setSmallIcon(Icon.createWithBitmap(iconBitmap(ch.iconPath)))
-            .setContentTitle("試發：${ch.name}")
-            .setContentText("這是 MollyHub 代發通知的樣子")
             .setSubText("${ch.name} · MollyHub")
             .setColor(ch.color.toInt())
-            .setLargeIcon(Icon.createWithBitmap(badgeBitmap(ch.iconPath, ch.color)))
             .setAutoCancel(true)
+        if (cfg.iconSide == SettingsStore.SIDE_LEFT) {
+            val useApp = cfg.iconKind == SettingsStore.ICON_APP
+            asConversation(b, if (useApp) "th_app_${context.packageName}" else "th_${ch.key}", if (useApp) "MollyHub" else ch.name, title, text, System.currentTimeMillis(), avatar)
+        } else {
+            b.setContentTitle(title).setContentText(text).setLargeIcon(Icon.createWithBitmap(avatar))
+        }
         nm.notify(TAG, "test:${ch.key}".hashCode(), b.build())
     }
 
@@ -203,6 +255,14 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
 
     private val icons = LruCache<String, Bitmap>(32)
     private fun iconBitmap(path: String): Bitmap = icons.get(path) ?: renderIcon(path).also { icons.put(path, it) }
+
+    private val sm = context.getSystemService(ShortcutManager::class.java)
+    private val pushedShortcuts = LruCache<String, String>(64)
+
+    private val appIcons = LruCache<String, Bitmap>(64)
+    private fun appIconBitmap(pkg: String): Bitmap? = appIcons.get(pkg) ?: runCatching {
+        context.packageManager.getApplicationIcon(pkg).toBitmap(192, 192)
+    }.getOrNull()?.also { appIcons.put(pkg, it) }
 
     private val badges = LruCache<String, Bitmap>(32)
     private fun badgeBitmap(path: String, color: Long): Bitmap =

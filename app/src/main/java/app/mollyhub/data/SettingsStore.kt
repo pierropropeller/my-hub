@@ -12,6 +12,13 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
 class SettingsStore(private val context: Context) {
+    companion object {
+        const val ICON_CATEGORY = "category"
+        const val ICON_APP = "app"
+        const val SIDE_LEFT = "left"
+        const val SIDE_RIGHT = "right"
+    }
+
     private val recordUncategorizedKey = booleanPreferencesKey("record_uncategorized")
     private val skipOngoingKey = booleanPreferencesKey("skip_ongoing")
 
@@ -31,6 +38,8 @@ class SettingsStore(private val context: Context) {
     private val managedAppsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("takeover_managed_apps")
     private val showPendingKey = booleanPreferencesKey("takeover_show_pending")
     private val takeoverSeededKey = booleanPreferencesKey("takeover_seeded")
+    private val iconKindKey = androidx.datastore.preferences.core.stringPreferencesKey("takeover_icon_kind")
+    private val iconSideKey = androidx.datastore.preferences.core.stringPreferencesKey("takeover_icon_side")
 
     data class Takeover(
         val enabled: Boolean,
@@ -38,6 +47,10 @@ class SettingsStore(private val context: Context) {
         val nativeApps: Set<String>,
         val managedApps: Set<String>,
         val showPending: Boolean,
+        /** What the big icon shows: [ICON_CATEGORY] (category icon on its colour) or [ICON_APP] (source app icon). */
+        val iconKind: String = ICON_CATEGORY,
+        /** Where it sits: [SIDE_LEFT] (conversation layout) or [SIDE_RIGHT] (classic layout). */
+        val iconSide: String = SIDE_LEFT,
     )
 
     val takeover: Flow<Takeover> = context.dataStore.data.map {
@@ -47,11 +60,15 @@ class SettingsStore(private val context: Context) {
             nativeApps = it[nativeAppsKey] ?: app.mollyhub.takeover.TakeoverRules.DEFAULT_NATIVE,
             managedApps = it[managedAppsKey] ?: emptySet(),
             showPending = it[showPendingKey] ?: true,
+            iconKind = it[iconKindKey] ?: ICON_CATEGORY,
+            iconSide = it[iconSideKey] ?: SIDE_LEFT,
         )
     }
     suspend fun takeoverNow() = takeover.first()
     suspend fun setTakeoverEnabled(v: Boolean) = context.dataStore.edit { it[takeoverEnabledKey] = v }
     suspend fun setTakeoverMode(v: String) = context.dataStore.edit { it[takeoverModeKey] = v }
+    suspend fun setIconKind(v: String) = context.dataStore.edit { it[iconKindKey] = v }
+    suspend fun setIconSide(v: String) = context.dataStore.edit { it[iconSideKey] = v }
     suspend fun setShowPending(v: Boolean) = context.dataStore.edit { it[showPendingKey] = v }
     suspend fun setNativeApp(pkg: String, native: Boolean) = context.dataStore.edit {
         val cur = it[nativeAppsKey] ?: app.mollyhub.takeover.TakeoverRules.DEFAULT_NATIVE
