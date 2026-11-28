@@ -13,6 +13,7 @@ junit = "4.13.2"
 orgJson = "20240303"
 ktor = "3.0.3"
 work = "2.10.0"
+webkit = "1.12.1"
 mlkitZh = "16.0.1"
 
 [libraries]
@@ -38,6 +39,8 @@ androidx-work = { group = "androidx.work", name = "work-runtime-ktx", version.re
 mlkit-text-zh = { group = "com.google.mlkit", name = "text-recognition-chinese", version.ref = "mlkitZh" }
 mlkit-text-ja = { group = "com.google.mlkit", name = "text-recognition-japanese", version.ref = "mlkitZh" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
+
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
