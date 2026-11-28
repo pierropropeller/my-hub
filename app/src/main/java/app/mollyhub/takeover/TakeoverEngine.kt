@@ -15,7 +15,6 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.util.LruCache
 import androidx.core.graphics.PathParser
-import androidx.core.graphics.drawable.toBitmap
 import app.mollyhub.data.MollyDb
 import app.mollyhub.data.NotificationEntity
 import app.mollyhub.data.SettingsStore
@@ -173,7 +172,8 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             .setOnlyAlertOnce(true)
             .setContentIntent(sbn.notification.contentIntent ?: launchIntent(sbn.packageName))
         ch?.let { b.setColor(it.color.toInt()) }
-        appIcon(sbn.packageName)?.let { b.setLargeIcon(it) }
+        // Right-hand picture: the category's icon on its colour, instead of the source app's icon.
+        b.setLargeIcon(Icon.createWithBitmap(badgeBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS, ch?.color ?: PENDING_COLOR)))
         if (ch?.key == "otp") b.setTimeoutAfter(10 * 60_000L)
         b.extras.putString(EXTRA_ORIGINAL_KEY, sbn.key)
         nm.notify(TAG, sbn.key.hashCode(), b.build())
@@ -187,6 +187,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             .setContentText("這是 MollyHub 代發通知的樣子")
             .setSubText("${ch.name} · MollyHub")
             .setColor(ch.color.toInt())
+            .setLargeIcon(Icon.createWithBitmap(badgeBitmap(ch.iconPath, ch.color)))
             .setAutoCancel(true)
         nm.notify(TAG, "test:${ch.key}".hashCode(), b.build())
     }
@@ -200,13 +201,12 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
         context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
 
-    private val appIcons = LruCache<String, Icon>(64)
-    private fun appIcon(pkg: String): Icon? = appIcons.get(pkg) ?: runCatching {
-        Icon.createWithBitmap(context.packageManager.getApplicationIcon(pkg).toBitmap(128, 128)).also { appIcons.put(pkg, it) }
-    }.getOrNull()
-
     private val icons = LruCache<String, Bitmap>(32)
     private fun iconBitmap(path: String): Bitmap = icons.get(path) ?: renderIcon(path).also { icons.put(path, it) }
+
+    private val badges = LruCache<String, Bitmap>(32)
+    private fun badgeBitmap(path: String, color: Long): Bitmap =
+        "$color|$path".let { k -> badges.get(k) ?: renderBadge(path, color).also { badges.put(k, it) } }
 
     companion object {
         const val GROUP = "takeover"
@@ -222,6 +222,27 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             canvas.scale(s, s)
             canvas.drawPath(p, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE; color = android.graphics.Color.WHITE; strokeWidth = 2f
+                strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+            })
+            return bmp
+        }
+
+        /** Grey used for pending (no category) badges. */
+        const val PENDING_COLOR = 0xFF6E6875
+
+        /** The category icon as a white stroke centred on a filled circle of [color] (notification large icon). */
+        fun renderBadge(path: String, color: Long, sizePx: Int = 192): Bitmap {
+            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val r = sizePx / 2f
+            canvas.drawCircle(r, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color.toInt() })
+            val p = runCatching { PathParser.createPathFromPathData(path) }.getOrNull() ?: return bmp
+            // Icon takes ~55% of the circle so it sits comfortably inside.
+            val icon = sizePx * 0.55f
+            canvas.translate((sizePx - icon) / 2f, (sizePx - icon) / 2f)
+            canvas.scale(icon / 24f, icon / 24f)
+            canvas.drawPath(p, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; this.color = android.graphics.Color.WHITE; strokeWidth = 2f
                 strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
             })
             return bmp
