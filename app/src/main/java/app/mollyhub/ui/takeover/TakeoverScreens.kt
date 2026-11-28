@@ -1,5 +1,7 @@
 package app.mollyhub.ui.takeover
 
+import app.mollyhub.data.SettingsStore
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -241,6 +243,34 @@ fun TakeoverHomeScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> 
                             Text("靜音、不彈出，放在通知欄最底；關閉後只存記錄", color = Molly.TextDim, style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = cfgV.showPending, onCheckedChange = { v -> scope.launch { c.settings.setShowPending(v) } })
+                    }
+                }
+            }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("代發通知的大圖示")
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            listOf(SettingsStore.ICON_CATEGORY to "分類圖示", SettingsStore.ICON_APP to "原 app 圖示").forEachIndexed { i, (k, label) ->
+                                SegmentedButton(
+                                    selected = cfgV.iconKind == k, onClick = { scope.launch { c.settings.setIconKind(k) } },
+                                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                                ) { Text(label) }
+                            }
+                        }
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            listOf(SettingsStore.SIDE_LEFT to "放左邊", SettingsStore.SIDE_RIGHT to "放右邊").forEachIndexed { i, (k, label) ->
+                                SegmentedButton(
+                                    selected = cfgV.iconSide == k, onClick = { scope.launch { c.settings.setIconSide(k) } },
+                                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                                ) { Text(label) }
+                            }
+                        }
+                        Text(
+                            if (cfgV.iconSide == SettingsStore.SIDE_LEFT) "左邊：對話樣式，大圖示取代 MollyHub 頭像，右下角小徽章是分類白色圖示"
+                            else "右邊：普通樣式，左邊是 MollyHub 頭像，大圖示放右邊",
+                            color = Molly.TextDim, style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
