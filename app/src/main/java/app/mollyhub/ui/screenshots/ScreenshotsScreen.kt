@@ -183,7 +183,7 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
                             if (sel) Icon(Icons.Outlined.CheckCircle, null, tint = Molly.Pink,
                                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp))
                         }
-                        Text(timeFmt.format(Date(shot.takenAt)),
+                        Text(timeFmt.format(Date(shot.takenAt)) + (offsetLabel(shot)?.let { " · $it" } ?: ""),
                             style = MaterialTheme.typography.labelSmall, color = Molly.TextDim, maxLines = 1,
                             modifier = Modifier.padding(top = 3.dp))
                     }
@@ -228,6 +228,7 @@ private fun Viewer(shot: ScreenshotEntity, onClose: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(shot.appLabel ?: shot.packageName ?: "?", fontWeight = FontWeight.SemiBold)
                     Text("${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(shot.takenAt))} · ${triggerLabel(shot.trigger)}" +
+                        (offsetLabel(shot)?.let { "（開啟後 $it）" } ?: "") +
                         if (shot.notionSyncedAt != null && shot.notionSyncedAt > 0) " · 已同步 Notion" else "",
                         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                 }
@@ -239,7 +240,18 @@ private fun Viewer(shot: ScreenshotEntity, onClose: () -> Unit) {
                 Text("辨識文字", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp))
                 SelectionContainer { Text(shot.ocrText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             }
+            if (!shot.screenText.isNullOrBlank()) {
+                Text("畫面文字", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp))
+                SelectionContainer { Text(shot.screenText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            }
             Spacer(Modifier.height(32.dp))
         }
     }
+}
+
+/** "+0.5s" for shots taken when an app opened. */
+private fun offsetLabel(shot: ScreenshotEntity): String? {
+    val opened = shot.openedAt ?: return null
+    val s = (shot.takenAt - opened).coerceAtLeast(0) / 1000.0
+    return "+" + "%.1f".format(s).removeSuffix(".0") + "s"
 }

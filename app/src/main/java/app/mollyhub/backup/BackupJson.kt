@@ -54,10 +54,11 @@ object BackupJson {
     fun screenshot(s: ScreenshotEntity, packed: Boolean, withOcr: Boolean) = JSONObject().put("id", s.id).put("takenAt", s.takenAt)
         .n("packageName", s.packageName).n("appLabel", s.appLabel).put("trigger", s.trigger).put("width", s.width).put("height", s.height)
         .n("ocrText", if (withOcr) s.ocrText else null).n("notionSyncedAt", s.notionSyncedAt).n("notionBlockId", s.notionBlockId)
-        .put("packed", packed).put("onPhone", s.path != null)
+        .put("packed", packed).put("onPhone", s.path != null).n("openedAt", s.openedAt).n("screenText", if (withOcr) s.screenText else null)
     fun screenshot(o: JSONObject) = ScreenshotEntity(
         takenAt = o.getLong("takenAt"), packageName = o.str("packageName"), appLabel = o.str("appLabel"), trigger = o.getString("trigger"),
         path = null, width = o.getInt("width"), height = o.getInt("height"), ocrText = o.str("ocrText"),
         notionSyncedAt = o.lng("notionSyncedAt"), notionBlockId = o.str("notionBlockId"),
+        openedAt = o.lng("openedAt"), screenText = o.str("screenText"),
     )
 }

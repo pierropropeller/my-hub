@@ -49,6 +49,8 @@ data class ScreenshotConfig(
     /** "HH:mm" times for a daily screenshot of whatever is on screen. */
     val dailyTimes: Set<String> = emptySet(),
     val ocrEnabled: Boolean = false,
+    /** Flash a small marker on screen when an on-open shot is taken. */
+    val flashOnOpen: Boolean = true,
 )
 
 class ConfigStore(private val context: Context) {
@@ -71,6 +73,7 @@ class ConfigStore(private val context: Context) {
         val shotIntervalApps = stringSetPreferencesKey("shot_interval_apps")
         val shotDaily = stringSetPreferencesKey("shot_daily")
         val ocr = booleanPreferencesKey("ocr")
+        val flashOnOpen = booleanPreferencesKey("shot_flash_on_open")
     }
 
     private fun Preferences.hub() = HubConfig(
@@ -138,6 +141,7 @@ class ConfigStore(private val context: Context) {
             intervalApps = it[K.shotIntervalApps] ?: emptySet(),
             dailyTimes = it[K.shotDaily] ?: emptySet(),
             ocrEnabled = it[K.ocr] ?: false,
+            flashOnOpen = it[K.flashOnOpen] ?: true,
         )
     }
     suspend fun screenshotsNow() = screenshots.first()
@@ -148,6 +152,7 @@ class ConfigStore(private val context: Context) {
         it[K.shotIntervalApps] = c.intervalApps
         it[K.shotDaily] = c.dailyTimes
         it[K.ocr] = c.ocrEnabled
+        it[K.flashOnOpen] = c.flashOnOpen
     }
 
     companion object {

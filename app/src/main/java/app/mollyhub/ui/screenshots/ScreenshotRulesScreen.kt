@@ -68,7 +68,8 @@ fun ScreenshotRulesScreen(c: AppContainer, onBack: () -> Unit) {
         )
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             ToggleRow("自動截圖", "總開關。銀行等標記為安全畫面的 App 系統不允許截圖，會自動略過。", cfg.enabled) { save(cfg.copy(enabled = it)) }
-            ToggleRow("文字辨識（OCR）", "在手機上辨識截圖裡的中英文，不會上傳。首次使用會由 Google Play 服務下載模型。", cfg.ocrEnabled) { save(cfg.copy(ocrEnabled = it)) }
+            ToggleRow("文字辨識（OCR）", "在手機上辨識截圖裡的中英文，不會上傳。模型內建在 App 裡。", cfg.ocrEnabled) { save(cfg.copy(ocrEnabled = it)) }
+            ToggleRow("開啟時截到就閃一下", "「開啟時」截圖每拍到一張，畫面上方會閃一下「已截 +0.5s」，看得出有沒有截在刷新前。提示本身不會被截進去。", cfg.flashOnOpen) { save(cfg.copy(flashOnOpen = it)) }
 
             SectionTitle("開啟 App 時截圖")
             AppChips(cfg.onOpenApps, labels, onAdd = { picking = "open" }) { save(cfg.copy(onOpenApps = cfg.onOpenApps - it)) }
