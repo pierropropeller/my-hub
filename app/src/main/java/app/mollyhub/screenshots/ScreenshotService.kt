@@ -20,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.coroutines.resume
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -54,13 +55,95 @@ class ScreenshotService : AccessibilityService() {
         if (pkg == packageName || pkg == "com.android.systemui" || "inputmethod" in pkg) return
         if (pkg == foreground) return
         foreground = pkg
-        scope.launch {
-            val cfg = container.config.screenshotsNow()
-            if (cfg.enabled && pkg in cfg.onOpenApps) {
-                delay(1200) // let the app draw its first frame
-                if (foreground == pkg) capture("open")
+        val openedAt = System.currentTimeMillis()
+        burst?.cancel()
+        burst = scope.launch { openBurst(pkg, openedAt) }
+    }
+
+    private var burst: Job? = null
+
+    /**
+     * Apps like 小紅書 and X refresh their feed a moment after opening, so a single late shot misses
+     * what was showing. Shoot right away and again at +0.5 s and +1.5 s; frames that look the same as
+     * the last kept one (or are blank) are dropped.
+     */
+    private suspend fun openBurst(pkg: String, openedAt: Long) {
+        val cfg = container.config.screenshotsNow()
+        if (!cfg.enabled || pkg !in cfg.onOpenApps) return
+        var last: IntArray? = null
+        var kept = 0
+        for (at in OPEN_BURST_MS) {
+            val wait = openedAt + at - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            if (foreground != pkg) return
+            hideFlash() // never let the marker end up in a frame
+            val shot = grab() ?: continue
+            val sig = FrameCompare.signature(shot.first)
+            if (FrameCompare.isFlat(sig) || (last != null && FrameCompare.sameAs(sig, last))) continue
+            last = sig
+            kept++
+            if (cfg.flashOnOpen) showFlash("已截 +" + "%.1f".format((shot.second - openedAt) / 1000.0).removeSuffix(".0") + "s")
+            val text = runCatching { FrameCompare.screenText(rootInActiveWindow) }.getOrNull()
+            scope.launch {
+                runCatching { container.screenshots.save(shot.first, pkg, "open", shot.second, openedAt, text); container.notion.kickIfEnabled() }
+                    .onFailure { Log.w("MollyHub", "saving screenshot failed", it) }
             }
         }
+        if (kept == 0) Log.i("MollyHub", "open burst for $pkg kept nothing")
+    }
+
+    private var flashView: android.view.View? = null
+
+    /** A small pill at the top of the screen for ~0.35 s (accessibility overlay: no extra permission). */
+    private suspend fun showFlash(text: String) = kotlinx.coroutines.withContext(Dispatchers.Main) {
+        runCatching {
+            hideFlashNow()
+            val d = resources.displayMetrics.density
+            val v = android.widget.TextView(this@ScreenshotService).apply {
+                this.text = text
+                setTextColor(0xFF3B0A24.toInt())
+                textSize = 13f
+                setPadding((14 * d).toInt(), (6 * d).toInt(), (14 * d).toInt(), (6 * d).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 20 * d; setColor(0xF2F27BB0.toInt()) }
+            }
+            val lp = android.view.WindowManager.LayoutParams(
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                android.graphics.PixelFormat.TRANSLUCENT,
+            ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL; y = (36 * d).toInt() }
+            getSystemService(android.view.WindowManager::class.java).addView(v, lp)
+            flashView = v
+            v.postDelayed({ if (flashView === v) hideFlashNow() }, 350)
+        }
+    }
+
+    private suspend fun hideFlash() {
+        val had = kotlinx.coroutines.withContext(Dispatchers.Main) { val h = flashView != null; hideFlashNow(); h }
+        if (had) delay(60) // let the frame without the marker reach the screen
+    }
+
+    private fun hideFlashNow() {
+        flashView?.let { runCatching { getSystemService(android.view.WindowManager::class.java).removeView(it) } }
+        flashView = null
+    }
+
+    /** One frame and the moment it was taken, or null if the system refused (secure screen, too soon…). */
+    private suspend fun grab(): Pair<Bitmap, Long>? = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        if (!getSystemService(PowerManager::class.java).isInteractive) { cont.resume(null); return@suspendCancellableCoroutine }
+        val at = System.currentTimeMillis()
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                result.hardwareBuffer.close()
+                if (cont.isActive) cont.resume(bmp?.let { it to at })
+            }
+            override fun onFailure(errorCode: Int) {
+                Log.i("MollyHub", "screenshot failed: $errorCode")
+                if (cont.isActive) cont.resume(null)
+            }
+        })
     }
 
     private suspend fun intervalTick() {
@@ -76,23 +159,13 @@ class ScreenshotService : AccessibilityService() {
     }
 
     fun capture(trigger: String) {
-        if (!getSystemService(PowerManager::class.java).isInteractive) return
         val pkg = foreground
-        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-            override fun onSuccess(result: ScreenshotResult) {
-                val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                result.hardwareBuffer.close()
-                if (bmp == null) return
-                scope.launch {
-                    runCatching { container.screenshots.save(bmp, pkg, trigger); container.notion.kickIfEnabled() }
-                        .onFailure { Log.w("MollyHub", "saving screenshot failed", it) }
-                }
-            }
-            override fun onFailure(errorCode: Int) {
-                Log.i("MollyHub", "screenshot ($trigger) failed: $errorCode")
-            }
-        })
+        scope.launch {
+            val shot = grab() ?: return@launch
+            val text = runCatching { FrameCompare.screenText(rootInActiveWindow) }.getOrNull()
+            runCatching { container.screenshots.save(shot.first, pkg, trigger, shot.second, null, text); container.notion.kickIfEnabled() }
+                .onFailure { Log.w("MollyHub", "saving screenshot failed", it) }
+        }
     }
 
     override fun onInterrupt() {}
@@ -106,6 +179,7 @@ class ScreenshotService : AccessibilityService() {
 
     companion object {
         @Volatile var instance: ScreenshotService? = null
+        val OPEN_BURST_MS = listOf(0L, 500L, 1_500L)
 
         /** Sets one alarm for the next of the user's daily times. */
         suspend fun scheduleDaily(context: Context) {

@@ -252,19 +252,23 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         },
 
         Tool("screenshots_list", "List screenshots",
-            "Screenshots MollyHub took, newest first, with on-device OCR text when available. Read the text first; fetch the image with screenshot_get only when needed.",
-            schema(sinceP, untilP, "app" to str("App 名稱或套件名"), "limit" to int("最多幾張，預設 30，上限 200"))) { a ->
+            "Screenshots MollyHub took, newest first, with on-device OCR text and the screen's own text (accessibility tree) when available. Shots taken when an app opened come in a short burst; opened_offset_s says how many seconds after opening each was taken (the earliest ones show the feed before the app refreshed it). Read the text first; fetch the image with screenshot_get only when needed.",
+            schema(sinceP, untilP, "app" to str("App 名稱或套件名"), "text" to str("只要畫面文字或 OCR 包含這段字的截圖（可省略）"), "limit" to int("最多幾張，預設 30，上限 200"))) { a ->
             val now = System.currentTimeMillis()
             val from = parseTime(a.optString("since"), now - 86_400_000L)
             val to = parseTime(a.optString("until"), now + 1)
             val app = a.optString("app").takeIf { it.isNotBlank() }
+            val q = a.optString("text").takeIf { it.isNotBlank() }
             val rows = c.db.screenshots().range(from, to, 2000)
                 .filter { app == null || it.packageName == app || it.appLabel?.contains(app, true) == true }
+                .filter { s -> q == null || s.ocrText?.contains(q, true) == true || s.screenText?.contains(q, true) == true }
                 .take(a.optInt("limit", 30).coerceIn(1, 200))
             ToolResult.json(JSONObject().put("count", rows.size).put("screenshots", JSONArray().apply {
                 rows.forEach { s ->
                     put(JSONObject().put("id", s.id).put("time", t(s.takenAt)).put("app", s.appLabel ?: JSONObject.NULL)
-                        .put("trigger", s.trigger).put("on_phone", s.path != null).put("ocr_text", s.ocrText ?: JSONObject.NULL))
+                        .put("trigger", s.trigger).put("on_phone", s.path != null).put("ocr_text", s.ocrText ?: JSONObject.NULL)
+                        .put("screen_text", s.screenText ?: JSONObject.NULL)
+                        .put("opened_offset_s", s.openedAt?.let { o -> (s.takenAt - o) / 1000.0 } ?: JSONObject.NULL))
                 }
             }))
         },

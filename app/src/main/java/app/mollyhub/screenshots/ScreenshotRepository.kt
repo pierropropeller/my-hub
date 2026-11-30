@@ -19,18 +19,19 @@ class ScreenshotRepository(private val context: Context, db: MollyDb, private va
     private val timeFmt = DateTimeFormatter.ofPattern("HHmmss")
 
     /** Saves a captured frame as JPEG and records it. Runs OCR right away if it's turned on. */
-    suspend fun save(bitmap: Bitmap, pkg: String?, trigger: String): Long {
-        val now = System.currentTimeMillis()
+    suspend fun save(bitmap: Bitmap, pkg: String?, trigger: String, takenAt: Long = System.currentTimeMillis(),
+                     openedAt: Long? = null, screenText: String? = null): Long {
+        val now = takenAt
         val z = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
         val folder = File(dir, z.format(dayFmt)).apply { mkdirs() }
-        val file = File(folder, "${z.format(timeFmt)}_${trigger}_${pkg ?: "unknown"}.jpg")
+        val file = File(folder, "${z.format(timeFmt)}_${now % 1000}_${trigger}_${pkg ?: "unknown"}.jpg")
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         val label = pkg?.let {
             try { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(it, 0)).toString() }
             catch (_: PackageManager.NameNotFoundException) { it }
         }
         val id = dao.insert(ScreenshotEntity(takenAt = now, packageName = pkg, appLabel = label, trigger = trigger,
-            path = file.absolutePath, width = bitmap.width, height = bitmap.height))
+            path = file.absolutePath, width = bitmap.width, height = bitmap.height, openedAt = openedAt, screenText = screenText))
         if (config.screenshotsNow().ocrEnabled) {
             runCatching { dao.setOcr(id, Ocr.read(bitmap)) }.onFailure { Log.w("MollyHub", "OCR failed", it) }
             ocrBacklog(5) // pick up anything an earlier failure left behind

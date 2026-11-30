@@ -24,6 +24,10 @@ data class ScreenshotEntity(
     val notionSyncedAt: Long? = null,
     /** Notion image block id, so 「兩邊都刪」 can remove it there too. */
     val notionBlockId: String? = null,
+    /** For "open" shots: when the app came to the front, so the shot can show "+0.5s". */
+    val openedAt: Long? = null,
+    /** Text read from the screen's accessibility tree at the same moment (searchable, no OCR needed). */
+    val screenText: String? = null,
 )
 
 @Dao
