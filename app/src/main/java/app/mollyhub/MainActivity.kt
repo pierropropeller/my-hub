@@ -153,7 +153,7 @@ private fun Root(container: AppContainer) {
                     val vm: ScreenshotsViewModel = viewModel(factory = viewModelFactory { initializer { ScreenshotsViewModel(container) } })
                     ScreenshotsScreen(vm, snackbar, onOpenRules = { nav.navigate("shots/rules") })
                 }
-                composable("shots/rules") { ScreenshotRulesScreen(container, onBack = { nav.popBackStack() }) }
+                composable("shots/rules") { ScreenshotRulesScreen(container, onBack = { nav.popBackStack() }, onSplashWords = { nav.navigate("splash-words") }) }
             }
             composable(Tab.Timeline.route) {
                 val vm: TimelineViewModel = viewModel(factory = viewModelFactory {
@@ -161,7 +161,11 @@ private fun Root(container: AppContainer) {
                 })
                 TimelineScreen(vm)
             }
-            composable(Tab.Settings.route) { SettingsScreen(container, onExport = { nav.navigate("export") }, onImport = { nav.navigate("import") }) }
+            composable(Tab.Settings.route) {
+                SettingsScreen(container, onExport = { nav.navigate("export") }, onImport = { nav.navigate("import") },
+                    onSplashWords = { nav.navigate("splash-words") })
+            }
+            composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }
             composable("export") { app.mollyhub.ui.backup.ExportScreen(container, onBack = { nav.popBackStack() }) }
             composable("import") { app.mollyhub.ui.backup.ImportScreen(container, onBack = { nav.popBackStack() }) }
         }
