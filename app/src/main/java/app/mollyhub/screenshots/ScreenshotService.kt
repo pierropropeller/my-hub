@@ -53,6 +53,7 @@ class ScreenshotService : AccessibilityService() {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || pkg == "com.android.systemui" || "inputmethod" in pkg) return
+        event.className?.toString()?.let { windowClass = it }
         if (pkg == foreground) return
         foreground = pkg
         val openedAt = System.currentTimeMillis()
@@ -61,23 +62,45 @@ class ScreenshotService : AccessibilityService() {
     }
 
     private var burst: Job? = null
+    @Volatile private var windowClass: String? = null
+
+    /** A launch ad or splash screen is showing: splash-like activity name, or a 跳過/Skip button. */
+    private fun splashShowing(words: List<String>): Boolean =
+        FrameCompare.isSplashClass(windowClass) || runCatching { FrameCompare.hasSkipButton(rootInActiveWindow, words) }.getOrDefault(false)
 
     /**
      * Apps like 小紅書 and X refresh their feed a moment after opening, so a single late shot misses
-     * what was showing. Shoot right away and again at +0.5 s and +1.5 s; frames that look the same as
-     * the last kept one (or are blank) are dropped.
+     * what was showing. Wait until the feed is on screen (not the launcher, a logo or a launch ad; up
+     * to [READY_WAIT_MS]), then shoot at once and again at +0.5 s and +1.5 s. Frames that look the
+     * same as the last kept one (or are blank) are dropped.
      */
     private suspend fun openBurst(pkg: String, openedAt: Long) {
         val cfg = container.config.screenshotsNow()
         if (!cfg.enabled || pkg !in cfg.onOpenApps) return
+        val words = cfg.splashWordsFor(pkg)
+        // Wait for the feed itself: the app's own window with a scrollable list and some text, no ad.
+        // Until then the screen is still the launcher animation, a logo or a launch ad.
+        while (true) {
+            if (foreground != pkg) return
+            val splash = splashShowing(words)
+            if (!splash && runCatching { FrameCompare.contentReady(rootInActiveWindow, pkg) }.getOrDefault(false)) break
+            if (System.currentTimeMillis() - openedAt > READY_WAIT_MS) {
+                if (splash) { Log.i("MollyHub", "$pkg launch ad outlasted wait"); return }
+                break // no list showed up (some apps don't expose one); shoot what's there
+            }
+            delay(READY_POLL_MS)
+        }
+        val start = System.currentTimeMillis()
         var last: IntArray? = null
         var kept = 0
         for (at in OPEN_BURST_MS) {
-            val wait = openedAt + at - System.currentTimeMillis()
+            val wait = start + at - System.currentTimeMillis()
             if (wait > 0) delay(wait)
             if (foreground != pkg) return
+            if (splashShowing(words) || rootInActiveWindow?.packageName?.toString().let { it != null && it != pkg }) continue
             hideFlash() // never let the marker end up in a frame
             val shot = grab() ?: continue
+            if (splashShowing(words)) continue
             val sig = FrameCompare.signature(shot.first)
             if (FrameCompare.isFlat(sig) || (last != null && FrameCompare.sameAs(sig, last))) continue
             last = sig
@@ -180,6 +203,8 @@ class ScreenshotService : AccessibilityService() {
     companion object {
         @Volatile var instance: ScreenshotService? = null
         val OPEN_BURST_MS = listOf(0L, 500L, 1_500L)
+        const val READY_WAIT_MS = 8_000L
+        const val READY_POLL_MS = 100L
 
         /** Sets one alarm for the next of the user's daily times. */
         suspend fun scheduleDaily(context: Context) {

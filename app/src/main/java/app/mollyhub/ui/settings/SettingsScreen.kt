@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}) {
+fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}, onSplashWords: () -> Unit = {}) {
     val settings = c.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -90,6 +90,9 @@ fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> U
             Section("通知記錄")
             Toggle("記錄未分類的通知", "關閉後，未分類 App 的通知不儲存也不同步", recordUnc) { scope.launch { settings.setRecordUncategorized(it) } }
             Toggle("略過常駐通知", "音樂播放、下載進度、前景服務這類會不停更新的通知", skipOngoing) { scope.launch { settings.setSkipOngoing(it) } }
+
+            Section("截圖")
+            LinkRow("開屏廣告偵測", "按鈕字詞（跳過、Skip…），通用或個別 App", onSplashWords)
 
             Section("X 帳號（抓推文留言）")
             XSection()

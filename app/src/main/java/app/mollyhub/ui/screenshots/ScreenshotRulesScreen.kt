@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ScreenshotRulesScreen(c: AppContainer, onBack: () -> Unit) {
+fun ScreenshotRulesScreen(c: AppContainer, onBack: () -> Unit, onSplashWords: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cfg by c.config.screenshots.collectAsState(initial = ScreenshotConfig())
@@ -73,6 +73,9 @@ fun ScreenshotRulesScreen(c: AppContainer, onBack: () -> Unit) {
 
             SectionTitle("開啟 App 時截圖")
             AppChips(cfg.onOpenApps, labels, onAdd = { picking = "open" }) { save(cfg.copy(onOpenApps = cfg.onOpenApps - it)) }
+            androidx.compose.material3.TextButton(onClick = onSplashWords, Modifier.padding(horizontal = 8.dp)) {
+                Text("開屏廣告偵測字詞（${cfg.splashWords.size} 個通用 · ${cfg.splashWordsByApp.size} 個 App 另設）")
+            }
 
             SectionTitle("在前景時每隔幾分鐘截圖")
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -51,7 +51,17 @@ data class ScreenshotConfig(
     val ocrEnabled: Boolean = false,
     /** Flash a small marker on screen when an on-open shot is taken. */
     val flashOnOpen: Boolean = true,
-)
+    /** Button labels that mean a launch ad is showing (e.g. 跳過). On-open shots wait until they're gone. */
+    val splashWords: List<String> = DEFAULT_SPLASH_WORDS,
+    /** Extra labels for particular apps, on top of [splashWords]. */
+    val splashWordsByApp: Map<String, List<String>> = emptyMap(),
+) {
+    fun splashWordsFor(pkg: String): List<String> = splashWords + splashWordsByApp[pkg].orEmpty()
+
+    companion object {
+        val DEFAULT_SPLASH_WORDS = listOf("跳過", "跳过", "跳過廣告", "跳过广告", "略過", "略过", "關閉廣告", "关闭广告", "Skip", "Skip ad")
+    }
+}
 
 class ConfigStore(private val context: Context) {
     private object K {
@@ -74,6 +84,8 @@ class ConfigStore(private val context: Context) {
         val shotDaily = stringSetPreferencesKey("shot_daily")
         val ocr = booleanPreferencesKey("ocr")
         val flashOnOpen = booleanPreferencesKey("shot_flash_on_open")
+        val splashWords = stringPreferencesKey("shot_splash_words")
+        val splashWordsByApp = stringPreferencesKey("shot_splash_words_app")
     }
 
     private fun Preferences.hub() = HubConfig(
@@ -142,6 +154,10 @@ class ConfigStore(private val context: Context) {
             dailyTimes = it[K.shotDaily] ?: emptySet(),
             ocrEnabled = it[K.ocr] ?: false,
             flashOnOpen = it[K.flashOnOpen] ?: true,
+            splashWords = it[K.splashWords]?.let(::wordsFromJson) ?: ScreenshotConfig.DEFAULT_SPLASH_WORDS,
+            splashWordsByApp = it[K.splashWordsByApp]?.let { s ->
+                runCatching { val o = org.json.JSONObject(s); o.keys().asSequence().associateWith { k -> wordsFromJson(o.getJSONArray(k).toString()) } }.getOrNull()
+            } ?: emptyMap(),
         )
     }
     suspend fun screenshotsNow() = screenshots.first()
@@ -153,7 +169,14 @@ class ConfigStore(private val context: Context) {
         it[K.shotDaily] = c.dailyTimes
         it[K.ocr] = c.ocrEnabled
         it[K.flashOnOpen] = c.flashOnOpen
+        it[K.splashWords] = org.json.JSONArray(c.splashWords).toString()
+        it[K.splashWordsByApp] = org.json.JSONObject().apply {
+            c.splashWordsByApp.filterValues { v -> v.isNotEmpty() }.forEach { (k, v) -> put(k, org.json.JSONArray(v)) }
+        }.toString()
     }
+
+    private fun wordsFromJson(s: String): List<String> =
+        runCatching { val a = org.json.JSONArray(s); List(a.length()) { a.getString(it) } }.getOrDefault(emptyList())
 
     companion object {
         /** Accepts the bare token or the whole install command Cloudflare shows (…service install eyJ… / --token eyJ…). */
