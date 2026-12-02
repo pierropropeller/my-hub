@@ -51,6 +51,13 @@ data class GeocodeEntity(
     val at: Long,
 )
 
+/** Steps per hour imported once from Health Connect, for the time before the step counter was on. */
+@Entity(tableName = "imported_steps")
+data class ImportedStepsEntity(
+    @PrimaryKey val hourStart: Long,
+    val count: Long,
+)
+
 @Dao
 interface LocationDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -101,4 +108,13 @@ interface LocationDao {
 
     @Query("SELECT COUNT(*) FROM location_points WHERE at >= :from")
     suspend fun pointCountSince(from: Long): Int
+
+    @Upsert
+    suspend fun putImportedSteps(rows: List<ImportedStepsEntity>)
+
+    @Query("SELECT * FROM imported_steps WHERE hourStart >= :from AND hourStart < :to ORDER BY hourStart")
+    suspend fun importedSteps(from: Long, to: Long): List<ImportedStepsEntity>
+
+    @Query("SELECT * FROM imported_steps WHERE hourStart >= :from AND hourStart < :to ORDER BY hourStart")
+    fun observeImportedSteps(from: Long, to: Long): Flow<List<ImportedStepsEntity>>
 }

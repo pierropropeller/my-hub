@@ -100,8 +100,12 @@ fun MapBanner(loc: DayLocation?, onOpen: () -> Unit, onSetup: () -> Unit) {
             Icon(if (cfg.enabled) Icons.Outlined.Place else Icons.AutoMirrored.Outlined.DirectionsWalk, null, tint = Molly.Pink, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                if (cfg.enabled) "這天還沒有位置記錄" else "%,d 步".format(loc.day.totalSteps),
-                style = MaterialTheme.typography.bodyMedium, color = if (cfg.enabled) Molly.TextDim else Molly.Text,
+                when {
+                    loc.day.totalSteps > 0 && cfg.enabled -> "%,d 步 · 這天沒有位置記錄".format(loc.day.totalSteps)
+                    loc.day.totalSteps > 0 -> "%,d 步".format(loc.day.totalSteps)
+                    else -> "這天還沒有位置記錄"
+                },
+                style = MaterialTheme.typography.bodyMedium, color = if (loc.day.totalSteps > 0) Molly.Text else Molly.TextDim,
             )
         }
         return
@@ -119,7 +123,7 @@ fun MapBanner(loc: DayLocation?, onOpen: () -> Unit, onSetup: () -> Unit) {
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(chipBg), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.OpenInFull, "展開地圖", tint = Molly.Text, modifier = Modifier.size(15.dp))
         }
-        Text("© OSM © CARTO", fontSize = 8.sp, color = Molly.TextDim.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
+        Text("© OpenStreetMap", fontSize = 8.sp, color = Molly.TextDim.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
     }
 }
 
@@ -285,7 +289,7 @@ fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
             if (loc != null) items(loc.stays.reversed(), key = { it.stay.start }) { st ->
                 StopRow(loc.stays.indexOf(st) + 1, st, still = loc.stillThere && st === loc.stays.last(), onRename = { renaming = st })
             }
-            item { Text("地圖 © OpenStreetMap contributors © CARTO", fontSize = 10.sp, color = Molly.TextDim, modifier = Modifier.padding(vertical = 12.dp)) }
+            item { Text("地圖 © OpenStreetMap contributors", fontSize = 10.sp, color = Molly.TextDim, modifier = Modifier.padding(vertical = 12.dp)) }
         }
     }
 }

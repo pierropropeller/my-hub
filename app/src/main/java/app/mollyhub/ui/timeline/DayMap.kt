@@ -2,6 +2,8 @@ package app.mollyhub.ui.timeline
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Point
@@ -18,7 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.mollyhub.location.DayAnalysis
 import app.mollyhub.location.DayLocation
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
@@ -31,22 +33,24 @@ private const val PINK = 0xFFF27BB0.toInt()
 private const val PINK_DARK = 0xFF5E1F3F.toInt()
 private const val GREY = 0xFF938F99.toInt()
 
-/** CARTO's free dark basemap (OpenStreetMap data): no API key, matches the app's black. */
-private val cartoDark = XYTileSource(
-    "CartoDarkMatter", 0, 19, 256, ".png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/dark_all/",
-        "https://b.basemaps.cartocdn.com/dark_all/",
-        "https://c.basemaps.cartocdn.com/dark_all/",
-    ),
-    "© OpenStreetMap contributors © CARTO",
-)
+/**
+ * OpenStreetMap's standard tiles (no API key), darkened with [darkTiles] to match the app's black.
+ * CARTO's dark basemap started asking for an API key in late 2026, so it isn't used any more.
+ */
+private val osmTiles = TileSourceFactory.MAPNIK
+
+/** Greyscale, inverted and dimmed: land near-black, labels light grey, a faint purple cast. */
+private fun channel(k: Float, offset: Float) = floatArrayOf(-0.3f * k, -0.59f * k, -0.11f * k, 0f, 255f * k + offset)
+private val darkTiles = ColorMatrixColorFilter(ColorMatrix(
+    channel(0.55f, 12f) + channel(0.52f, 11f) + channel(0.58f, 14f) + floatArrayOf(0f, 0f, 0f, 1f, 0f)
+))
 
 private var configured = false
 private fun configure(context: Context) {
     if (configured) return
     Configuration.getInstance().apply {
-        userAgentValue = context.packageName
+        // OSM's tile policy asks for a user agent that names the app.
+        userAgentValue = "MollyHub/" + context.packageName
         osmdroidBasePath = File(context.cacheDir, "osmdroid")
         osmdroidTileCache = File(context.cacheDir, "osmdroid/tiles")
     }
@@ -116,7 +120,8 @@ fun DayMap(
     val map = remember {
         configure(context)
         MapView(context).apply {
-            setTileSource(cartoDark)
+            setTileSource(osmTiles)
+            overlayManager.tilesOverlay.setColorFilter(darkTiles)
             isTilesScaledToDpi = true
             setMultiTouchControls(interactive)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)

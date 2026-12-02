@@ -40,27 +40,39 @@ class LocationRepository(private val context: Context, private val db: MollyDb, 
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
     fun observeDay(from: Long, to: Long): Flow<DayLocation> =
-        combine(dao.observePoints(from, to), dao.observeSteps(from, to), dao.observePlaces(), settings.location) { p, s, pl, cfg ->
-            Quad(p, s, pl, cfg)
-        }.transformLatest { (p, s, pl, cfg) ->
-            // Show the day straight away with cached addresses, then again once new ones are looked up.
-            emit(build(from, to, p, s, pl, cfg, lookup = false))
-            emit(build(from, to, p, s, pl, cfg, lookup = true))
-        }.distinctUntilChanged()
+        combine(
+            dao.observePoints(from, to), dao.observeSteps(from, to), dao.observePlaces(), settings.location,
+            dao.observeImportedSteps(from, to),
+        ) { p, s, pl, cfg, imp -> Inputs(p, s, pl, cfg, imp) }
+            .transformLatest { (p, s, pl, cfg, imp) ->
+                // Show the day straight away with cached addresses, then again once new ones are looked up.
+                emit(build(from, to, p, s, pl, cfg, imp, lookup = false))
+                emit(build(from, to, p, s, pl, cfg, imp, lookup = true))
+            }.distinctUntilChanged()
 
     suspend fun day(from: Long, to: Long): DayLocation =
-        build(from, to, dao.points(from, to), dao.steps(from, to), dao.places(), settings.locationNow())
+        build(from, to, dao.points(from, to), dao.steps(from, to), dao.places(), settings.locationNow(), dao.importedSteps(from, to))
 
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class Inputs(
+        val points: List<LocationPointEntity>, val steps: List<StepSampleEntity>, val places: List<SavedPlaceEntity>,
+        val cfg: SettingsStore.Location, val imported: List<ImportedStepsEntity>,
+    )
 
     private suspend fun build(
         from: Long, to: Long,
         points: List<LocationPointEntity>, steps: List<StepSampleEntity>, places: List<SavedPlaceEntity>,
         cfg: SettingsStore.Location,
+        imported: List<ImportedStepsEntity>,
         lookup: Boolean = true,
     ): DayLocation = withContext(Dispatchers.Default) {
         val samples = steps.map { it.at to it.total }
         val byHour = DayAnalysis.stepsByHour(samples, from) { Instant.ofEpochMilli(it).atZone(zone).hour }
+        // Hours imported from Health Connect fill in where the step counter wasn't on yet; where both have
+        // a count for the same hour, the larger one wins so nothing is counted twice.
+        imported.forEach { r ->
+            val h = Instant.ofEpochMilli(r.hourStart).atZone(zone).hour
+            byHour[h] = maxOf(byHour[h], r.count)
+        }
         val day = DayAnalysis.analyze(
             points.map { DayAnalysis.P(it.at, it.lat, it.lng, it.accuracy, it.mock) },
             byHour, samples, cfg.intervalMin * 60_000L,
