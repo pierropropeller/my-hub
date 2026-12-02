@@ -22,10 +22,11 @@ import app.mollyhub.timeline.TimelineDao
         app.mollyhub.x.ReplyEntity::class, app.mollyhub.x.ReplyJobEntity::class,
         app.mollyhub.location.LocationPointEntity::class, app.mollyhub.location.StepSampleEntity::class,
         app.mollyhub.location.SavedPlaceEntity::class, app.mollyhub.location.GeocodeEntity::class,
+        app.mollyhub.location.ImportedStepsEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)],
 )
 abstract class MollyDb : RoomDatabase() {
     abstract fun notifications(): NotificationDao

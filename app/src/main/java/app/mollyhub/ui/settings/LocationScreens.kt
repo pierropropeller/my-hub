@@ -60,7 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.mollyhub.AppContainer
+import androidx.health.connect.client.PermissionController
 import app.mollyhub.location.SavedPlaceEntity
+import app.mollyhub.location.StepsImport
 import app.mollyhub.location.TrackerService
 import app.mollyhub.ui.theme.Molly
 import app.mollyhub.ui.timeline.RenamePlaceDialog
@@ -90,6 +92,26 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
     val activityLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         act = ok
         scope.launch { c.settings.setStepsEnabled(ok); TrackerService.sync(context) }
+    }
+    // 補入過去步數: one Health Connect read, then the permission is handed back.
+    var importing by remember { mutableStateOf(false) }
+    var importNote by remember { mutableStateOf<String?>(null) }
+    fun runImport() {
+        importing = true
+        scope.launch {
+            importNote = when (val r = c.stepsImport.run()) {
+                is StepsImport.Result.Done ->
+                    if (r.steps == 0L) "Health Connect 沒有過去 30 日的步數記錄。權限已自動撤銷。"
+                    else "已補入 ${r.days} 日、共 ${"%,d".format(r.steps)} 步。Health Connect 權限已自動撤銷，之後照常用手機計步感應器。"
+                StepsImport.Result.NotInstalled -> "這部手機沒有 Health Connect。"
+                StepsImport.Result.NoPermission -> "沒有授權讀取步數，未補入。"
+                is StepsImport.Result.Failed -> "補入失敗：${r.message}"
+            }
+            importing = false
+        }
+    }
+    val hcLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+        if (granted.containsAll(c.stepsImport.permissions)) runImport() else importNote = "沒有授權讀取步數，未補入。"
     }
     var renaming by remember { mutableStateOf<SavedPlaceEntity?>(null) }
     renaming?.let { p ->
@@ -150,6 +172,27 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
                     OutlinedIconButton(onClick = { scope.launch { c.settings.setLocationInterval(s.intervalMin + 1) } }, enabled = s.intervalMin < 30) {
                         Icon(Icons.Outlined.Add, "增加")
                     }
+                }
+            }
+
+            Card {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("補入過去步數", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            importNote ?: "一次性從 Health Connect 讀取過去 30 日的步數（例如 Google Fit 的記錄），讀完自動撤銷權限。",
+                            style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    TextButton(
+                        enabled = !importing,
+                        onClick = {
+                            importNote = null
+                            if (!c.stepsImport.available()) importNote = "這部手機沒有 Health Connect。"
+                            else hcLauncher.launch(c.stepsImport.permissions)
+                        },
+                    ) { Text(if (importing) "補入中…" else "補入") }
                 }
             }
 
