@@ -1,0 +1,286 @@
+package app.mollyhub.ui.settings
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.mollyhub.AppContainer
+import app.mollyhub.location.SavedPlaceEntity
+import app.mollyhub.location.TrackerService
+import app.mollyhub.ui.theme.Molly
+import app.mollyhub.ui.timeline.RenamePlaceDialog
+import kotlinx.coroutines.launch
+
+/** 設定 › 位置與步數 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cfg by c.settings.location.collectAsState(initial = null)
+    val places by c.location.observePlaces().collectAsState(initial = emptyList())
+    var fine by remember { mutableStateOf(TrackerService.hasLocation(context)) }
+    var bg by remember { mutableStateOf(TrackerService.hasBackgroundLocation(context)) }
+    var act by remember { mutableStateOf(TrackerService.hasActivity(context)) }
+    var todayPoints by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        fine = TrackerService.hasLocation(context); bg = TrackerService.hasBackgroundLocation(context); act = TrackerService.hasActivity(context)
+        scope.launch { TrackerService.sync(context) }
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(cfg) {
+        val start = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        todayPoints = c.db.location().pointCountSince(start)
+    }
+    val activityLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        act = ok
+        scope.launch { c.settings.setStepsEnabled(ok); TrackerService.sync(context) }
+    }
+    var renaming by remember { mutableStateOf<SavedPlaceEntity?>(null) }
+    renaming?.let { p ->
+        RenamePlaceDialog(p.name, onDismiss = { renaming = null }) { n -> scope.launch { c.location.renamePlace(p, n) }; renaming = null }
+    }
+    val s = cfg ?: return
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("位置與步數", fontWeight = FontWeight.SemiBold) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+        )
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Card {
+                SwitchRow(
+                    "記錄位置軌跡",
+                    when {
+                        s.enabled && !fine -> "未允許位置權限 · 點這裡設定"
+                        s.enabled && !bg -> "未選「一律允許」，關掉 app 後會停 · 點這裡設定"
+                        s.enabled -> "今日已記錄 $todayPoints 點 · 靜止時自動暫停"
+                        else -> "時間線上方顯示當日軌跡和停留地點"
+                    },
+                    s.enabled,
+                    warn = s.enabled && (!fine || !bg),
+                    onClickText = if (s.enabled && (!fine || !bg)) onPermissions else null,
+                ) { on ->
+                    scope.launch {
+                        c.settings.setLocationEnabled(on)
+                        if (on && (!fine || !bg)) onPermissions() else TrackerService.sync(context)
+                    }
+                }
+                Divider()
+                SwitchRow(
+                    "記錄步數",
+                    if (s.steps && !act) "未允許「體能活動」權限" else "來源：手機計步感應器",
+                    s.steps,
+                    warn = s.steps && !act,
+                ) { on ->
+                    if (on && !act) activityLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    else scope.launch { c.settings.setStepsEnabled(on); TrackerService.sync(context) }
+                }
+                Divider()
+                SwitchRow("在地圖顯示模擬定位", "預設隱藏，只在時間線留一行灰色記錄", s.showMock) { on ->
+                    scope.launch { c.settings.setShowMock(on) }
+                }
+            }
+
+            Card {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("記錄間隔", fontWeight = FontWeight.SemiBold)
+                        Text("移動時每隔多久記一點，靜止時自動暫停", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                    }
+                    OutlinedIconButton(onClick = { scope.launch { c.settings.setLocationInterval(s.intervalMin - 1) } }, enabled = s.intervalMin > 1) {
+                        Icon(Icons.Outlined.Remove, "減少")
+                    }
+                    Text("${s.intervalMin} 分鐘", color = Molly.Pink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                    OutlinedIconButton(onClick = { scope.launch { c.settings.setLocationInterval(s.intervalMin + 1) } }, enabled = s.intervalMin < 30) {
+                        Icon(Icons.Outlined.Add, "增加")
+                    }
+                }
+            }
+
+            Text("常去地點", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
+            Card {
+                if (places.isEmpty()) {
+                    Text("還沒有。家和公司會在記錄 3–5 天後自動判斷；時間線上長按任何地點都可以命名。",
+                        style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(16.dp))
+                }
+                places.forEachIndexed { i, p ->
+                    if (i > 0) Divider()
+                    Row(Modifier.fillMaxWidth().clickable { renaming = p }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                when {
+                                    p.auto && p.autoKind == "home" -> "自動判斷 · 夜間最常停留"
+                                    p.auto && p.autoKind == "work" -> "自動判斷 · 平日日間"
+                                    else -> "你命名的地點"
+                                } + " · ${p.radiusM} m 範圍",
+                                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+                            )
+                        }
+                        IconButton(onClick = { scope.launch { c.location.deletePlace(p) } }) { Icon(Icons.Outlined.DeleteOutline, "刪除", tint = Molly.TextDim) }
+                    }
+                }
+            }
+            Text(
+                "停留 10 分鐘以上的地方會自動成為「地點」，預設顯示街道地址。家和公司按停留時段自動猜（約需 3–5 天），猜錯可改。任何地點都可長按命名，之後再到附近會自動套用。點這裡的地點可以改名。",
+                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Molly.Surface)) { content() }
+}
+
+@Composable
+private fun Divider() = Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Molly.Outline))
+
+@Composable
+private fun SwitchRow(title: String, sub: String, checked: Boolean, warn: Boolean = false, onClickText: (() -> Unit)? = null, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).then(if (onClickText != null) Modifier.clickable(onClick = onClickText) else Modifier)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = if (warn) Molly.Warn else Molly.TextDim)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** The "prominent disclosure" Google Play requires before asking for background location, and the 3 grants. */
+@Composable
+fun LocationPermissionsScreen(c: AppContainer, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fine by remember { mutableStateOf(TrackerService.hasLocation(context)) }
+    var bg by remember { mutableStateOf(TrackerService.hasBackgroundLocation(context)) }
+    var act by remember { mutableStateOf(TrackerService.hasActivity(context)) }
+    fun refresh() {
+        fine = TrackerService.hasLocation(context); bg = TrackerService.hasBackgroundLocation(context); act = TrackerService.hasActivity(context)
+        scope.launch { TrackerService.sync(context) }
+    }
+    LifecycleResumeEffect(Unit) { refresh(); onPauseOrDispose { } }
+    val fineLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    val bgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        refresh()
+        // Some phones answer "denied" without showing the page: open the app's settings instead.
+        if (!ok && !TrackerService.hasBackgroundLocation(context)) {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    val actLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        refresh(); if (ok) scope.launch { c.settings.setStepsEnabled(true); TrackerService.sync(context) }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        IconButton(onClick = onDone, modifier = Modifier.padding(top = 8.dp)) { Icon(Icons.Outlined.Close, "關閉", tint = Molly.TextDim) }
+        Box(Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(Molly.PinkContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Place, null, tint = Molly.OnPinkContainer, modifier = Modifier.size(32.dp))
+        }
+        Text("記錄每日路線和步數", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        Text(
+            "MollyHub 會在背景記錄你的位置，即使 app 關閉或未在使用中，用來畫出時間線上的當日軌跡和停留地點。資料只存在這部手機，經你自己的 MCP 讀取，不會上傳到任何伺服器。",
+            style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim,
+        )
+        Spacer(Modifier.height(20.dp))
+        val steps = listOf(
+            Triple("位置：使用 app 時允許", "系統彈窗，選「精確位置」。", fine),
+            Triple("位置：一律允許", "Android 不容許彈窗直接給，要在系統設定的「位置」頁手動改。", bg),
+            Triple("步數：體能活動", "直接讀手機內建計步感應器，不經 Health Connect。只能從授權當刻開始記錄。", act),
+        )
+        val next = steps.indexOfFirst { !it.third }
+        steps.forEachIndexed { i, (title, desc, done) ->
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp)).background(Molly.Surface)
+                    .then(if (i == next) Modifier.border(1.dp, Molly.PinkContainer, RoundedCornerShape(18.dp)) else Modifier)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    Modifier.size(28.dp).clip(CircleShape).background(when { done -> Color(0xFF2F4A36); i == next -> Molly.Pink; else -> Color(0xFF3A3640) }),
+                    contentAlignment = Alignment.Center,
+                ) { Text("${i + 1}", fontWeight = FontWeight.Bold, color = when { done -> Color(0xFFB6F2C4); i == next -> Molly.Bg; else -> Molly.TextDim }) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.SemiBold)
+                    Text(desc, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                }
+                Text(when { done -> "已完成"; i == next -> "下一步"; else -> "" }, style = MaterialTheme.typography.labelMedium,
+                    color = if (done) Molly.Ok else Molly.Pink, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        val (label, action) = when (next) {
+            0 -> "允許位置權限" to { fineLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+            1 -> "前往系統設定：選「一律允許」" to { bgLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
+            2 -> "允許體能活動（步數）" to { actLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }
+            else -> "完成" to onDone
+        }
+        Button(onClick = action, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Molly.Bg)) {
+            Text(label, fontWeight = FontWeight.Bold)
+        }
+        if (next in 0..1) TextButton(onClick = {
+            scope.launch { c.settings.setLocationEnabled(false); if (act) c.settings.setStepsEnabled(true); TrackerService.sync(context) }
+            if (!act) actLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) else onDone()
+        }, modifier = Modifier.fillMaxWidth()) { Text("暫時不要，只記錄步數", color = Molly.TextDim) }
+        if (next == 2) TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("略過，不記錄步數", color = Molly.TextDim) }
+    }
+}

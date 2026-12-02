@@ -81,6 +81,28 @@ class SettingsStore(private val context: Context) {
     suspend fun takeoverSeeded(): Boolean = context.dataStore.data.first()[takeoverSeededKey] ?: false
     suspend fun setTakeoverSeeded() = context.dataStore.edit { it[takeoverSeededKey] = true }
 
+    // 位置與步數
+    private val locEnabledKey = booleanPreferencesKey("loc_enabled")
+    private val stepsEnabledKey = booleanPreferencesKey("steps_enabled")
+    private val showMockKey = booleanPreferencesKey("loc_show_mock")
+    private val locIntervalKey = androidx.datastore.preferences.core.intPreferencesKey("loc_interval_min")
+
+    data class Location(val enabled: Boolean, val steps: Boolean, val showMock: Boolean, val intervalMin: Int)
+
+    val location: Flow<Location> = context.dataStore.data.map {
+        Location(
+            enabled = it[locEnabledKey] ?: false,
+            steps = it[stepsEnabledKey] ?: false,
+            showMock = it[showMockKey] ?: false,
+            intervalMin = it[locIntervalKey] ?: 1,
+        )
+    }
+    suspend fun locationNow() = location.first()
+    suspend fun setLocationEnabled(v: Boolean) = context.dataStore.edit { it[locEnabledKey] = v }
+    suspend fun setStepsEnabled(v: Boolean) = context.dataStore.edit { it[stepsEnabledKey] = v }
+    suspend fun setShowMock(v: Boolean) = context.dataStore.edit { it[showMockKey] = v }
+    suspend fun setLocationInterval(min: Int) = context.dataStore.edit { it[locIntervalKey] = min.coerceIn(1, 30) }
+
     // Internal bookkeeping (not shown in Settings).
     private val timelineCursorKey = longPreferencesKey("timeline_cursor")
     private val lastExitHandledKey = longPreferencesKey("last_exit_handled")

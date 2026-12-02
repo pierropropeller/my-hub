@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         // Start the MCP server from the foreground (Android blocks it from the background).
         lifecycleScope.launch {
             if (container.config.hubNow().serverEnabled && !app.mollyhub.mcp.HubService.status.value.running) app.mollyhub.mcp.HubService.start(this@MainActivity)
+            app.mollyhub.location.TrackerService.sync(this@MainActivity)
         }
         setContent { MollyHubTheme { Root(container) } }
     }
@@ -155,15 +156,29 @@ private fun Root(container: AppContainer) {
                 }
                 composable("shots/rules") { ScreenshotRulesScreen(container, onBack = { nav.popBackStack() }, onSplashWords = { nav.navigate("splash-words") }) }
             }
-            composable(Tab.Timeline.route) {
-                val vm: TimelineViewModel = viewModel(factory = viewModelFactory {
-                    initializer { TimelineViewModel(container.timeline) }
-                })
-                TimelineScreen(vm)
+            navigation(startDestination = "timeline/day", route = Tab.Timeline.route) {
+                composable("timeline/day") { e ->
+                    val parent = remember(e) { nav.getBackStackEntry(Tab.Timeline.route) }
+                    val vm: TimelineViewModel = viewModel(parent, factory = viewModelFactory {
+                        initializer { TimelineViewModel(container.timeline, container.location) }
+                    })
+                    TimelineScreen(vm, onOpenMap = { nav.navigate("timeline/map") }, onOpenLocationSettings = { nav.navigate("location-settings") })
+                }
+                composable("timeline/map") { e ->
+                    val parent = remember(e) { nav.getBackStackEntry(Tab.Timeline.route) }
+                    val vm: TimelineViewModel = viewModel(parent, factory = viewModelFactory {
+                        initializer { TimelineViewModel(container.timeline, container.location) }
+                    })
+                    app.mollyhub.ui.timeline.TimelineMapScreen(vm, onBack = { nav.popBackStack() })
+                }
             }
+            composable("location-settings") {
+                app.mollyhub.ui.settings.LocationSettingsScreen(container, onBack = { nav.popBackStack() }, onPermissions = { nav.navigate("location-perms") })
+            }
+            composable("location-perms") { app.mollyhub.ui.settings.LocationPermissionsScreen(container, onDone = { nav.popBackStack() }) }
             composable(Tab.Settings.route) {
                 SettingsScreen(container, onExport = { nav.navigate("export") }, onImport = { nav.navigate("import") },
-                    onSplashWords = { nav.navigate("splash-words") })
+                    onSplashWords = { nav.navigate("splash-words") }, onLocation = { nav.navigate("location-settings") })
             }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }
             composable("export") { app.mollyhub.ui.backup.ExportScreen(container, onBack = { nav.popBackStack() }) }

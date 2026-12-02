@@ -22,5 +22,6 @@ class AppContainer(context: Context) {
     val xReplies = app.mollyhub.x.XReplies(context, db)
     val web = app.mollyhub.web.WebCaptures(context)
     val backup = app.mollyhub.backup.BackupManager(context, this)
+    val location = app.mollyhub.location.LocationRepository(context, db, settings)
     val takeover = app.mollyhub.takeover.TakeoverEngine(context, db, settings)
 }

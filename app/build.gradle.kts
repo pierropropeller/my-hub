@@ -18,8 +18,8 @@ android {
         applicationId = "io.molly.hub"
         minSdk = 31
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.10.3"
+        versionCode = 31
+        versionName = "0.11.0"
         // The phone is arm64; skipping other ABIs keeps the APK (and the bundled cloudflared) small.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -93,6 +93,8 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.mlkit.text.zh)
     implementation(libs.mlkit.text.ja)
+    implementation(libs.play.services.location)
+    implementation(libs.osmdroid)
     testImplementation(libs.junit)
     // Android's org.json is a stub on the JVM; use the real one in unit tests.
     testImplementation(libs.org.json)

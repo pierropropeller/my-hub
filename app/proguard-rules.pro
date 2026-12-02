@@ -7,3 +7,4 @@
 
 # WebView bridge used by the reply fetcher.
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-dontwarn org.osmdroid.**

@@ -26,6 +26,12 @@ sealed interface TimelineRow {
     data class Session(val s: AppSessionEntity) : TimelineRow { override val at get() = s.startAt }
     data class Device(val e: DeviceEventEntity) : TimelineRow { override val at get() = e.at }
     data class Gap(val g: HubGapEntity) : TimelineRow { override val at get() = g.startAt }
+    /** Somewhere you stayed 10+ minutes. */
+    data class Place(val p: app.mollyhub.location.NamedStay, val stillThere: Boolean) : TimelineRow { override val at get() = p.stay.start }
+    /** Walking or riding between two places. */
+    data class Move(val m: app.mollyhub.location.DayAnalysis.Move) : TimelineRow { override val at get() = m.start }
+    /** A stretch of fake GPS, left out of the track. */
+    data class Mock(val m: app.mollyhub.location.DayAnalysis.MockSpan, val address: String?) : TimelineRow { override val at get() = m.start }
     /** A burst of short back-and-forth sessions (e.g. an overlay app and the app under it), newest first. */
     data class Cluster(val items: List<AppSessionEntity>) : TimelineRow {
         override val at get() = items.last().startAt
@@ -71,10 +77,11 @@ data class TimelineUiState(
     val month: YearMonth = YearMonth.now(),
     val monthUsage: Map<LocalDate, Long> = emptyMap(),
     val monthGapDays: Set<LocalDate> = emptySet(),
+    val location: app.mollyhub.location.DayLocation? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class TimelineViewModel(private val repo: TimelineRepository) : ViewModel() {
+class TimelineViewModel(private val repo: TimelineRepository, val loc: app.mollyhub.location.LocationRepository) : ViewModel() {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val date = MutableStateFlow(LocalDate.now())
     private val monthMode = MutableStateFlow(false)
@@ -97,6 +104,7 @@ class TimelineViewModel(private val repo: TimelineRepository) : ViewModel() {
         val w = weekOf(d)
         repo.observeDayUsage(startOf(w.first()), startOf(w.last().plusDays(1)), offset(w.first()))
     }
+    private val locDay = date.flatMapLatest { d -> loc.observeDay(startOf(d), startOf(d.plusDays(1))) }
     private val monthData = month.flatMapLatest { m ->
         val first = m.atDay(1); val end = m.plusMonths(1).atDay(1)
         combine(
@@ -106,13 +114,16 @@ class TimelineViewModel(private val repo: TimelineRepository) : ViewModel() {
     }
 
     val state: StateFlow<TimelineUiState> = combine(
-        combine(date, monthMode, month, ::Triple), day, week, monthData,
-    ) { (d, mm, m), (lists, from, to), wk, (mu, mg) ->
+        combine(date, monthMode, month, ::Triple), day, week, monthData, locDay,
+    ) { (d, mm, m), (lists, from, to), wk, (mu, mg), ld ->
         val (sessions, events, gaps) = lists
         val rows = buildList<TimelineRow> {
             sessions.forEach { add(TimelineRow.Session(it)) }
             events.forEach { add(TimelineRow.Device(it)) }
             gaps.forEach { add(TimelineRow.Gap(it)) }
+            ld.stays.forEachIndexed { i, st -> add(TimelineRow.Place(st, ld.stillThere && i == ld.stays.lastIndex)) }
+            ld.day.moves.forEach { add(TimelineRow.Move(it)) }
+            ld.day.mocks.forEachIndexed { i, mk -> add(TimelineRow.Mock(mk, ld.mockAddresses.getOrNull(i))) }
         }.sortedByDescending { it.at }.let(::compact)
         fun clipped(s: AppSessionEntity) = (minOf(s.endAt, to) - maxOf(s.startAt, from)).coerceAtLeast(0)
         val top = sessions.groupBy { it.packageName }
@@ -130,9 +141,11 @@ class TimelineViewModel(private val repo: TimelineRepository) : ViewModel() {
             month = m,
             monthUsage = mu.associate { LocalDate.ofEpochDay(it.day) to it.ms },
             monthGapDays = mg.map { LocalDate.ofEpochDay(it) }.toSet(),
+            location = ld,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimelineUiState(week = weekOf(LocalDate.now())))
 
+    fun nameStay(stay: app.mollyhub.location.DayAnalysis.Stay, name: String) = viewModelScope.launch { loc.nameStay(stay, name) }
     fun refresh() = viewModelScope.launch { runCatching { repo.sync(force = true) } }
     fun selectDate(d: LocalDate) { date.value = d; month.value = YearMonth.from(d); monthMode.value = false }
     fun shiftWeek(w: Long) { date.value = date.value.plusWeeks(w); month.value = YearMonth.from(date.value) }
