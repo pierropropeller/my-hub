@@ -23,6 +23,7 @@ class AppContainer(context: Context) {
     val web = app.mollyhub.web.WebCaptures(context)
     val backup = app.mollyhub.backup.BackupManager(context, this)
     val location = app.mollyhub.location.LocationRepository(context, db, settings)
+    val quotes = app.mollyhub.quotes.QuoteTicker(context, settings, config)
     val stepsImport = app.mollyhub.location.StepsImport(context, db)
     val takeover = app.mollyhub.takeover.TakeoverEngine(context, db, settings)
 }

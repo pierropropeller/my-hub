@@ -46,12 +46,8 @@ class HubService : Service() {
     override fun onCreate() {
         super.onCreate()
         HubCrashGuard.serverStartedAt = System.currentTimeMillis()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "MCP 伺服器", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "MollyHub MCP 伺服器運作中時常駐顯示"
-            setShowBadge(false)
-        })
-        startForeground(1, buildNotification("啟動中…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        app.mollyhub.StatusNotification.ensureChannel(this)
+        startForeground(app.mollyhub.StatusNotification.ID, buildNotification("MCP 啟動中…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
         val container = (application as MollyHubApp).container
         val cm = getSystemService(android.net.ConnectivityManager::class.java)
@@ -96,7 +92,7 @@ class HubService : Service() {
                     HubCrashGuard.serverStartedAt = startedAt
                     server = McpHttpServer({ cfg }, oauth, tools.tools, versionName()).also { it.start(port) }
                     status.value = HubRuntime(true, port, startedAt)
-                    update("MCP 伺服器運作中 · 127.0.0.1:$port")
+                    update("MCP 運作中")
                 } catch (e: Throwable) {
                     Log.w("MollyHub", "MCP server failed to start", e)
                     val msg = HubCrashGuard.describe(e)
@@ -113,6 +109,8 @@ class HubService : Service() {
         tunnel.stop()
         server?.stop()
         status.value = HubRuntime()
+        app.mollyhub.StatusNotification.hub(this, null)
+        app.mollyhub.StatusNotification.refresh(this)
         scope.cancel()
         super.onDestroy()
     }
@@ -124,18 +122,10 @@ class HubService : Service() {
 
     private fun versionName() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
 
-    private fun update(text: String) = getSystemService(NotificationManager::class.java).notify(1, buildNotification(text))
+    private fun update(text: String) =
+        getSystemService(NotificationManager::class.java).notify(app.mollyhub.StatusNotification.ID, buildNotification(text))
 
-    private fun buildNotification(text: String): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_hub)
-            .setContentTitle("MollyHub")
-            .setContentText(text)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .build()
-    }
+    private fun buildNotification(text: String): Notification = app.mollyhub.StatusNotification.hub(this, text)
 
     /**
      * Android switches accessibility services off after a crash or on some battery savers.
@@ -166,7 +156,6 @@ class HubService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "hub"
         private const val ALERT_CHANNEL = "alerts"
         val status = MutableStateFlow(HubRuntime())
         val runtime: StateFlow<HubRuntime> get() = status
