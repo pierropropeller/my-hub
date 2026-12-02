@@ -57,11 +57,17 @@ class ScreenshotService : AccessibilityService() {
         if (pkg == foreground) return
         foreground = pkg
         val openedAt = System.currentTimeMillis()
+        // The interval clock starts when the app comes to the front, so the first interval shot comes
+        // N minutes in instead of right next to the on-open burst.
+        lastIntervalShot = openedAt
+        lastKept = null
         burst?.cancel()
         burst = scope.launch { openBurst(pkg, openedAt) }
     }
 
     private var burst: Job? = null
+    /** Signature of the last frame saved for the app in front; an interval shot of the same screen is skipped. */
+    @Volatile private var lastKept: IntArray? = null
     @Volatile private var windowClass: String? = null
 
     /** A launch ad or splash screen is showing: splash-like activity name, or a 跳過/Skip button. */
@@ -104,6 +110,7 @@ class ScreenshotService : AccessibilityService() {
             val sig = FrameCompare.signature(shot.first)
             if (FrameCompare.isFlat(sig) || (last != null && FrameCompare.sameAs(sig, last))) continue
             last = sig
+            lastKept = sig
             kept++
             if (cfg.flashOnOpen) showFlash("已截 +" + "%.1f".format((shot.second - openedAt) / 1000.0).removeSuffix(".0") + "s")
             val text = runCatching { FrameCompare.screenText(rootInActiveWindow) }.getOrNull()
@@ -185,6 +192,12 @@ class ScreenshotService : AccessibilityService() {
         val pkg = foreground
         scope.launch {
             val shot = grab() ?: return@launch
+            if (trigger == "interval") {
+                val sig = FrameCompare.signature(shot.first)
+                val prev = lastKept
+                if (prev != null && FrameCompare.sameAs(sig, prev)) return@launch // nothing new on screen
+                lastKept = sig
+            }
             val text = runCatching { FrameCompare.screenText(rootInActiveWindow) }.getOrNull()
             runCatching { container.screenshots.save(shot.first, pkg, trigger, shot.second, null, text); container.notion.kickIfEnabled() }
                 .onFailure { Log.w("MollyHub", "saving screenshot failed", it) }
