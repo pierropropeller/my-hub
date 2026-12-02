@@ -178,8 +178,9 @@ private fun Root(container: AppContainer) {
             composable("location-perms") { app.mollyhub.ui.settings.LocationPermissionsScreen(container, onDone = { nav.popBackStack() }) }
             composable(Tab.Settings.route) {
                 SettingsScreen(container, onExport = { nav.navigate("export") }, onImport = { nav.navigate("import") },
-                    onSplashWords = { nav.navigate("splash-words") }, onLocation = { nav.navigate("location-settings") })
+                    onSplashWords = { nav.navigate("splash-words") }, onLocation = { nav.navigate("location-settings") }, onQuotes = { nav.navigate("quotes") })
             }
+            composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }
             composable("export") { app.mollyhub.ui.backup.ExportScreen(container, onBack = { nav.popBackStack() }) }
             composable("import") { app.mollyhub.ui.backup.ImportScreen(container, onBack = { nav.popBackStack() }) }

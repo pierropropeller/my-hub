@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}, onSplashWords: () -> Unit = {}, onLocation: () -> Unit = {}) {
+fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}, onSplashWords: () -> Unit = {}, onLocation: () -> Unit = {}, onQuotes: () -> Unit = {}) {
     val settings = c.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -93,6 +93,9 @@ fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> U
 
             Section("時間線")
             LinkRow("位置與步數", "當日軌跡、停留地點、計步、模擬定位", onLocation)
+
+            Section("常駐通知")
+            LinkRow("通知內容", "顯示狀態，或隨機輪換你的摘錄", onQuotes)
 
             Section("截圖")
             LinkRow("開屏廣告偵測", "按鈕字詞（跳過、Skip…），通用或個別 App", onSplashWords)

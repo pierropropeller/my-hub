@@ -98,6 +98,47 @@ class SettingsStore(private val context: Context) {
         )
     }
     suspend fun locationNow() = location.first()
+
+    // 常駐通知：狀態或隨機摘錄
+    private val quoteOnKey = booleanPreferencesKey("quote_on")
+    private val quoteLinesKey = androidx.datastore.preferences.core.stringPreferencesKey("quote_lines")
+    private val quoteMinutesKey = androidx.datastore.preferences.core.intPreferencesKey("quote_minutes")
+    private val quoteNotionDbKey = androidx.datastore.preferences.core.stringPreferencesKey("quote_notion_db")
+    private val quoteNotionCacheKey = androidx.datastore.preferences.core.stringPreferencesKey("quote_notion_cache")
+    private val quoteNotionAtKey = longPreferencesKey("quote_notion_at")
+
+    data class Quotes(
+        val on: Boolean,
+        /** The user's own list, one per line. */
+        val lines: List<String>,
+        val minutes: Int,
+        val notionDb: String,
+        /** Titles last pulled from the Notion database. */
+        val notionLines: List<String>,
+        val notionAt: Long,
+    ) {
+        val pool get() = (lines + notionLines).distinct()
+    }
+
+    val quotes: Flow<Quotes> = context.dataStore.data.map {
+        Quotes(
+            on = it[quoteOnKey] ?: false,
+            lines = splitLines(it[quoteLinesKey].orEmpty()),
+            minutes = it[quoteMinutesKey] ?: 30,
+            notionDb = it[quoteNotionDbKey].orEmpty(),
+            notionLines = splitLines(it[quoteNotionCacheKey].orEmpty()),
+            notionAt = it[quoteNotionAtKey] ?: 0L,
+        )
+    }
+    suspend fun quotesNow() = quotes.first()
+    suspend fun setQuotesOn(v: Boolean) = context.dataStore.edit { it[quoteOnKey] = v }
+    suspend fun setQuoteLines(text: String) = context.dataStore.edit { it[quoteLinesKey] = splitLines(text).joinToString("\n") }
+    suspend fun setQuoteMinutes(v: Int) = context.dataStore.edit { it[quoteMinutesKey] = v.coerceIn(1, 1440) }
+    suspend fun setQuoteNotionDb(v: String) = context.dataStore.edit { it[quoteNotionDbKey] = v.trim() }
+    suspend fun setQuoteNotionCache(lines: List<String>) = context.dataStore.edit {
+        it[quoteNotionCacheKey] = lines.joinToString("\n"); it[quoteNotionAtKey] = System.currentTimeMillis()
+    }
+    private fun splitLines(t: String) = t.lines().map { it.trim() }.filter { it.isNotEmpty() }
     suspend fun setLocationEnabled(v: Boolean) = context.dataStore.edit { it[locEnabledKey] = v }
     suspend fun setStepsEnabled(v: Boolean) = context.dataStore.edit { it[stepsEnabledKey] = v }
     suspend fun setShowMock(v: Boolean) = context.dataStore.edit { it[showMockKey] = v }

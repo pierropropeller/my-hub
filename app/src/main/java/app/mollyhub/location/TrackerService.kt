@@ -20,7 +20,7 @@ import android.os.Looper
 import android.util.Log
 import app.mollyhub.MainActivity
 import app.mollyhub.MollyHubApp
-import app.mollyhub.R
+import app.mollyhub.StatusNotification
 import app.mollyhub.data.SettingsStore
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -66,12 +66,8 @@ class TrackerService : Service(), SensorEventListener {
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "位置與步數記錄", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "記錄位置軌跡或步數時常駐顯示"
-            setShowBadge(false)
-        })
-        if (!goForeground("啟動中…")) { stopSelf(); return }
+        StatusNotification.ensureChannel(this)
+        if (!goForeground("記錄啟動中…")) { stopSelf(); return }
         scope.launch {
             app.container.settings.location.distinctUntilChanged().collect { c ->
                 cfg = c
@@ -108,7 +104,7 @@ class TrackerService : Service(), SensorEventListener {
         val t = types(c)
         if (t == 0) return false
         return try {
-            startForeground(ID, notification(text), t); true
+            startForeground(StatusNotification.ID, StatusNotification.tracker(this, text), t); true
         } catch (e: Exception) {
             Log.w(TAG, "can't start tracker in foreground", e); false
         }
@@ -131,9 +127,9 @@ class TrackerService : Service(), SensorEventListener {
     }
 
     private fun statusText(c: SettingsStore.Location) = when {
-        c.enabled && c.steps -> "記錄位置與步數中"
-        c.enabled -> "記錄位置中"
-        else -> "記錄步數中"
+        c.enabled && c.steps -> "記錄位置與步數"
+        c.enabled -> "記錄位置"
+        else -> "記錄步數"
     }
 
     @Suppress("MissingPermission")
@@ -220,25 +216,14 @@ class TrackerService : Service(), SensorEventListener {
         // Keep the last reading so the next start counts from it.
         val total = lastStepTotal
         if (total >= 0) app.appScope.launch { app.container.db.location().insertSteps(StepSampleEntity(at = System.currentTimeMillis(), total = total)) }
+        StatusNotification.tracker(this, null)
+        StatusNotification.refresh(this)
         scope.cancel()
         super.onDestroy()
     }
 
-    private fun notification(text: String): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_hub)
-            .setContentTitle("MollyHub")
-            .setContentText(text)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .build()
-    }
-
     companion object {
         private const val TAG = "MollyTracker"
-        private const val CHANNEL = "tracker"
-        private const val ID = 7
 
         fun hasLocation(c: Context) = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         fun hasBackgroundLocation(c: Context) = c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED

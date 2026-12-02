@@ -16,6 +16,7 @@ class MollyHubApp : Application() {
         super.onCreate()
         app.mollyhub.mcp.HubCrashGuard.install(this)
         container = AppContainer(this)
+        container.quotes.start(appScope)
         val crashed = app.mollyhub.mcp.HubCrashGuard.takeCrash(this)
         appScope.launch {
             if (crashed != null) {
