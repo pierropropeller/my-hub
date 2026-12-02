@@ -18,6 +18,16 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
+    <!-- 時間線：位置軌跡（背景也要記，所以需要「一律允許」）和手機計步感應器。 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
     <!-- Needed to resolve labels/icons of every app that posts a notification. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -86,6 +96,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local MCP server that lets the user's own AI assistant read this phone's activity log on request." />
         </service>
+
+        <service
+            android:name=".location.TrackerService"
+            android:exported="false"
+            android:foregroundServiceType="location|health" />
 
         <receiver
             android:name=".mcp.BootReceiver"

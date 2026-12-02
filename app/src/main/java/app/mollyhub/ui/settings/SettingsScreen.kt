@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}, onSplashWords: () -> Unit = {}) {
+fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}, onSplashWords: () -> Unit = {}, onLocation: () -> Unit = {}) {
     val settings = c.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -80,7 +80,7 @@ fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> U
             PermissionRow(Icons.Outlined.Notifications, "通知存取", "記錄所有 App 的通知", notifGranted, enabled = true) {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            PermissionRow(Icons.Outlined.BarChart, "使用情況存取", "App 時間線、鎖屏與解鎖記錄", usageGranted, enabled = true) {
+            PermissionRow(Icons.Outlined.BarChart, "使用情況存取", "時間線的 App 使用、鎖屏與解鎖記錄", usageGranted, enabled = true) {
                 context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             PermissionRow(Icons.Outlined.AccessibilityNew, "無障礙服務", "自動截圖", a11yGranted, enabled = true) {
@@ -90,6 +90,9 @@ fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> U
             Section("通知記錄")
             Toggle("記錄未分類的通知", "關閉後，未分類 App 的通知不儲存也不同步", recordUnc) { scope.launch { settings.setRecordUncategorized(it) } }
             Toggle("略過常駐通知", "音樂播放、下載進度、前景服務這類會不停更新的通知", skipOngoing) { scope.launch { settings.setSkipOngoing(it) } }
+
+            Section("時間線")
+            LinkRow("位置與步數", "當日軌跡、停留地點、計步、模擬定位", onLocation)
 
             Section("截圖")
             LinkRow("開屏廣告偵測", "按鈕字詞（跳過、Skip…），通用或個別 App", onSplashWords)

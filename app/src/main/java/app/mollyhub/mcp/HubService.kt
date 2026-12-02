@@ -14,6 +14,7 @@ import android.util.Log
 import app.mollyhub.MainActivity
 import app.mollyhub.MollyHubApp
 import app.mollyhub.R
+import app.mollyhub.location.TrackerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -186,6 +187,7 @@ class BootReceiver : BroadcastReceiver() {
         app.appScope.launch {
             try {
                 if (app.container.config.hubNow().serverEnabled) HubService.start(context)
+                TrackerService.sync(context)
             } catch (e: Exception) {
                 Log.w("MollyHub", "boot start failed", e)
             } finally { pending.finish() }

@@ -1,0 +1,185 @@
+package app.mollyhub.ui.timeline
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Point
+import android.graphics.RectF
+import android.view.MotionEvent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import app.mollyhub.location.DayAnalysis
+import app.mollyhub.location.DayLocation
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Overlay
+import org.osmdroid.views.overlay.Polyline
+import java.io.File
+
+private const val PINK = 0xFFF27BB0.toInt()
+private const val PINK_DARK = 0xFF5E1F3F.toInt()
+private const val GREY = 0xFF938F99.toInt()
+
+/** CARTO's free dark basemap (OpenStreetMap data): no API key, matches the app's black. */
+private val cartoDark = XYTileSource(
+    "CartoDarkMatter", 0, 19, 256, ".png",
+    arrayOf(
+        "https://a.basemaps.cartocdn.com/dark_all/",
+        "https://b.basemaps.cartocdn.com/dark_all/",
+        "https://c.basemaps.cartocdn.com/dark_all/",
+    ),
+    "© OpenStreetMap contributors © CARTO",
+)
+
+private var configured = false
+private fun configure(context: Context) {
+    if (configured) return
+    Configuration.getInstance().apply {
+        userAgentValue = context.packageName
+        osmdroidBasePath = File(context.cacheDir, "osmdroid")
+        osmdroidTileCache = File(context.cacheDir, "osmdroid/tiles")
+    }
+    configured = true
+}
+
+private fun dp(context: Context, v: Float) = v * context.resources.displayMetrics.density
+
+/** Places as filled circles (with names when [labels]), plus an optional highlighted point for scrubbing. */
+private class DotsOverlay(
+    private val context: Context,
+    private val stays: List<Pair<DayAnalysis.Stay, String>>,
+    private val labels: Boolean,
+    private val highlight: DayAnalysis.P?,
+) : Overlay() {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK_DARK; style = Paint.Style.FILL }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK; style = Paint.Style.STROKE; strokeWidth = dp(context, 2.5f) }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK; style = Paint.Style.FILL }
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK; alpha = 60; style = Paint.Style.FILL }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFD9E8.toInt(); textSize = dp(context, 12f); isFakeBoldText = true }
+    private val chip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD90D0B0E.toInt() }
+
+    override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
+        if (shadow) return
+        val pt = Point()
+        val r = dp(context, 8f)
+        stays.forEach { (s, name) ->
+            mv.projection.toPixels(GeoPoint(s.lat, s.lng), pt)
+            c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), r, fill)
+            c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), r, ring)
+            if (labels) {
+                val w = text.measureText(name)
+                val pad = dp(context, 6f)
+                val top = pt.y - r - dp(context, 24f)
+                c.drawRoundRect(RectF(pt.x - w / 2 - pad, top, pt.x + w / 2 + pad, top + dp(context, 20f)), pad, pad, chip)
+                c.drawText(name, pt.x - w / 2, top + dp(context, 14.5f), text)
+            }
+        }
+        highlight?.let {
+            mv.projection.toPixels(GeoPoint(it.lat, it.lng), pt)
+            c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), dp(context, 16f), halo)
+            c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), dp(context, 7f), dot)
+        }
+    }
+}
+
+private class MapState {
+    var loc: DayLocation? = null
+    var highlight: DayAnalysis.P? = null
+    var framed: Any? = null
+}
+
+/**
+ * The day's track on a dark map. Solid pink = walking fixes; dashed = a vehicle leg or a no-signal gap
+ * where the line between fixes is a guess; grey dashed = fake GPS (only when the setting is on).
+ */
+@Composable
+fun DayMap(
+    loc: DayLocation,
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+    labels: Boolean = false,
+    highlight: DayAnalysis.P? = null,
+    paddingDp: Float = 28f,
+) {
+    val context = LocalContext.current
+    val map = remember {
+        configure(context)
+        MapView(context).apply {
+            setTileSource(cartoDark)
+            isTilesScaledToDpi = true
+            setMultiTouchControls(interactive)
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            minZoomLevel = 3.0
+            maxZoomLevel = 19.0
+            overlayManager.tilesOverlay.loadingBackgroundColor = 0xFF17141A.toInt()
+            overlayManager.tilesOverlay.loadingLineColor = 0xFF17141A.toInt()
+            setBackgroundColor(0xFF17141A.toInt())
+            if (!interactive) setOnTouchListener { _, _: MotionEvent -> true }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { map.onDetach() } }
+    val state = remember { MapState() }
+    Box(modifier) {
+        AndroidView({ map }, Modifier.fillMaxSize(), update = { mv ->
+            if (state.loc === loc && state.highlight == highlight) return@AndroidView
+            // The banner re-frames as new fixes come in; the full map only when the day changes, so panning sticks.
+            val dayKey: Any? = if (interactive) loc.day.realPoints.firstOrNull()?.at else loc.day.realPoints.firstOrNull()?.at to loc.day.realPoints.size
+            val sameDay = state.framed == dayKey
+            state.loc = loc; state.highlight = highlight
+            mv.overlays.clear()
+            val ctx = mv.context
+            loc.day.segments.forEach { seg ->
+                mv.overlays += Polyline(mv).apply {
+                    setPoints(seg.points.map { GeoPoint(it.lat, it.lng) })
+                    outlinePaint.color = PINK
+                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                    outlinePaint.strokeWidth = dp(ctx, if (seg.dashed) 3f else 4f)
+                    if (seg.dashed) {
+                        outlinePaint.alpha = 160
+                        outlinePaint.pathEffect = DashPathEffect(floatArrayOf(dp(ctx, 2f), dp(ctx, 7f)), 0f)
+                    }
+                    setOnClickListener { _, _, _ -> true }
+                }
+            }
+            if (loc.settings.showMock) loc.day.mockSegments.forEach { seg ->
+                mv.overlays += Polyline(mv).apply {
+                    setPoints(seg.map { GeoPoint(it.lat, it.lng) })
+                    outlinePaint.color = GREY
+                    outlinePaint.strokeWidth = dp(ctx, 3f)
+                    outlinePaint.pathEffect = DashPathEffect(floatArrayOf(dp(ctx, 5f), dp(ctx, 5f)), 0f)
+                    setOnClickListener { _, _, _ -> true }
+                }
+            }
+            mv.overlays += DotsOverlay(ctx, loc.stays.map { it.stay to it.name }, labels, highlight)
+
+            // Frame the day once per day; while scrubbing keep the user's zoom.
+            if (!sameDay || highlight == null) {
+                state.framed = dayKey
+                val pts = loc.day.realPoints.map { GeoPoint(it.lat, it.lng) } +
+                    (if (loc.settings.showMock) loc.day.mockSegments.flatten().map { GeoPoint(it.lat, it.lng) } else emptyList())
+                val frame = {
+                    when {
+                        pts.isEmpty() -> Unit
+                        pts.size == 1 || BoundingBox.fromGeoPointsSafe(pts).let { it.latitudeSpan < 0.002 && it.longitudeSpanWithDateLine < 0.002 } -> {
+                            mv.controller.setZoom(16.0); mv.controller.setCenter(pts.last())
+                        }
+                        else -> mv.zoomToBoundingBox(BoundingBox.fromGeoPointsSafe(pts), false, dp(ctx, paddingDp).toInt())
+                    }
+                }
+                if (mv.width > 0 && mv.height > 0) frame() else mv.addOnFirstLayoutListener { _, _, _, _, _ -> frame() }
+            }
+            mv.invalidate()
+        })
+    }
+}

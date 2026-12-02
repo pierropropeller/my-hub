@@ -15,6 +15,8 @@ ktor = "3.0.3"
 work = "2.10.0"
 webkit = "1.12.1"
 mlkitZh = "16.0.1"
+playLocation = "21.3.0"
+osmdroid = "6.1.20"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -38,6 +40,8 @@ ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "
 androidx-work = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 mlkit-text-zh = { group = "com.google.mlkit", name = "text-recognition-chinese", version.ref = "mlkitZh" }
 mlkit-text-ja = { group = "com.google.mlkit", name = "text-recognition-japanese", version.ref = "mlkitZh" }
+play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playLocation" }
+osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }

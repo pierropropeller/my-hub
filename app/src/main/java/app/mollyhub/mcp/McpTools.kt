@@ -62,6 +62,37 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         return d.atStartOfDay(zone).toInstant().toEpochMilli() to d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
     }
 
+    private fun locationJson(l: app.mollyhub.location.DayLocation): Any {
+        if (!l.hasAnything && !l.settings.enabled && !l.settings.steps) return JSONObject.NULL
+        val d = l.day
+        return JSONObject()
+            .put("recording", JSONObject().put("location", l.settings.enabled).put("steps", l.settings.steps))
+            .put("steps_total", d.totalSteps)
+            .put("steps_by_hour", JSONArray().apply { d.stepsByHour.forEach { put(it) } })
+            .put("distance_km", Math.round(d.distanceM / 10.0) / 100.0)
+            .put("places", JSONArray().apply {
+                l.stays.forEachIndexed { i, s ->
+                    put(JSONObject().put("name", s.name).put("from", t(s.stay.start)).put("to", t(s.stay.end))
+                        .put("minutes", (s.stay.end - s.stay.start) / 60_000)
+                        .put("named_by", when { s.place == null -> "address"; s.place.auto -> "guess"; else -> "user" })
+                        .apply { if (l.stillThere && i == l.stays.lastIndex) put("still_there", true) })
+                }
+            })
+            .put("moves", JSONArray().apply {
+                d.moves.forEach { m ->
+                    put(JSONObject().put("from", t(m.start)).put("to", t(m.end)).put("mode", m.mode)
+                        .put("distance_km", Math.round(m.distanceM / 10.0) / 100.0).put("steps", m.steps))
+                }
+            })
+            .put("mock_location", JSONArray().apply {
+                d.mocks.forEachIndexed { i, m ->
+                    put(JSONObject().put("from", t(m.start)).put("to", t(m.end)).put("kind", if (m.suspicious) "teleport" else "mock")
+                        .put("fake_place", l.mockAddresses.getOrNull(i) ?: JSONObject.NULL)
+                        .put("km_from_real", m.fromRealM?.let { Math.round(it / 100.0) / 10.0 } ?: JSONObject.NULL))
+                }
+            })
+    }
+
     private fun schema(vararg props: Pair<String, JSONObject>, required: List<String> = emptyList()) =
         JSONObject().put("type", "object").put("properties", JSONObject().apply { props.forEach { (k, v) -> put(k, v) } })
             .put("required", JSONArray(required)).put("additionalProperties", false)
@@ -95,7 +126,12 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 .put("permissions", JSONObject()
                     .put("notification_access", Permissions.notificationAccessGranted(context))
                     .put("usage_access", Permissions.usageAccessGranted(context))
-                    .put("screenshot_accessibility_service", Permissions.screenshotServiceEnabled(context)))
+                    .put("screenshot_accessibility_service", Permissions.screenshotServiceEnabled(context))
+                    .put("location", app.mollyhub.location.TrackerService.hasLocation(context))
+                    .put("location_always", app.mollyhub.location.TrackerService.hasBackgroundLocation(context))
+                    .put("activity_recognition_steps", app.mollyhub.location.TrackerService.hasActivity(context)))
+                .put("location_recording", c.settings.locationNow().let { JSONObject().put("location", it.enabled).put("steps", it.steps).put("interval_minutes", it.intervalMin) })
+                .put("location_points_stored", c.db.location().pointCount())
                 .put("notifications_stored", c.db.notifications().count())
                 .put("latest_notification_at", c.db.notifications().lastPostedAt()?.let(::t) ?: JSONObject.NULL)
                 .put("screenshots_stored", c.db.screenshots().count())
@@ -173,8 +209,8 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
             }))
         },
 
-        Tool("timeline_day", "App timeline for a day",
-            "One day of phone use as MollyHub computed it: screen time, unlock count, per-app totals, every foreground session, lock/unlock events and MollyHub downtime gaps. For today, the app in front right now is included as a session with ongoing=true (until now), and counts toward the totals.",
+        Tool("timeline_day", "Timeline for a day",
+            "One day as MollyHub recorded it: screen time, unlock count, per-app totals, every foreground session, lock/unlock events, MollyHub downtime gaps, and (when location/steps recording is on) `location`: steps (total and per hour, from the phone's step sensor), distance, places stayed 10+ min (name = the user's name for it, else street address), moves between them (walk/vehicle) and fake-GPS stretches (left out of everything else). For today, the app in front right now is included as a session with ongoing=true (until now), and counts toward the totals.",
             schema("date" to str("日期 YYYY-MM-DD，預設今天"))) { a ->
             c.timeline.sync(force = true)
             val (from, to) = dayRange(a.optString("date"))
@@ -197,7 +233,30 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                 .put("device_events", JSONArray().apply { events.forEach { put(JSONObject().put("time", t(it.at)).put("type", it.type)) } })
                 .put("gaps", JSONArray().apply {
                     c.db.timeline().gaps(from, to).forEach { put(JSONObject().put("from", t(it.startAt)).put("to", t(it.endAt)).put("reason", it.reason)) }
-                }))
+                })
+                .put("location", locationJson(c.location.day(from, to))))
+        },
+
+        Tool("location_track", "Location track for a day",
+            "The day's GPS track as [time, lat, lng] points (thinned to max_points), plus the places stayed. Fake-GPS (mock location) fixes are left out unless include_mock=true, and then flagged. Use for questions like 'where did I go today' or 'what route did I walk'.",
+            schema("date" to str("日期 YYYY-MM-DD，預設今天"), "max_points" to int("最多幾點，預設 300，上限 3000"), "include_mock" to bool("連模擬定位一起回傳（會標 mock），預設否"))) { a ->
+            val (from, to) = dayRange(a.optString("date"))
+            val max = a.optInt("max_points", 300).coerceIn(2, 3000)
+            val loc = c.location.day(from, to)
+            val real = app.mollyhub.location.DayAnalysis.thin(loc.day.realPoints, max)
+            ToolResult.json(JSONObject()
+                .put("date", Instant.ofEpochMilli(from).atZone(zone).toLocalDate().toString())
+                .put("points", JSONArray().apply { real.forEach { put(JSONArray().put(t(it.at)).put(it.lat).put(it.lng)) } })
+                .put("total_fixes", loc.day.realPoints.size)
+                .put("places", JSONArray().apply {
+                    loc.stays.forEach { put(JSONObject().put("name", it.name).put("from", t(it.stay.start)).put("to", t(it.stay.end)).put("lat", it.stay.lat).put("lng", it.stay.lng)) }
+                })
+                .apply {
+                    if (a.optBoolean("include_mock")) put("mock_points", JSONArray().apply {
+                        loc.day.mockSegments.flatten().let { app.mollyhub.location.DayAnalysis.thin(it, max) }
+                            .forEach { put(JSONArray().put(t(it.at)).put(it.lat).put(it.lng).put("mock")) }
+                    })
+                })
         },
 
         Tool("usage_stats_system", "System usage totals",

@@ -1,0 +1,337 @@
+package app.mollyhub.ui.timeline
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.DirectionsBus
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.mollyhub.location.DayAnalysis
+import app.mollyhub.location.DayLocation
+import app.mollyhub.location.NamedStay
+import app.mollyhub.ui.theme.Molly
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val hm = DateTimeFormatter.ofPattern("HH:mm")
+private fun t(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(hm)
+private val chipBg = Color(0xD90D0B0E)
+
+fun km(m: Double) = if (m < 1000) "${m.toInt()} m" else "%.1f km".format(m / 1000)
+
+/** The small map above the calendar. Tap it for the full map. */
+@Composable
+fun MapBanner(loc: DayLocation?, onOpen: () -> Unit, onSetup: () -> Unit) {
+    loc ?: return
+    val cfg = loc.settings
+    if (!cfg.enabled && !cfg.steps && !loc.hasAnything) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                .background(Molly.Surface).clickable(onClick = onSetup).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Place, null, tint = Molly.Pink)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("記錄每日路線和步數", fontWeight = FontWeight.SemiBold)
+                Text("開啟後，時間線上方會顯示當日軌跡地圖", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+            }
+        }
+        return
+    }
+    if (loc.day.realPoints.isEmpty() && !(cfg.showMock && loc.day.mockSegments.isNotEmpty())) {
+        // Steps only, or nothing recorded yet: a slim strip instead of an empty map.
+        if (!cfg.enabled && loc.day.totalSteps == 0L) return
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                .background(Molly.Surface).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (cfg.enabled) Icons.Outlined.Place else Icons.AutoMirrored.Outlined.DirectionsWalk, null, tint = Molly.Pink, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (cfg.enabled) "這天還沒有位置記錄" else "%,d 步".format(loc.day.totalSteps),
+                style = MaterialTheme.typography.bodyMedium, color = if (cfg.enabled) Molly.TextDim else Molly.Text,
+            )
+        }
+        return
+    }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(132.dp)
+            .clip(RoundedCornerShape(20.dp)).background(Color(0xFF17141A)),
+    ) {
+        DayMap(loc, interactive = false, modifier = Modifier.fillMaxSize(), paddingDp = 22f)
+        Box(Modifier.fillMaxSize().clickable(onClick = onOpen))
+        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (cfg.steps || loc.day.totalSteps > 0) Chip("%,d 步".format(loc.day.totalSteps), Molly.OnPinkContainer, Icons.AutoMirrored.Outlined.DirectionsWalk)
+            Chip("${km(loc.day.distanceM)} · ${loc.stays.size} 個地點", Molly.Text, null)
+        }
+        Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(chipBg), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.OpenInFull, "展開地圖", tint = Molly.Text, modifier = Modifier.size(15.dp))
+        }
+        Text("© OSM © CARTO", fontSize = 8.sp, color = Molly.TextDim.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
+    }
+}
+
+@Composable
+private fun Chip(text: String, color: Color, icon: androidx.compose.ui.graphics.vector.ImageVector?) {
+    Row(
+        Modifier.clip(RoundedCornerShape(14.dp)).background(chipBg).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) { Icon(icon, null, tint = color, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
+        Text(text, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PlaceRow(r: TimelineRow.Place, onRename: () -> Unit) {
+    val st = r.p.stay
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF2A1220)).border(1.dp, Molly.PinkContainer, RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = {}, onLongClick = onRename)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(t(st.start), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
+        Box(Modifier.size(32.dp).clip(CircleShape).background(Molly.PinkContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Place, null, tint = Molly.OnPinkContainer, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(r.p.name, style = MaterialTheme.typography.bodyLarge, color = Molly.OnPinkContainer, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(
+                if (r.stillThere) "${t(st.start)} 起 · 仍在此" + (if (r.p.place == null) " · 長按命名" else "")
+                else "${t(st.start)} – ${t(st.end)}" + (if (r.p.place == null) " · 長按命名" else ""),
+                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+            )
+        }
+        Text(formatDuration(maxOf(st.end, if (r.stillThere) System.currentTimeMillis() else st.end) - st.start), style = MaterialTheme.typography.labelLarge, color = Molly.Pink)
+        Spacer(Modifier.width(10.dp))
+    }
+}
+
+@Composable
+fun MoveRow(r: TimelineRow.Move) {
+    val m = r.m
+    val walk = m.mode == "walk"
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(t(m.start), style = MaterialTheme.typography.labelSmall, color = Molly.TextDim, modifier = Modifier.width(48.dp))
+        Icon(if (walk) Icons.AutoMirrored.Outlined.DirectionsWalk else Icons.Outlined.DirectionsBus, null, tint = Molly.Pink, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        val parts = buildList {
+            add("${if (walk) "步行" else "乘車"} ${km(m.distanceM)}")
+            if (m.steps > 0) add("%,d 步".format(m.steps))
+            add(formatDuration(m.end - m.start))
+        }
+        Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFB0D0))
+    }
+}
+
+@Composable
+fun MockRow(r: TimelineRow.Mock) {
+    val m = r.m
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .border(1.dp, Color(0xFF605B66), RoundedCornerShape(16.dp)).padding(horizontal = 4.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(t(m.start), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
+            Icon(Icons.Outlined.LocationOff, null, tint = Color(0xFF938F99), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (m.suspicious) "可疑定位（瞬移）" else "模擬定位", color = Color(0xFFCAC4D0), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(formatDuration(m.end - m.start), style = MaterialTheme.typography.labelMedium, color = Color(0xFF938F99))
+            Spacer(Modifier.width(10.dp))
+        }
+        val lines = buildList {
+            add("時間" to "${t(m.start)} – ${t(m.end)}")
+            add("假位置" to (listOfNotNull(r.address?.let { "$it 附近" }, m.fromRealM?.let { "距離真實位置 ${km(it)}" }).joinToString("，").ifBlank { "%.4f, %.4f".format(m.lat, m.lng) }))
+            add("期間" to "已從軌跡剔除 · 不計距離 · 步數照計真實")
+        }
+        lines.forEach { (k, v) ->
+            Row(Modifier.padding(start = 48.dp, top = 4.dp, end = 10.dp)) {
+                Text(k, style = MaterialTheme.typography.bodySmall, color = Color(0xFF938F99), modifier = Modifier.width(56.dp))
+                Text(v, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCAC4D0))
+            }
+        }
+    }
+}
+
+@Composable
+fun RenamePlaceDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("為這個地點命名") },
+        text = {
+            Column {
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("名稱") })
+                Spacer(Modifier.height(6.dp))
+                Text("之後在附近 150 m 內停留都會用這個名稱。", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+            }
+        },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) { Text("儲存") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+/** Full-screen map: the day's track, steps per hour with a scrubber, and the list of places. */
+@Composable
+fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val loc = s.location
+    var renaming by remember { mutableStateOf<NamedStay?>(null) }
+    renaming?.let { st -> RenamePlaceDialog(st.place?.name ?: "", onDismiss = { renaming = null }) { n -> vm.nameStay(st.stay, n); renaming = null } }
+    var scrub by remember(loc?.day?.realPoints?.size) { mutableFloatStateOf(-1f) }
+    val pts = loc?.day?.realPoints.orEmpty()
+    val highlight = if (scrub >= 0 && pts.isNotEmpty()) pts[(scrub * (pts.size - 1)).toInt().coerceIn(0, pts.size - 1)] else null
+
+    Box(Modifier.fillMaxSize().background(Molly.Bg)) {
+        if (loc != null) DayMap(loc, interactive = true, labels = true, highlight = highlight, modifier = Modifier.fillMaxWidth().height(440.dp), paddingDp = 48f)
+        Row(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(chipBg)) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = Molly.Text) }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${s.date.monthValue} 月 ${s.date.dayOfMonth} 日（${app.mollyhub.ui.common.weekdays[s.date.dayOfWeek.value - 1]}）",
+                modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(chipBg).padding(horizontal = 14.dp, vertical = 8.dp),
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(44.dp))
+        }
+        LazyColumn(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(400.dp)
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Molly.Surface)
+                .padding(horizontal = 16.dp),
+        ) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Molly.Outline))
+                }
+                if (loc == null) return@item
+                Row(Modifier.fillMaxWidth()) {
+                    Big("步數", "%,d".format(loc.day.totalSteps), Modifier.weight(1f))
+                    Big("距離", km(loc.day.distanceM), Modifier.weight(1f))
+                    Big("地點", "${loc.stays.size} 個", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(12.dp))
+                val label = highlight?.let { "${t(it.at)} · 拖動重播路線" } ?: "每小時步數 · 拖動滑桿在地圖上重播路線"
+                Text(label, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                Spacer(Modifier.height(6.dp))
+                StepBars(loc.day.stepsByHour, highlight?.let { Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).hour })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf("00", "06", "12", "18", "24").forEach { Text(it, fontSize = 11.sp, color = Molly.TextDim) }
+                }
+                if (pts.size >= 2) Slider(
+                    value = scrub.coerceAtLeast(0f), onValueChange = { scrub = it },
+                    colors = SliderDefaults.colors(thumbColor = Molly.Pink, activeTrackColor = Molly.Pink, inactiveTrackColor = Molly.Outline),
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            if (loc != null) items(loc.stays.reversed(), key = { it.stay.start }) { st ->
+                StopRow(loc.stays.indexOf(st) + 1, st, still = loc.stillThere && st === loc.stays.last(), onRename = { renaming = st })
+            }
+            item { Text("地圖 © OpenStreetMap contributors © CARTO", fontSize = 10.sp, color = Molly.TextDim, modifier = Modifier.padding(vertical = 12.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun Big(k: String, v: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(k, style = MaterialTheme.typography.labelMedium, color = Molly.TextDim)
+        Text(v, style = MaterialTheme.typography.titleLarge, color = Molly.Pink, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun StepBars(hours: LongArray, highlightHour: Int?) {
+    val max = (hours.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    val nowHour = java.time.LocalTime.now().hour
+    Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+        val gap = 3.dp.toPx()
+        val w = (size.width - gap * 23) / 24
+        hours.forEachIndexed { h, v ->
+            val bh = maxOf(3.dp.toPx(), size.height * v / max)
+            val color = when {
+                h == highlightHour -> Molly.OnPinkContainer
+                v > 0 -> Molly.Pink
+                else -> Color(0xFF3A3640)
+            }
+            drawRoundRect(color, Offset(h * (w + gap), size.height - bh), Size(w, bh), CornerRadius(2.dp.toPx()))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StopRow(n: Int, st: NamedStay, still: Boolean, onRename: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = onRename).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(if (still) Molly.Pink else Molly.PinkContainer), contentAlignment = Alignment.Center) {
+            Text("$n", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (still) Molly.Bg else Molly.OnPinkContainer)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(st.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(if (still) "${t(st.stay.start)} 起 · 仍在此" else "${t(st.stay.start)} – ${t(st.stay.end)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+        }
+        Text(formatDuration((if (still) System.currentTimeMillis() else st.stay.end) - st.stay.start), color = Color(0xFFFFB0D0), style = MaterialTheme.typography.labelLarge)
+    }
+}

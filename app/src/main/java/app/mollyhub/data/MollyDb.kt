@@ -20,10 +20,12 @@ import app.mollyhub.timeline.TimelineDao
         app.mollyhub.x.TweetEntity::class, app.mollyhub.x.ShareEntity::class,
         app.mollyhub.takeover.TakeoverChannelEntity::class, app.mollyhub.takeover.TakeoverRuleEntity::class,
         app.mollyhub.x.ReplyEntity::class, app.mollyhub.x.ReplyJobEntity::class,
+        app.mollyhub.location.LocationPointEntity::class, app.mollyhub.location.StepSampleEntity::class,
+        app.mollyhub.location.SavedPlaceEntity::class, app.mollyhub.location.GeocodeEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
 )
 abstract class MollyDb : RoomDatabase() {
     abstract fun notifications(): NotificationDao
@@ -34,6 +36,7 @@ abstract class MollyDb : RoomDatabase() {
     abstract fun x(): app.mollyhub.x.XDao
     abstract fun xReplies(): app.mollyhub.x.XReplyDao
     abstract fun takeover(): app.mollyhub.takeover.TakeoverDao
+    abstract fun location(): app.mollyhub.location.LocationDao
 
     companion object {
         fun build(context: Context): MollyDb =

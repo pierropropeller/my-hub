@@ -86,7 +86,7 @@ fun formatDuration(ms: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimelineScreen(vm: TimelineViewModel) {
+fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var granted by remember { mutableStateOf(Permissions.usageAccessGranted(context)) }
@@ -96,9 +96,12 @@ fun TimelineScreen(vm: TimelineViewModel) {
         onPauseOrDispose { }
     }
 
+    var renaming by remember { mutableStateOf<app.mollyhub.location.NamedStay?>(null) }
+    renaming?.let { st -> RenamePlaceDialog(st.place?.name ?: "", onDismiss = { renaming = null }) { name -> vm.nameStay(st.stay, name); renaming = null } }
+
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("App 時間線", fontWeight = FontWeight.SemiBold) },
+            title = { Text("時間線", fontWeight = FontWeight.SemiBold) },
             actions = {
                 IconButton(onClick = { vm.refresh() }) { Icon(Icons.Outlined.Refresh, "重新整理") }
                 IconButton(onClick = vm::toggleMonth) {
@@ -130,11 +133,15 @@ fun TimelineScreen(vm: TimelineViewModel) {
             return@Column
         }
 
+        MapBanner(s.location, onOpenMap, onOpenLocationSettings)
+
         WeekStrip(s.date, s.week, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onShift = vm::shiftWeek)
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Stat("螢幕使用", formatDuration(s.screenMs), Modifier.weight(1f))
             Stat("解鎖", "${s.unlocks} 次", Modifier.weight(1f))
+            val loc = s.location
+            if (loc != null && (loc.settings.steps || loc.day.totalSteps > 0)) Stat("步數", "%,d".format(loc.day.totalSteps), Modifier.weight(1f))
         }
         if (s.topApps.isNotEmpty()) {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,6 +172,9 @@ fun TimelineScreen(vm: TimelineViewModel) {
                         is TimelineRow.Device -> "d${r.e.id}"
                         is TimelineRow.Gap -> "g${r.g.id}"
                         is TimelineRow.Cluster -> "c${r.items.first().id}"
+                        is TimelineRow.Place -> "p${r.p.stay.start}"
+                        is TimelineRow.Move -> "m${r.m.start}"
+                        is TimelineRow.Mock -> "k${r.m.start}"
                     }
                 }) { r ->
                     when (r) {
@@ -172,6 +182,9 @@ fun TimelineScreen(vm: TimelineViewModel) {
                         is TimelineRow.Device -> DeviceRow(r)
                         is TimelineRow.Gap -> GapRow(r)
                         is TimelineRow.Cluster -> ClusterRow(r)
+                        is TimelineRow.Place -> PlaceRow(r, onRename = { renaming = r.p })
+                        is TimelineRow.Move -> MoveRow(r)
+                        is TimelineRow.Mock -> MockRow(r)
                     }
                 }
             }
