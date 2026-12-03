@@ -77,11 +77,15 @@ private class DotsOverlay(
         if (shadow) return
         val pt = Point()
         val r = dp(context, 8f)
+        // Several visits to the same place (家 in the morning and again at night) get one label.
+        val labelled = mutableListOf<Pair<DayAnalysis.Stay, String>>()
         stays.forEach { (s, name) ->
             mv.projection.toPixels(GeoPoint(s.lat, s.lng), pt)
             c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), r, fill)
             c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), r, ring)
-            if (labels) {
+            val dup = labelled.any { (o, n) -> n == name && DayAnalysis.distance(o.lat, o.lng, s.lat, s.lng) < 250 }
+            if (labels && !dup) {
+                labelled += s to name
                 val w = text.measureText(name)
                 val pad = dp(context, 6f)
                 val top = pt.y - r - dp(context, 24f)
