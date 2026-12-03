@@ -78,6 +78,11 @@
             android:label="登入 X"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
+            android:name=".taobao.TaobaoLoginActivity"
+            android:exported="false"
+            android:label="登入淘寶"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name=".x.XRepliesActivity"
             android:exported="false"
             android:excludeFromRecents="true"

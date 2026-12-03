@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}, onSplashWords: () -> Unit = {}, onLocation: () -> Unit = {}, onQuotes: () -> Unit = {}) {
+fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> Unit = {}, onSplashWords: () -> Unit = {}, onLocation: () -> Unit = {}, onQuotes: () -> Unit = {}, onAccounts: () -> Unit = {}) {
     val settings = c.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -100,8 +100,8 @@ fun SettingsScreen(c: AppContainer, onExport: () -> Unit = {}, onImport: () -> U
             Section("截圖")
             LinkRow("開屏廣告偵測", "按鈕字詞（跳過、Skip…），通用或個別 App", onSplashWords)
 
-            Section("X 帳號（抓推文留言）")
-            XSection()
+            Section("帳號")
+            LinkRow("帳號管理", "X、淘寶登入（Claude 抓留言、讀商品連結用）", onAccounts)
 
             Section("Notion 同步")
             NotionSection(c)
@@ -205,35 +205,5 @@ private fun NotionSection(c: AppContainer) {
             style = MaterialTheme.typography.bodySmall, color = if (status.lastError == null) Molly.TextDim else Molly.Warn,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
         )
-    }
-}
-
-@Composable
-private fun XSection() {
-    val context = LocalContext.current
-    var loggedIn by remember { mutableStateOf(app.mollyhub.x.XWebSession.loggedIn()) }
-    var overlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    LifecycleResumeEffect(Unit) {
-        loggedIn = app.mollyhub.x.XWebSession.loggedIn()
-        overlay = Settings.canDrawOverlays(context)
-        onPauseOrDispose { }
-    }
-    Text(
-        "讓 Claude 抓推文底下的全部留言。登入只存在這支手機的 MollyHub 裡。X 不喜歡自動化，建議用小號，主帳號被限流就不好了。",
-        style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
-        modifier = Modifier.padding(horizontal = 16.dp),
-    )
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(if (loggedIn) "已登入" else "未登入")
-            app.mollyhub.x.XWebSession.userId()?.takeIf { loggedIn }?.let {
-                Text("帳號 id $it", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
-            }
-        }
-        if (loggedIn) OutlinedButton(onClick = { app.mollyhub.x.XWebSession.logout { loggedIn = false } }) { Text("登出") }
-        else Button(onClick = { context.startActivity(Intent(context, app.mollyhub.x.XLoginActivity::class.java)) }) { Text("登入 X") }
-    }
-    PermissionRow(Icons.Outlined.AccessibilityNew, "顯示在其他應用程式上層", "讓 Claude 抓留言時不用你點通知（畫面看不到）", overlay, enabled = true) {
-        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

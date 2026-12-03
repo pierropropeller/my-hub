@@ -47,9 +47,44 @@ object XWebSession {
     /** Numeric user id of the logged-in account, from the `twid` cookie (`u%3D123`). */
     fun userId(): String? = Regex("twid=\"?u(?:%3D|=)(\\d+)").find(cookies())?.groupValues?.get(1)
 
-    /** Clears the WebView cookie jar (only X lives there). */
-    fun logout(done: () -> Unit = {}) {
-        CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush(); done() }
+    /** Expires only X's cookies (Taobao shares the same cookie jar). */
+    fun logout(context: Context, done: () -> Unit = {}) {
+        app.mollyhub.accounts.WebCookies.clear(
+            listOf("https://x.com", "https://api.x.com", "https://twitter.com", "https://api.twitter.com"),
+            listOf("x.com", "twitter.com"), done)
+        app.mollyhub.accounts.AccountProfiles(context).forget(app.mollyhub.accounts.AccountProfiles.X)
+    }
+
+    /** Public web-client bearer (the same one x.com's own JS sends). */
+    private const val WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
+
+    /** Logged-in account's @handle via the session cookies; null if X refuses. */
+    fun fetchHandle(): String? = runCatching {
+        val ct0 = Regex("ct0=([^;]+)").find(cookies())?.groupValues?.get(1) ?: return null
+        val c = (java.net.URL("https://api.x.com/1.1/account/settings.json").openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 10_000; readTimeout = 15_000
+            setRequestProperty("User-Agent", UA)
+            setRequestProperty("Authorization", "Bearer $WEB_BEARER")
+            setRequestProperty("x-csrf-token", ct0)
+            setRequestProperty("x-twitter-auth-type", "OAuth2Session")
+            setRequestProperty("x-twitter-active-user", "yes")
+            setRequestProperty("Cookie", CookieManager.getInstance().getCookie("https://api.x.com") ?: cookies())
+        }
+        try { if (c.responseCode != 200) null else JSONObject(c.inputStream.bufferedReader().readText()).optString("screen_name").ifBlank { null } }
+        finally { c.disconnect() }
+    }.getOrNull()
+
+    /** Fills the account card: handle (known or looked up), name and avatar from the public profile. */
+    suspend fun refreshProfile(context: Context, client: XClient): Boolean = withContext(Dispatchers.IO) {
+        if (!loggedIn()) return@withContext false
+        val p = app.mollyhub.accounts.AccountProfiles(context)
+        val S = app.mollyhub.accounts.AccountProfiles.X
+        val handle = fetchHandle() ?: p.get(S, "handle") ?: return@withContext false
+        p.put(S, "handle" to handle)
+        val prof = runCatching { client.profile(handle) }.getOrNull() ?: return@withContext true
+        p.put(S, "name" to prof.name)
+        p.saveAvatar(S, prof.avatarUrl)
+        true
     }
 }
 
@@ -309,12 +344,22 @@ class XLoginActivity : android.app.Activity() {
         setContentView(root)
         root.setOnApplyWindowInsetsListener { v, ins -> v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
         val check = object : Runnable {
+            var tries = 0
             override fun run() {
                 if (isFinishing) return
                 if (XWebSession.loggedIn()) {
                     CookieManager.getInstance().flush()
-                    android.widget.Toast.makeText(this@XLoginActivity, "X 已登入 ✓", android.widget.Toast.LENGTH_SHORT).show()
-                    finish()
+                    tries++
+                    // Grab the @handle from the home page's profile tab for the account card (≤ 8 s).
+                    wv.evaluateJavascript("(function(){var a=document.querySelector('a[data-testid=\"AppTabBar_Profile_Link\"]');return a?a.getAttribute('href'):''})()") { h ->
+                        val handle = h?.trim('"')?.trim('/')?.takeIf { Regex("[A-Za-z0-9_]{1,15}").matches(it) }
+                        if (handle != null || tries >= 8) {
+                            if (isFinishing) return@evaluateJavascript
+                            handle?.let { app.mollyhub.accounts.AccountProfiles(this@XLoginActivity).put(app.mollyhub.accounts.AccountProfiles.X, "handle" to it) }
+                            android.widget.Toast.makeText(this@XLoginActivity, "X 已登入 ✓", android.widget.Toast.LENGTH_SHORT).show()
+                            finish()
+                        } else wv.postDelayed(this, 1000)
+                    }
                 } else wv.postDelayed(this, 1000)
             }
         }
