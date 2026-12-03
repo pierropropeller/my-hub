@@ -11,6 +11,11 @@ object DayAnalysis {
     const val STAY_RADIUS_M = 120.0
     const val STAY_MIN_MS = 10 * 60_000L
     const val MAX_ACCURACY_M = 150f
+    /** Stays this close together, with only a short wander between them, are merged into one. */
+    const val STAY_MERGE_M = 150.0
+    /** A jump-and-return of up to this many fixes, at least SPIKE_MIN_M away, can be GPS drift. */
+    const val MAX_SPIKE_RUN = 3
+    const val SPIKE_MIN_M = 50.0
     /** Faster than this (≈300 km/h) between two fixes far apart counts as a teleport. */
     const val TELEPORT_MPS = 83.0
     const val TELEPORT_MIN_M = 2_000.0
@@ -98,6 +103,57 @@ object DayAnalysis {
         return sus
     }
 
+    /** Steps counted between two times from cumulative counter readings; null when there are no readings for that span. */
+    fun stepsBetween(samples: List<Pair<Long, Long>>, from: Long, to: Long): Long? {
+        // Readings are only written when the count changes, so no new reading means no steps.
+        if (samples.isEmpty() || samples.first().first > from) return null
+        var s = 0L
+        for (x in 1 until samples.size) {
+            val (at, total) = samples[x]
+            if (at <= from || at > to) continue
+            val prev = samples[x - 1].second
+            s += if (total >= prev) total - prev else total
+        }
+        return s
+    }
+
+    /**
+     * Removes GPS drift while standing still: a few fixes (up to [MAX_SPIKE_RUN]) that jump away and come straight
+     * back are dropped when the step counter says nobody walked that far (or, without step data, when it's a
+     * single fix or the same frozen coordinates repeated, i.e. a cached location handed out again).
+     */
+    fun despike(points: List<P>, samples: List<Pair<Long, Long>>): List<P> {
+        var pts = points
+        var changed = true
+        while (changed) {
+            changed = false
+            val keep = BooleanArray(pts.size) { true }
+            var a = 0
+            while (a < pts.size) {
+                var dropped = false
+                for (len in 1..MAX_SPIKE_RUN) {
+                    val c = a + len + 1
+                    if (c >= pts.size) break
+                    val run = pts.subList(a + 1, c)
+                    val away = run.map { distance(pts[a], it) }
+                    if (away.any { it <= SPIKE_MIN_M } || distance(pts[a], pts[c]) > SPIKE_MIN_M) continue
+                    val far = away.max()
+                    val steps = stepsBetween(samples, pts[a].at, pts[c].at)
+                    // Walking there and back takes about 1.3 steps per metre each way.
+                    val drift = if (steps != null) steps < far * 1.3 else len == 1 || run.all { it.lat == run[0].lat && it.lng == run[0].lng }
+                    if (drift) {
+                        for (k in a + 1 until c) keep[k] = false
+                        a = c; dropped = true; changed = true
+                        break
+                    }
+                }
+                if (!dropped) a++
+            }
+            pts = pts.filterIndexed { i, _ -> keep[i] }
+        }
+        return pts
+    }
+
     fun analyze(
         all: List<P>,
         steps: LongArray,
@@ -106,12 +162,12 @@ object DayAnalysis {
     ): Day {
         val sorted = all.sortedBy { it.at }
         val sus = markSuspicious(sorted)
-        val real = sorted.filterIndexed { i, p -> !p.mock && !sus[i] && p.accuracy <= MAX_ACCURACY_M }
+        val samples = stepSamples.sortedBy { it.first }
+        val real = despike(sorted.filterIndexed { i, p -> !p.mock && !sus[i] && p.accuracy <= MAX_ACCURACY_M }, samples)
         val fake = sorted.filterIndexed { i, p -> p.mock || sus[i] }
 
         // Stays: runs of fixes within STAY_RADIUS_M of their running centre for at least STAY_MIN_MS.
-        val stays = mutableListOf<Stay>()
-        val stayIdx = mutableListOf<IntRange>()
+        val rawStays = mutableListOf<Pair<Stay, IntRange>>()
         var i = 0
         while (i < real.size) {
             var lat = real[i].lat; var lng = real[i].lng; var n = 1
@@ -124,24 +180,48 @@ object DayAnalysis {
             }
             val end = real[j - 1].at
             if (end - real[i].at >= STAY_MIN_MS) {
-                stays += Stay(real[i].at, end, lat, lng, n)
-                stayIdx += i until j
+                rawStays += Stay(real[i].at, end, lat, lng, n) to (i until j)
                 i = j
             } else i++
         }
-
-        fun stepsBetween(from: Long, to: Long): Long {
-            if (stepSamples.size < 2) return 0
-            var s = 0L
-            val sorted2 = stepSamples.sortedBy { it.first }
-            for (x in 1 until sorted2.size) {
-                val (at, total) = sorted2[x]
-                if (at <= from || at > to) continue
-                val prev = sorted2[x - 1].second
-                s += if (total >= prev) total - prev else total
+        // Two stays at the same spot with only a short wander in between are one stay.
+        val merged = mutableListOf<Pair<Stay, IntRange>>()
+        for (cur in rawStays) {
+            val prev = merged.lastOrNull()
+            if (prev != null && distance(prev.first.lat, prev.first.lng, cur.first.lat, cur.first.lng) <= STAY_MERGE_M) {
+                val between = real.subList(prev.second.last + 1, cur.second.first)
+                val far = between.maxOfOrNull { distance(prev.first.lat, prev.first.lng, it.lat, it.lng) } ?: 0.0
+                val gap = cur.first.start - prev.first.end
+                val walked = stepsBetween(samples, prev.first.end, cur.first.start)
+                val wander = far <= STAY_MERGE_M || (if (walked != null) walked < far * 1.3 else gap <= 20 * 60_000L)
+                if (wander) {
+                    val (a, b) = prev.first to cur.first
+                    val n = a.points + b.points
+                    merged[merged.lastIndex] = Stay(a.start, b.end,
+                        (a.lat * a.points + b.lat * b.points) / n, (a.lng * a.points + b.lng * b.points) / n, n) to
+                        (prev.second.first..cur.second.last)
+                    continue
+                }
             }
-            return s
+            merged += cur
         }
+        val stays = merged.map { it.first }
+        val stayIdx = merged.map { it.second }
+
+        // The drawn track: while staying somewhere, the jittery fixes collapse onto the stay's point.
+        val track = buildList {
+            var k = 0
+            var s = 0
+            while (k < real.size) {
+                if (s < stayIdx.size && k == stayIdx[s].first) {
+                    val st = stays[s]
+                    add(P(st.start, st.lat, st.lng)); add(P(st.end, st.lat, st.lng))
+                    k = stayIdx[s].last + 1; s++
+                } else { add(real[k]); k++ }
+            }
+        }
+
+        fun walkedBetween(from: Long, to: Long): Long = DayAnalysis.stepsBetween(samples, from, to) ?: 0L
 
         // Moves: whatever lies between two stays (or before the first / after the last one).
         val moves = mutableListOf<Move>()
@@ -160,7 +240,7 @@ object DayAnalysis {
             val dur = seg.last().at - seg.first().at
             if (d < 200.0 || dur <= 0) continue
             val speed = d / (dur / 1000.0)
-            moves += Move(seg.first().at, seg.last().at, d, if (speed <= WALK_MAX_MPS) "walk" else "vehicle", stepsBetween(seg.first().at, seg.last().at))
+            moves += Move(seg.first().at, seg.last().at, d, if (speed <= WALK_MAX_MPS) "walk" else "vehicle", walkedBetween(seg.first().at, seg.last().at))
         }
 
         // Track pieces: solid while fixes come in steadily at walking speed, dashed across gaps or fast legs.
@@ -168,8 +248,7 @@ object DayAnalysis {
         var cur = mutableListOf<P>()
         var curDashed = false
         val gapMs = maxOf(3 * intervalMs, 5 * 60_000L)
-        for (k in real.indices) {
-            val p = real[k]
+        for (p in track) {
             if (cur.isEmpty()) { cur += p; continue }
             val q = cur.last()
             val d = distance(q, p)
@@ -200,9 +279,9 @@ object DayAnalysis {
         fake.forEach { p -> if (run.isNotEmpty() && p.at - run.last().at > 30 * 60_000L) flush(); run += p }
         flush()
 
-        val dist = real.zipWithNext { p, q -> distance(p, q) }.filterIndexed { k, d ->
-            // Ignore jitter while sitting still.
-            d > 15 || real[k + 1].accuracy < 15
+        val dist = track.zipWithNext { p, q -> distance(p, q) }.filterIndexed { k, d ->
+            // Ignore small jitter outside stays too.
+            d > 15 || track[k + 1].accuracy < 15
         }.sum()
 
         return Day(stays, moves, mocks, segments, mockSegments, dist, steps, steps.sum(), real)

@@ -52,4 +52,40 @@ class DayAnalysisTest {
         val h = DayAnalysis.stepsByHour(s, 0L) { (it / 3_600_000L).toInt() }
         assertEquals(500L, h[1]); assertEquals(300L, h[2])
     }
+
+    /** 2026-12-03 morning at home: drifting fixes and a frozen cached fix ~230 m away, then the walk to work. */
+    @Test fun homeDriftIsOneStay() {
+        fun t(h: Int, m: Int) = (h * 60L + m) * min
+        val home = listOf(
+            P(t(0, 1), 22.2974581, 114.1743808), P(t(0, 15), 22.2973131, 114.1746764),
+            P(t(0, 19), 22.2972216, 114.1758939), // drift ~140 m
+            P(t(0, 25), 22.2973453, 114.1747162), P(t(1, 0), 22.2974766, 114.1745), P(t(3, 0), 22.2976, 114.1748),
+            P(t(5, 0), 22.2982362, 114.1749833), // drift ~80 m
+            P(t(5, 5), 22.2973319, 114.1747954), P(t(6, 22), 22.2975649, 114.1748891),
+            P(t(6, 27), 22.2978266, 114.1725055), P(t(6, 37), 22.2978266, 114.1725055), // cached fix, repeated
+            P(t(6, 50), 22.2973281, 114.1746529), P(t(8, 25), 22.2970077, 114.1746637),
+        )
+        val walk = listOf(
+            P(t(8, 33), 22.2968264, 114.1730028), P(t(8, 36), 22.2982035, 114.1718292), P(t(8, 40), 22.2980469, 114.1712267),
+            P(t(8, 43), 22.2979727, 114.1690994), P(t(8, 45), 22.2983016, 114.1681328),
+        )
+        val work = (47..70).map { P(t(8, it), 22.29870 + (it % 3) * 0.00001, 114.16780) }
+        // Steps: none overnight, ~1,500 on the walk.
+        val steps = listOf(0L to 5000L, t(8, 26) to 5010L, t(8, 46) to 6500L)
+        val d = DayAnalysis.analyze(home + walk + work, LongArray(24), steps)
+        assertEquals(2, d.stays.size)
+        assertEquals(t(0, 1), d.stays[0].start)
+        assertTrue(d.stays[0].end >= t(8, 25))
+        assertTrue("distance ${d.distanceM}", d.distanceM < 1_500)
+        // Same result without step data.
+        assertEquals(2, DayAnalysis.analyze(home + walk + work, LongArray(24)).stays.size)
+    }
+
+    @Test fun realErrandIsKept() {
+        // Home, a 15-minute walk to a shop 300 m away and back with steps, home again.
+        val pts = (0L..20L).map { at(it, 22.300) } + listOf(at(25, 22.3027), at(30, 22.3027), at(35, 22.3027)) + (40L..60L).map { at(it, 22.300) }
+        val steps = listOf(0L to 0L, 40 * min to 900L)
+        val d = DayAnalysis.analyze(pts, LongArray(24), steps)
+        assertTrue(d.realPoints.any { it.lat > 22.302 })
+    }
 }
