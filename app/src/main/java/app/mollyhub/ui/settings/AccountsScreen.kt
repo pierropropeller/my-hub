@@ -1,0 +1,191 @@
+package app.mollyhub.ui.settings
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.provider.Settings
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.mollyhub.AppContainer
+import app.mollyhub.accounts.AccountProfiles
+import app.mollyhub.taobao.TaobaoLoginActivity
+import app.mollyhub.taobao.TaobaoSession
+import app.mollyhub.ui.theme.Molly
+import app.mollyhub.x.XLoginActivity
+import app.mollyhub.x.XWebSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 帳號管理: one card per web login (X, Taobao) with avatar, name, status and 登入 / 登出. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val profiles = remember { AccountProfiles(context) }
+    var tick by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    var overlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            XWebSession.refreshProfile(context, c.x.client)
+            withContext(Dispatchers.IO) {
+                if (TaobaoSession.loggedIn()) {
+                    TaobaoSession.nick()?.let { profiles.put(AccountProfiles.TAOBAO, "nick" to it) }
+                    profiles.get(AccountProfiles.TAOBAO, "avatar_pending")?.let { u ->
+                        if (profiles.saveAvatar(AccountProfiles.TAOBAO, u)) profiles.put(AccountProfiles.TAOBAO, "avatar_pending" to null)
+                    }
+                }
+            }
+            refreshing = false; tick++
+        }
+    }
+
+    LifecycleResumeEffect(Unit) {
+        overlay = Settings.canDrawOverlays(context)
+        tick++
+        onPauseOrDispose { }
+    }
+    // First visit after a login: fill in what the card is missing.
+    var autoKey by remember { mutableStateOf("") }
+    LaunchedEffect(tick) {
+        val key = "${XWebSession.loggedIn()}/${TaobaoSession.loggedIn()}"
+        val xMissing = XWebSession.loggedIn() && profiles.avatar(AccountProfiles.X) == null
+        val tbMissing = TaobaoSession.loggedIn() && profiles.get(AccountProfiles.TAOBAO, "avatar_pending") != null
+        if ((xMissing || tbMissing) && !refreshing && key != autoKey) { autoKey = key; refresh() }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("帳號管理", fontWeight = FontWeight.SemiBold) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+            actions = { IconButton(onClick = { refresh() }, enabled = !refreshing) { Icon(Icons.Outlined.Refresh, "重新整理") } },
+        )
+        key(tick) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val xIn = XWebSession.loggedIn()
+            val xHandle = profiles.get(AccountProfiles.X, "handle")
+            AccountCard(
+                service = "X",
+                badge = "𝕏", badgeBg = Color.Black, badgeFg = Color.White,
+                avatar = if (xIn) profiles.avatar(AccountProfiles.X) else null,
+                subtitle = when {
+                    !xIn -> "未登入 · 用來抓推文底下的留言（建議用小號）"
+                    xHandle != null -> listOfNotNull(profiles.get(AccountProfiles.X, "name"), "@$xHandle").joinToString(" · ")
+                    else -> "已登入" + (XWebSession.userId()?.let { " · id $it" } ?: "")
+                },
+                loggedIn = xIn,
+                onLogin = { context.startActivity(Intent(context, XLoginActivity::class.java)) },
+                onLogout = { XWebSession.logout(context) { tick++ } },
+            )
+            val tbIn = TaobaoSession.loggedIn()
+            AccountCard(
+                service = "淘寶",
+                badge = "淘", badgeBg = Color(0xFFFF5000), badgeFg = Color.White,
+                avatar = if (tbIn) profiles.avatar(AccountProfiles.TAOBAO) else null,
+                subtitle = if (!tbIn) "未登入 · 讓 Claude 讀淘寶 / 天貓商品連結"
+                    else (profiles.get(AccountProfiles.TAOBAO, "nick") ?: TaobaoSession.nick() ?: "已登入"),
+                loggedIn = tbIn,
+                onLogin = { context.startActivity(Intent(context, TaobaoLoginActivity::class.java)) },
+                onLogout = { TaobaoSession.logout(context) { tick++ } },
+            )
+            Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("顯示在其他應用程式上層")
+                        Text("Claude 抓留言、讀網頁時在背景跑，不用你點通知（畫面看不到）", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                    }
+                    Switch(checked = overlay, onCheckedChange = {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    })
+                }
+            }
+            Text("登入只存在這支手機的 MollyHub 裡（WebView cookie），不會同步或匯出。", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+                modifier = Modifier.padding(horizontal = 4.dp))
+        } }
+    }
+}
+
+@Composable
+private fun AccountCard(
+    service: String, badge: String, badgeBg: Color, badgeFg: Color, avatar: Bitmap?,
+    subtitle: String, loggedIn: Boolean, onLogin: () -> Unit, onLogout: () -> Unit,
+) {
+    Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (avatar != null) {
+                    Image(avatar.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(CircleShape))
+                } else {
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(badgeBg), contentAlignment = Alignment.Center) {
+                        Text(badge, color = badgeFg, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(service, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (loggedIn) {
+                    OutlinedButton(onClick = onLogin) { Text("重新登入") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = onLogout) { Text("登出") }
+                } else Button(onClick = onLogin) { Text("登入") }
+            }
+        }
+    }
+}

@@ -179,7 +179,8 @@ class WebCapturer(private val context: Context) {
     fun canRunHidden() = Settings.canDrawOverlays(context)
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun run(id: String, url: String, maxMillis: Long, scroll: Boolean, source: String): WebCaptureResult = withContext(Dispatchers.Main) {
+    /** [afterLoadJs] runs once when the page first looks loaded; it may report extra data via `MollyHubWeb.onResp`. */
+    suspend fun run(id: String, url: String, maxMillis: Long, scroll: Boolean, source: String, afterLoadJs: String? = null): WebCaptureResult = withContext(Dispatchers.Main) {
         val parts = Collections.synchronizedList(mutableListOf<WebPart>())
         val lastAt = longArrayOf(System.currentTimeMillis())
         val wv = WebView(context)
@@ -219,11 +220,17 @@ class WebCapturer(private val context: Context) {
         try {
             wv.loadUrl(url)
             var bottomTicks = 0
+            var afterRan = afterLoadJs == null
             while (System.currentTimeMillis() - start < maxMillis) {
                 delay(1200)
                 val now = System.currentTimeMillis()
                 val j = evalJson(wv, if (scroll) SCROLL else "(function(){return JSON.stringify({ready:document.readyState,moved:false})})()")
                 val ready = finished > 0 || j?.optString("ready") == "complete"
+                if (ready && !afterRan && now - start > 2500) {
+                    afterRan = true; lastAt[0] = now
+                    wv.evaluateJavascript(afterLoadJs!!) { Log.i("MollyHub", "web capture after-load: $it") }
+                    continue
+                }
                 if (j != null && !j.optBoolean("moved")) bottomTicks++ else bottomTicks = 0
                 // Loaded, at the bottom (or not scrolling), and nothing new arrived for ~4 s, at least 6 s in.
                 if (ready && bottomTicks >= 3 && now - lastAt[0] > 4000 && now - start > 6000) { reason = "settled"; break }
@@ -258,13 +265,14 @@ class WebCaptures(private val context: Context) {
     @Volatile var running: String? = null
         private set
 
-    suspend fun fetch(url: String, maxSeconds: Int, scroll: Boolean, source: String): WebCaptureResult = lock.withLock {
+    suspend fun fetch(url: String, maxSeconds: Int, scroll: Boolean, source: String,
+                      afterLoadJs: String? = app.mollyhub.taobao.TaobaoParse.afterLoadJsFor(url)): WebCaptureResult = lock.withLock {
         val base = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
         var id = base; var n = 2
         while (File(dir, "$id.json").exists()) id = "$base-${n++}"
         running = url
         try {
-            val r = WebCapturer(context).run(id, url, maxSeconds * 1000L, scroll, source)
+            val r = WebCapturer(context).run(id, url, maxSeconds * 1000L, scroll, source, afterLoadJs)
             withContext(Dispatchers.IO) {
                 File(dir, "$id.json").writeText(r.toJson().toString())
                 File(dir, "$id.meta.json").writeText(r.meta().toString())
