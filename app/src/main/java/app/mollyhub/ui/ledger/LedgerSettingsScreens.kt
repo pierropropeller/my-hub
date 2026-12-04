@@ -20,7 +20,7 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.Rule
+import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.AlertDialog
@@ -121,7 +121,7 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
         }
 
         Label("規則與分類")
-        NavRow(Icons.Outlined.Rule, "記賬規則", "${rules.size} 條" + if (butlerWeek > 0) " · 管家這週新增 $butlerWeek 條" else "", first = true) { onOpen("ledger/rules") }
+        NavRow(Icons.AutoMirrored.Outlined.Rule, "記賬規則", "${rules.size} 條" + if (butlerWeek > 0) " · 管家這週新增 $butlerWeek 條" else "", first = true) { onOpen("ledger/rules") }
         NavRow(Icons.Outlined.Sell, "分類", s.categories.take(6).joinToString("、") + if (s.categories.size > 6) "… ${s.categories.size} 個" else "") { editing = "cats" }
         NavRow(Icons.Outlined.AccountBalanceWallet, "我的帳戶", s.accounts.filter { it.mine }.joinToString("、") { it.name } + " · 自己帳戶之間轉帳記為內部轉帳") { editing = "accounts" }
         NavRow(Icons.Outlined.ShowChart, "行情代號", s.tickers.joinToString("、").ifEmpty { "不顯示" } + " · 顯示在流水賬上方") { editing = "tickers" }
