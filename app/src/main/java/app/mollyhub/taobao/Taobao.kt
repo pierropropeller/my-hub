@@ -31,6 +31,8 @@ object TaobaoSession {
 /** Logs in to Taobao once, inside MollyHub (QR from the Taobao app, SMS or password all work in the page). */
 class TaobaoLoginActivity : android.app.Activity() {
     companion object {
+        /** Opens this page instead of the login, and stays until the user leaves (for Taobao's slider check). */
+        const val EXTRA_VERIFY_URL = "verify_url"
         const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private const val LOGIN = "https://login.m.taobao.com/login.htm?redirectURL=" +
             "https%3A%2F%2Fmain.m.taobao.com%2Fmytaobao%2Findex.html"
@@ -66,6 +68,16 @@ class TaobaoLoginActivity : android.app.Activity() {
         root.addView(wv, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         root.setOnApplyWindowInsetsListener { v, ins -> v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
+        val verifyUrl = intent.getStringExtra(EXTRA_VERIFY_URL)
+        if (verifyUrl != null) {
+            bar.text = "淘寶要人手驗證：喺下面親手拖一次滑塊，拖完按返回就得。"
+            wv.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean =
+                    !app.mollyhub.web.WebTrim.isWebUrl(request.url.toString())
+            }
+            wv.loadUrl(verifyUrl)
+            return
+        }
         val profiles = AccountProfiles(this)
         val check = object : Runnable {
             var tries = 0
