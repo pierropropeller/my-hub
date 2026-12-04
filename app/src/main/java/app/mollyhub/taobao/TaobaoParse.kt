@@ -67,6 +67,16 @@ object TaobaoParse {
     /** Taobao answers "please log in" in the mtop `ret` field. */
     fun needsLogin(body: String): Boolean = Regex("""FAIL_SYS_SESSION_EXPIRED|FAIL_SYS_TOKEN_EXOIRED|FAIL_SYS_TOKEN_EXPIRED|FAIL_SYS_ILLEGAL_ACCESS|SESSION_EXPIRED|login\.m\.taobao\.com""").containsMatchIn(body)
 
+    private val VERIFY = Regex("""FAIL_SYS_USER_VALIDATE|RGV587_ERROR|_____tmd_____/punish|拖动滑块|安全验证|slide to verify""", RegexOption.IGNORE_CASE)
+
+    /** Taobao's risk control answered with its verification (slider) page instead of data. */
+    fun needsVerify(body: String): Boolean = VERIFY.containsMatchIn(body.take(20_000))
+
+    /** Where the user can pass the check by hand (`data.url` of an mtop answer, or a punish link in the body). */
+    fun verifyUrl(body: String): String? =
+        json(body)?.optJSONObject("data")?.optString("url")?.takeIf { it.startsWith("http") }
+            ?: Regex("""https?:(?:\\?/){2}[^'"\s]*_____tmd_____\\?/punish[^'"\s]*""").find(body)?.value?.replace("\\/", "/")
+
     fun json(body: String): JSONObject? = runCatching {
         var t = body.trim()
         // JSONP: mtopjsonp3({...})

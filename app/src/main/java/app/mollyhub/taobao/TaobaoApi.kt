@@ -81,6 +81,13 @@ object TaobaoApi {
         return last
     }
 
+    /** Visits the mobile home page first, like a person would (sets the usual site cookies). */
+    fun warmUp() {
+        val u = "https://main.m.taobao.com/"
+        val c = open(u)
+        try { c.responseCode; keepCookies(u, c); c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
+    }
+
     fun detail(itemId: String): String = mtop("mtop.taobao.detail.data.get", JSONObject()
         .put("id", itemId).put("itemNumId", itemId).put("detail_v", "3.3.2")
         .put("exParams", JSONObject().put("id", itemId).toString()))
