@@ -139,6 +139,7 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
                 onLogin = { context.startActivity(Intent(context, TaobaoLoginActivity::class.java)) },
                 onLogout = { TaobaoSession.logout(context) { tick++ } },
             )
+            ButlerCard(c)
             Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -150,7 +151,7 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
                     })
                 }
             }
-            Text("登入只存在這支手機的 MollyHub 裡（WebView cookie），不會同步或匯出。", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+            Text("登入只存在這支手機的 MollyHub 裡（WebView cookie），不會同步或匯出。管家 Bot 的密鑰用手機金鑰庫加密保存，同樣不會匯出，也不會經 MCP 顯示。", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
                 modifier = Modifier.padding(horizontal = 4.dp))
         } }
     }
@@ -160,6 +161,18 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
 private fun AccountCard(
     service: String, badge: String, badgeBg: Color, badgeFg: Color, avatar: Bitmap?,
     subtitle: String, loggedIn: Boolean, onLogin: () -> Unit, onLogout: () -> Unit,
+) = AccountCardShell(service, badge, badgeBg, badgeFg, avatar, subtitle) {
+    if (loggedIn) {
+        OutlinedButton(onClick = onLogin) { Text("重新登入") }
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(onClick = onLogout) { Text("登出") }
+    } else Button(onClick = onLogin) { Text("登入") }
+}
+
+@Composable
+private fun AccountCardShell(
+    service: String, badge: String, badgeBg: Color, badgeFg: Color, avatar: Bitmap?,
+    subtitle: String, buttons: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -179,13 +192,80 @@ private fun AccountCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (loggedIn) {
-                    OutlinedButton(onClick = onLogin) { Text("重新登入") }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = onLogout) { Text("登出") }
-                } else Button(onClick = onLogin) { Text("登入") }
-            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = buttons)
         }
     }
+}
+
+/** 管家 Bot (Cursor automation webhook) that MCP clients can message through butler_send. */
+@Composable
+private fun ButlerCard(c: AppContainer) {
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    val b = c.butler
+    key(tick) {
+        val configured = b.configured
+        val last = b.history().firstOrNull()
+        AccountCardShell(
+            service = "管家 Bot", badge = "管", badgeBg = Color(0xFF3B2A5C), badgeFg = Color(0xFFE6D6FF), avatar = null,
+            subtitle = if (!configured) "未設定 · 讓 Grok 等 AI 經 MollyHub 傳話給管家（Cursor 自動化）"
+                else buildString {
+                    append(b.url.removePrefix("https://").substringBefore('/'))
+                    append(" · 密鑰 ••••").append(b.keyHint ?: "????")
+                    last?.let { append("\n最近一次 ").append(java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it.at)))
+                        .append(if (it.ok) " ✓ ${it.status}" else " ✗ ${it.status ?: "失敗"}") }
+                },
+        ) {
+            testResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.weight(1f).padding(end = 8.dp)) }
+            if (configured) {
+                OutlinedButton(enabled = !testing, onClick = {
+                    testing = true; testResult = "傳送中…"
+                    scope.launch {
+                        val r = b.send("MollyHub 測試訊息：管家收到請回覆老大 (・ω・)ノ", "app")
+                        testResult = if (r.ok) "成功（HTTP ${r.status}）" else (r.error ?: "失敗")
+                        testing = false; tick++
+                    }
+                }) { Text("測試") }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { editing = true }) { Text("修改") }
+            } else Button(onClick = { editing = true }) { Text("設定") }
+        }
+    }
+    if (editing) ButlerDialog(b, onDismiss = { editing = false }, onSaved = { editing = false; testResult = null; tick++ })
+}
+
+@Composable
+private fun ButlerDialog(b: app.mollyhub.butler.Butler, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    var url by remember { mutableStateOf(b.url) }
+    var key by remember { mutableStateOf("") }
+    val hasKey = b.hasKey
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("管家 Bot") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("貼上 Cursor 給你的 webhook 網址（整段 curl 指令也可以，會自動拆出網址和密鑰）。", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                androidx.compose.material3.OutlinedTextField(url, { v ->
+                    val (u, k) = app.mollyhub.butler.Butler.parsePaste(v)
+                    url = u ?: v.trim()
+                    if (k != null) key = k
+                }, label = { Text("Webhook 網址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                androidx.compose.material3.OutlinedTextField(key, { v -> key = app.mollyhub.butler.Butler.parsePaste(v).second ?: v.trim() },
+                    label = { Text("密鑰（Bearer）") }, singleLine = true,
+                    placeholder = { if (hasKey) Text("已保存 ••••${b.keyHint ?: ""}，留空不變") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth())
+                if (hasKey || b.url.isNotBlank()) androidx.compose.material3.TextButton(onClick = { b.clear(); onSaved() }) { Text("清除設定") }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(enabled = url.startsWith("https://") && (key.isNotBlank() || hasKey),
+                onClick = { b.save(url, key); onSaved() }) { Text("儲存") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
