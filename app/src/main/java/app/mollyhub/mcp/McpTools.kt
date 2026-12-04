@@ -41,7 +41,7 @@ class Tool(
     val handler: suspend (JSONObject) -> ToolResult,
 )
 
-/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets, butler_send messages 管家 Bot, and the takeover_* rule tools edit 通知託管 rules. */
+/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets, butler_send messages the user's bots, and the takeover_* rule tools edit 通知託管 rules. */
 class McpTools(private val context: Context, private val c: AppContainer, private val startedAt: Long) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
