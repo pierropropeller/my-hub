@@ -67,6 +67,18 @@ object TaobaoParse {
     /** Taobao answers "please log in" in the mtop `ret` field. */
     fun needsLogin(body: String): Boolean = Regex("""FAIL_SYS_SESSION_EXPIRED|FAIL_SYS_TOKEN_EXOIRED|FAIL_SYS_TOKEN_EXPIRED|FAIL_SYS_ILLEGAL_ACCESS|SESSION_EXPIRED|login\.m\.taobao\.com""").containsMatchIn(body)
 
+    private val VERIFY = Regex("""FAIL_SYS_USER_VALIDATE|RGV587_ERROR|_____tmd_____/punish|拖动滑块|安全验证|slide to verify""", RegexOption.IGNORE_CASE)
+
+    fun isVerifyPage(url: String): Boolean = Regex("""_____tmd_____|/punish|x5sec|baxia""", RegexOption.IGNORE_CASE).containsMatchIn(url)
+
+    /** Taobao's risk control answered with its verification (slider) page instead of data. */
+    fun needsVerify(body: String): Boolean = VERIFY.containsMatchIn(body.take(20_000))
+
+    /** Where the user can pass the check by hand (`data.url` of an mtop answer, or a punish link in the body). */
+    fun verifyUrl(body: String): String? =
+        json(body)?.optJSONObject("data")?.optString("url")?.takeIf { it.startsWith("http") }
+            ?: Regex("""https?:(?:\\?/){2}[^'"\s]*_____tmd_____\\?/punish[^'"\s]*""").find(body)?.value?.replace("\\/", "/")
+
     fun json(body: String): JSONObject? = runCatching {
         var t = body.trim()
         // JSONP: mtopjsonp3({...})
@@ -78,8 +90,8 @@ object TaobaoParse {
     fun item(body: String): TaobaoItem? {
         val root = json(body) ?: return null
         val data = root.optJSONObject("data") ?: return null
-        val item = data.optJSONObject("item") ?: return null
-        val title = item.optString("title").ifBlank { null } ?: return null
+        val item = data.optJSONObject("item") ?: return generic(data)
+        val title = item.optString("title").ifBlank { null } ?: return generic(data)
         val stack = data.optJSONArray("apiStack")?.optJSONObject(0)?.optString("value")?.let { json(it) }
         val mock = data.optString("mockData").takeIf { it.startsWith("{") }?.let { json(it) }
         val priceObj = (stack ?: mock)?.optJSONObject("price")
@@ -116,6 +128,39 @@ object TaobaoParse {
             skuProps = skuProps,
             props = props,
         )
+    }
+
+    /** Newer detail answers move things around: search the whole tree for the usual keys. */
+    private fun generic(data: JSONObject): TaobaoItem? {
+        var title: String? = null; var price: String? = null; var shop: String? = null; var id: String? = null; var sales: String? = null
+        val imgs = mutableListOf<String>()
+        fun walk(v: Any?, key: String, depth: Int) {
+            if (depth > 12) return
+            when (v) {
+                is JSONObject -> v.keys().forEach { k -> walk(v.opt(k), k, depth + 1) }
+                is JSONArray -> for (i in 0 until v.length()) {
+                    val e = v.opt(i)
+                    if (e is String && key in setOf("images", "auctionImages", "headImages") ) imgs += e else walk(e, key, depth + 1)
+                }
+                is String -> when {
+                    v.isBlank() -> {}
+                    title == null && key in setOf("title", "itemTitle") && v.length >= 6 -> title = v
+                    price == null && key in setOf("priceText", "price") && Regex("""^[0-9][0-9.,\- ]*$""").matches(v) -> price = v
+                    shop == null && key == "shopName" -> shop = v
+                    id == null && key in setOf("itemId", "itemNumId") -> id = v
+                    sales == null && key in setOf("sellCount", "vagueSellCount") -> sales = v
+                    key == "pic" || key == "picUrl" -> if (imgs.size < 12) imgs += v
+                }
+                else -> {}
+            }
+        }
+        // apiStack / mockData values are JSON inside strings.
+        fun expand(o: Any?): Any? = if (o is String && o.startsWith("{")) json(o) ?: o else o
+        walk(data, "", 0)
+        data.optJSONArray("apiStack")?.let { a -> for (i in 0 until a.length()) walk(expand(a.optJSONObject(i)?.optString("value")), "", 0) }
+        walk(expand(data.optString("mockData")), "", 0)
+        val t = title ?: return null
+        return TaobaoItem(id, t, price, null, shop, null, sales, images(JSONArray(imgs)), emptyList(), emptyList())
     }
 
     private fun images(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optString(it).ifBlank { null } }

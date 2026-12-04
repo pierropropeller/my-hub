@@ -31,6 +31,8 @@ object TaobaoSession {
 /** Logs in to Taobao once, inside MollyHub (QR from the Taobao app, SMS or password all work in the page). */
 class TaobaoLoginActivity : android.app.Activity() {
     companion object {
+        /** Opens this page instead of the login, and stays until the user leaves (for Taobao's slider check). */
+        const val EXTRA_VERIFY_URL = "verify_url"
         const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private const val LOGIN = "https://login.m.taobao.com/login.htm?redirectURL=" +
             "https%3A%2F%2Fmain.m.taobao.com%2Fmytaobao%2Findex.html"
@@ -47,6 +49,14 @@ class TaobaoLoginActivity : android.app.Activity() {
               return '';
             })()
         """.trimIndent()
+    }
+
+    private var verifyMode = false
+
+    /** Leaving the verify page means the user handled it (or gave up); either way stop blocking requests. */
+    override fun onDestroy() {
+        if (verifyMode) TaobaoGuard.clearCooldown()
+        super.onDestroy()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -66,6 +76,28 @@ class TaobaoLoginActivity : android.app.Activity() {
         root.addView(wv, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         root.setOnApplyWindowInsetsListener { v, ins -> v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
+        val verifyUrl = intent.getStringExtra(EXTRA_VERIFY_URL)
+        if (verifyUrl != null) {
+            verifyMode = true
+            bar.text = "淘寶要人手驗證：喺下面親手拖一次滑塊。過咗會自動關閉；按返回都當你拖完。"
+            wv.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean =
+                    !app.mollyhub.web.WebTrim.isWebUrl(request.url.toString())
+                // Passing the slider sends the page away from the punish/verify URL.
+                override fun onPageFinished(view: WebView, url: String?) {
+                    if (url == null || url == verifyUrl || isFinishing || !app.mollyhub.web.WebTrim.isWebUrl(url)) return
+                    if (TaobaoParse.isVerifyPage(url)) return
+                    view.evaluateJavascript("(document.body&&document.body.innerText||'').slice(0,3000)") { txt ->
+                        if (isFinishing || TaobaoParse.needsVerify(txt.orEmpty())) return@evaluateJavascript
+                        TaobaoGuard.clearCooldown()
+                        android.widget.Toast.makeText(this@TaobaoLoginActivity, "驗證通過 ✓ 可以再叫 Claude 讀", android.widget.Toast.LENGTH_SHORT).show()
+                        finish()
+                    }
+                }
+            }
+            wv.loadUrl(verifyUrl)
+            return
+        }
         val profiles = AccountProfiles(this)
         val check = object : Runnable {
             var tries = 0

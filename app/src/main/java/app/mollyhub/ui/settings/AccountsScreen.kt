@@ -160,6 +160,18 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
 private fun AccountCard(
     service: String, badge: String, badgeBg: Color, badgeFg: Color, avatar: Bitmap?,
     subtitle: String, loggedIn: Boolean, onLogin: () -> Unit, onLogout: () -> Unit,
+) = AccountCardShell(service, badge, badgeBg, badgeFg, avatar, subtitle) {
+    if (loggedIn) {
+        OutlinedButton(onClick = onLogin) { Text("重新登入") }
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(onClick = onLogout) { Text("登出") }
+    } else Button(onClick = onLogin) { Text("登入") }
+}
+
+@Composable
+private fun AccountCardShell(
+    service: String, badge: String, badgeBg: Color, badgeFg: Color, avatar: Bitmap?,
+    subtitle: String, buttons: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -179,13 +191,7 @@ private fun AccountCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (loggedIn) {
-                    OutlinedButton(onClick = onLogin) { Text("重新登入") }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = onLogout) { Text("登出") }
-                } else Button(onClick = onLogin) { Text("登入") }
-            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = buttons)
         }
     }
 }

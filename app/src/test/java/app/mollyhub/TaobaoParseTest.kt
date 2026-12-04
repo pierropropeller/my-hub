@@ -65,4 +65,23 @@ class TaobaoParseTest {
         assertEquals("dfd1a9d6ad5b0b0c5d4a1c4ca1e0c6d5".length, TaobaoParse.sign("tk", "1", "12574478", "{}").length)
         assertEquals(TaobaoParse.sign("a", "1", "k", "{}"), TaobaoParse.sign("a", "1", "k", "{}"))
     }
+
+    @Test fun verify() {
+        val body = """{"api":"mtop.taobao.detail.data.get","data":{"url":"https://h5api.m.taobao.com:443/h5/mtop.taobao.detail.data.get/1.0/_____tmd_____/punish?x5secdata=abc"},"ret":["FAIL_SYS_USER_VALIDATE::哎哟喂,被挤爆啦,请稍后重试"]}"""
+        assertTrue(TaobaoParse.needsVerify(body))
+        assertEquals("https://h5api.m.taobao.com:443/h5/mtop.taobao.detail.data.get/1.0/_____tmd_____/punish?x5secdata=abc", TaobaoParse.verifyUrl(body))
+        assertFalse(TaobaoParse.needsVerify("""{"ret":["SUCCESS::调用成功"],"data":{"item":{"title":"x"}}}"""))
+        assertEquals("https://x.taobao.com/_____tmd_____/punish?a=1", TaobaoParse.verifyUrl("""<script>var u="https:\/\/x.taobao.com\/_____tmd_____\/punish?a=1";</script>"""))
+    }
+
+    @Test fun genericDetail() {
+        val body = """{"ret":["SUCCESS::调用成功"],"data":{"componentsVO":{"titleVO":{"title":"新版商品標題好長"},"priceVO":{"price":{"priceText":"19.90"}},"headImageVO":{"images":["//img.alicdn.com/x.jpg"]},"storeCardVO":{"shopName":"新店"}},"item":{"itemId":"123456789"}}}"""
+        val it = TaobaoParse.item(body)!!
+        assertEquals("新版商品標題好長", it.title)
+        assertEquals("19.90", it.priceText)
+        assertEquals("新店", it.shopName)
+        assertEquals(listOf("https://img.alicdn.com/x.jpg"), it.images)
+        assertTrue(TaobaoParse.isVerifyPage("https://h5api.m.taobao.com/_____tmd_____/punish?x=1"))
+        assertFalse(TaobaoParse.isVerifyPage("https://main.m.taobao.com/detail/index.html?id=1"))
+    }
 }

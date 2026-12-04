@@ -25,6 +25,7 @@ class AppContainer(context: Context) {
     val location = app.mollyhub.location.LocationRepository(context, db, settings)
     val quotes = app.mollyhub.quotes.QuoteTicker(context, settings, config)
     val stepsImport = app.mollyhub.location.StepsImport(context, db)
+    val butler = app.mollyhub.butler.Butler(context)
     val takeover = app.mollyhub.takeover.TakeoverEngine(context, db, settings)
     val features = app.mollyhub.data.FeatureStore(context)
     val notion = app.mollyhub.notion.NotionSync(context, db, config, features)
