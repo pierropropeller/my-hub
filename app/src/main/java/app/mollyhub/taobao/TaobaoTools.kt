@@ -32,7 +32,7 @@ class TaobaoTools(
                 "in a hidden browser with the user's Taobao login (Settings > 帳號管理), and returns title, price, shop, sales, SKU options, " +
                 "item properties and image URLs, plus the main picture. Taobao only shows item data when logged in: if logged_in is false, " +
                 "ask the user to log in to Taobao in MollyHub. Raw responses stay readable with web_capture_read(capture_id). Takes ~10–40 s. " +
-                "Requests are paced (≥ 8 s apart, warm-up visit first) and cached per item for 15 min. status: ok | need_login | captcha " +
+                "Requests are paced (≥ 8 s apart, warm-up visit first) and cached per item for 15 min. status: ok | unparsed (API answered, raw data in mtop_data) | need_login | captcha " +
                 "(Taobao showed its slider: never retry, the user must drag it by hand via MollyHub's notification) | cooldown (30 min after a captcha) | no_detail_data.",
             schema(arrayOf(
                 "url" to str("淘寶 / 天貓連結，或含連結的分享文字"),
@@ -55,9 +55,11 @@ class TaobaoTools(
             var mtopRet: String? = null
             var verify: String? = null
             var verifyHit = false
+            var mtopBody: String? = null
             var item = id?.let { iid ->
                 withContext(Dispatchers.IO) { runCatching { TaobaoGuard.paced { TaobaoApi.detail(iid) } }.getOrNull() }?.let { body ->
                     mtopRet = TaobaoParse.json(body)?.optJSONArray("ret")?.optString(0)
+                    mtopBody = body
                     if (TaobaoParse.needsVerify(body)) { verifyHit = true; verify = TaobaoParse.verifyUrl(body) }
                     TaobaoParse.item(body)
                 }
@@ -67,7 +69,8 @@ class TaobaoTools(
             var pageTitle: String? = null
             var pageText = ""
             var askedLogin = mtopRet?.let { TaobaoParse.needsLogin(it) } ?: false
-            if (item == null && !verifyHit) {
+            val mtopOk = mtopRet?.startsWith("SUCCESS") == true
+            if (item == null && !verifyHit && !mtopOk) {
                 val target = id?.let { "https://main.m.taobao.com/detail/index.html?id=$it" } ?: url
                 withContext(Dispatchers.IO) { TaobaoGuard.paced { } }
                 val r = web.fetch(target, 40, false, "taobao")
@@ -106,6 +109,10 @@ class TaobaoTools(
                 out.put("status", "captcha")
                 out.put("cooldown_until", t(TaobaoGuard.cooldownUntil))
                 out.put("note", "淘寶彈出滑塊驗證（風控）。MollyHub 不會自動拖，已經停 30 分鐘不碰淘寶，並發了通知：老大點開親手拖一次就得。期間不要重試。")
+            } else if (mtopOk) {
+                out.put("status", "unparsed")
+                out.put("note", "淘寶 API 有回應（SUCCESS）但格式沒認出來；下面 mtop_data 是精簡過的原始資料，自己讀。沒有再開網頁（網頁最容易觸發滑塊）。")
+                out.put("mtop_data", (WebTrim.shrinkJson(mtopBody.orEmpty(), true, true) ?: mtopBody.orEmpty()).take(40_000))
             } else {
                 out.put("status", if (askedLogin || !loggedIn) "need_login" else "no_detail_data")
                 out.put("note", if (askedLogin || !loggedIn) "淘寶要求登入。請老大到 MollyHub 設定 > 帳號管理 登入淘寶（或登入已過期，重新登入）。"

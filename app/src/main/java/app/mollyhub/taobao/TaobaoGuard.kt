@@ -46,6 +46,12 @@ object TaobaoGuard {
 
     fun inCooldown(): Boolean = System.currentTimeMillis() < cooldownUntil
 
+    /** The user passed the slider by hand: Taobao is fine to ask again (still paced). */
+    fun clearCooldown() {
+        cooldownUntil = 0L
+        lastVerifyUrl = null
+    }
+
     fun startCooldown(verifyUrl: String?) {
         cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
         lastVerifyUrl = verifyUrl

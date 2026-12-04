@@ -51,6 +51,14 @@ class TaobaoLoginActivity : android.app.Activity() {
         """.trimIndent()
     }
 
+    private var verifyMode = false
+
+    /** Leaving the verify page means the user handled it (or gave up); either way stop blocking requests. */
+    override fun onDestroy() {
+        if (verifyMode) TaobaoGuard.clearCooldown()
+        super.onDestroy()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,10 +78,22 @@ class TaobaoLoginActivity : android.app.Activity() {
         root.setOnApplyWindowInsetsListener { v, ins -> v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
         val verifyUrl = intent.getStringExtra(EXTRA_VERIFY_URL)
         if (verifyUrl != null) {
-            bar.text = "淘寶要人手驗證：喺下面親手拖一次滑塊，拖完按返回就得。"
+            verifyMode = true
+            bar.text = "淘寶要人手驗證：喺下面親手拖一次滑塊。過咗會自動關閉；按返回都當你拖完。"
             wv.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean =
                     !app.mollyhub.web.WebTrim.isWebUrl(request.url.toString())
+                // Passing the slider sends the page away from the punish/verify URL.
+                override fun onPageFinished(view: WebView, url: String?) {
+                    if (url == null || url == verifyUrl || isFinishing || !app.mollyhub.web.WebTrim.isWebUrl(url)) return
+                    if (TaobaoParse.isVerifyPage(url)) return
+                    view.evaluateJavascript("(document.body&&document.body.innerText||'').slice(0,3000)") { txt ->
+                        if (isFinishing || TaobaoParse.needsVerify(txt.orEmpty())) return@evaluateJavascript
+                        TaobaoGuard.clearCooldown()
+                        android.widget.Toast.makeText(this@TaobaoLoginActivity, "驗證通過 ✓ 可以再叫 Claude 讀", android.widget.Toast.LENGTH_SHORT).show()
+                        finish()
+                    }
+                }
             }
             wv.loadUrl(verifyUrl)
             return
