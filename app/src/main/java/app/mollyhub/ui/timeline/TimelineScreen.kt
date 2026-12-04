@@ -1,5 +1,6 @@
 package app.mollyhub.ui.timeline
 
+import androidx.compose.material.icons.outlined.Tune
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -86,7 +87,7 @@ fun formatDuration(ms: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}) {
+fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var granted by remember { mutableStateOf(Permissions.usageAccessGranted(context)) }
@@ -103,10 +104,10 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
         TopAppBar(
             title = { Text("時間線", fontWeight = FontWeight.SemiBold) },
             actions = {
-                IconButton(onClick = { vm.refresh() }) { Icon(Icons.Outlined.Refresh, "重新整理") }
                 IconButton(onClick = vm::toggleMonth) {
-                    Icon(if (s.monthMode) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarMonth, if (s.monthMode) "週檢視" else "月曆")
+                    Icon(if (s.monthMode) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarMonth, if (s.monthMode) "週檢視" else "選日期")
                 }
+                IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Tune, "時間線設定") }
             },
         )
         if (!granted) {

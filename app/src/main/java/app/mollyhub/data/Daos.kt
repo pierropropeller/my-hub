@@ -58,6 +58,14 @@ interface NotificationDao {
     @Query("SELECT COUNT(*) FROM notifications")
     suspend fun count(): Int
 
+    /** Rows already mirrored to Notion (notionSyncedAt 0 means "deliberately not mirrored"). */
+    @Query("SELECT COUNT(*) FROM notifications WHERE notionSyncedAt > 0")
+    suspend fun countInNotion(): Int
+
+    /** Same app and title (or app name when there was no title) within a time window: used to dedupe Notion restores. */
+    @Query("SELECT COUNT(*) FROM notifications WHERE postedAt BETWEEN :from AND :to AND appLabel = :app AND COALESCE(title, appLabel) = :title")
+    suspend fun countLike(from: Long, to: Long, app: String, title: String): Int
+
     @Query("SELECT * FROM notifications WHERE id > :afterId ORDER BY id LIMIT :limit")
     suspend fun page(afterId: Long, limit: Int): List<NotificationEntity>
 

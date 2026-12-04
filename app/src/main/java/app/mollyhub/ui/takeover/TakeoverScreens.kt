@@ -247,34 +247,6 @@ fun TakeoverHomeScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> 
                 }
             }
             item {
-                Card {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("代發通知的大圖示")
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            listOf(SettingsStore.ICON_CATEGORY to "分類圖示", SettingsStore.ICON_APP to "原 app 圖示").forEachIndexed { i, (k, label) ->
-                                SegmentedButton(
-                                    selected = cfgV.iconKind == k, onClick = { scope.launch { c.settings.setIconKind(k) } },
-                                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                                ) { Text(label) }
-                            }
-                        }
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            listOf(SettingsStore.SIDE_LEFT to "放左邊", SettingsStore.SIDE_RIGHT to "放右邊").forEachIndexed { i, (k, label) ->
-                                SegmentedButton(
-                                    selected = cfgV.iconSide == k, onClick = { scope.launch { c.settings.setIconSide(k) } },
-                                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                                ) { Text(label) }
-                            }
-                        }
-                        Text(
-                            if (cfgV.iconSide == SettingsStore.SIDE_LEFT) "左邊：對話樣式，大圖示取代 MollyHub 頭像，右下角小徽章是分類白色圖示"
-                            else "右邊：普通樣式，左邊是 MollyHub 頭像，大圖示放右邊",
-                            color = Molly.TextDim, style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-            item {
                 Text(
                     "託管的 app 一發通知，MollyHub 會即時收起原本那條，再按規則用自己的分類代發；點代發的通知會跳到原 app 的對應頁面。電話、鬧鐘、導航、播放中的音樂等常駐通知不會被託管。若手機沒有長期靜音，原本那條在收起前可能會先響一下，可用系統勿擾模式只放行白名單 app 和 MollyHub。",
                     color = Molly.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),

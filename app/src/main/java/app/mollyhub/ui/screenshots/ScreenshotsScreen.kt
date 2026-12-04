@@ -133,7 +133,10 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
         } else {
             TopAppBar(
                 title = { Text("截圖", fontWeight = FontWeight.SemiBold) },
-                actions = { IconButton(onClick = onOpenRules) { Icon(Icons.Outlined.Tune, "截圖規則") } },
+                actions = {
+                    app.mollyhub.ui.common.DatePickButton(s.date, vm::selectDate)
+                    IconButton(onClick = onOpenRules) { Icon(Icons.Outlined.Tune, "截圖規則") }
+                },
             )
         }
         WeekStrip(s.date, s.week, s.dayCounts, onPick = vm::selectDate, onShift = vm::shiftWeek)
