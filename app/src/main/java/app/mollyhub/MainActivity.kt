@@ -189,6 +189,7 @@ private fun Root(container: AppContainer) {
             }
             composable("sync") { app.mollyhub.ui.backup.SyncBackupScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
             composable("notion-restore") { app.mollyhub.ui.backup.NotionRestoreScreen(container, onBack = { nav.popBackStack() }) }
+            composable("recipients") { app.mollyhub.ui.settings.RecipientsScreen(container, onBack = { nav.popBackStack() }) }
             composable("accounts") { app.mollyhub.ui.settings.AccountsScreen(container, onBack = { nav.popBackStack() }) }
             composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }

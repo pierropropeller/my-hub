@@ -152,7 +152,7 @@ class McpHttpServer(
                     .put("protocolVersion", if (asked in supported) asked else "2025-06-18")
                     .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))
                     .put("serverInfo", JSONObject().put("name", "mollyhub").put("version", version))
-                    .put("instructions", "MollyHub：老大手機上的長期記錄（通知、時間線〔App 使用、位置軌跡、步數〕、截圖與 OCR）。除了通知託管規則（takeover_rule_*、takeover_reclassify）可以改，其餘唯讀；另外 butler_send 可以替你傳話給老大的管家 Bot。時間都是手機的本地時區。資料缺漏時先叫 hub_status 看權限和空檔。"))
+                    .put("instructions", "MollyHub：老大手機上的長期記錄（通知、時間線〔App 使用、位置軌跡、步數〕、截圖與 OCR）。除了通知託管規則（takeover_rule_*、takeover_reclassify）可以改，其餘唯讀；另外 butler_send 可以替你傳話給老大的 bot（管家、郭波…，用 butler_recipients 查）。時間都是手機的本地時區。資料缺漏時先叫 hub_status 看權限和空檔。"))
             }
             "ping" -> ok(JSONObject())
             "tools/list" -> ok(JSONObject().put("tools", JSONArray().apply {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -108,7 +109,10 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 } else append("Notion 未連接")
                 append(" · 匯出／匯入")
             }) { onOpen("sync") }
-            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶、管家 Bot") { onOpen("accounts") }
+            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶") { onOpen("accounts") }
+            val recipients = remember(tick) { c.butler.recipients() }
+            NavRow(Icons.Outlined.Forum, "傳話對象", if (recipients.isEmpty()) "讓 Grok 經 MollyHub 傳話給你的 bot"
+                else recipients.joinToString("、") { it.name }) { onOpen("recipients") }
             NavRow(Icons.Outlined.NotificationsActive, "常駐通知", buildString {
                 val q = quotes
                 if (q?.walkSteps == true) append("走路時顯示步數，")
