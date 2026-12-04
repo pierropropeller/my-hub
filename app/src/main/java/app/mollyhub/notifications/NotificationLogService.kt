@@ -14,6 +14,10 @@ import kotlinx.coroutines.sync.withLock
 
 /** Bound by the system once the user grants notification access. Writes every new notification to the local DB. */
 class NotificationLogService : NotificationListenerService() {
+    companion object {
+        @Volatile var instance: NotificationLogService? = null
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Serialize writes so the "is this new?" check and the insert don't race for the same key.
     private val mutex = Mutex()
@@ -27,11 +31,12 @@ class NotificationLogService : NotificationListenerService() {
                     // 通知託管: decide first, record with the decision, then cancel / re-post.
                     val decision = runCatching { container.takeover.decide(sbn) }
                         .onFailure { Log.w("MollyHub", "takeover decide failed", it) }.getOrNull()
-                    try {
+                    val row = try {
                         container.notifications.record(sbn, decision)
                     } finally {
                         container.takeover.apply(this@NotificationLogService, sbn, decision)
                     }
+                    row?.let { r -> runCatching { container.ledger.onNotification(r) }.onFailure { Log.w("MollyHub", "ledger failed", it) } }
                 }
                 // Piggy-back the timeline sync on notification traffic (throttled inside).
                 container.timeline.sync()
@@ -43,14 +48,33 @@ class NotificationLogService : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        instance = this
         scope.launch { runCatching { container.timeline.listenerConnected(); container.timeline.sync() } }
     }
 
     override fun onListenerDisconnected() {
+        if (instance === this) instance = null
         scope.launch { runCatching { container.timeline.listenerDisconnected() } }
     }
 
+    /** 定時清除: dismisses what the rule covers from the shade. Records stay. Returns how many went. */
+    fun clearFor(pkgs: (String) -> Boolean, olderThan: Long): Int {
+        var n = 0
+        val all = runCatching { activeNotifications }.getOrNull() ?: return 0
+        all.forEach { sbn ->
+            if (!sbn.isClearable || sbn.isOngoing || sbn.postTime > olderThan) return@forEach
+            // Our own re-posts (通知託管) belong to the app they came from.
+            val origin = if (sbn.packageName == packageName)
+                sbn.notification.extras.getString(app.mollyhub.takeover.TakeoverEngine.EXTRA_ORIGINAL_KEY)?.split('|')?.getOrNull(1) ?: return@forEach
+            else sbn.packageName
+            if (!pkgs(origin)) return@forEach
+            runCatching { cancelNotification(sbn.key) }.onSuccess { n++ }
+        }
+        return n
+    }
+
     override fun onDestroy() {
+        if (instance === this) instance = null
         scope.cancel()
         super.onDestroy()
     }

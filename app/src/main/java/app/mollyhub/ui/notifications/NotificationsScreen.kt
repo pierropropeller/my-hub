@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -335,5 +336,27 @@ private fun NotificationDetail(n: NotificationEntity, categoryName: String?) {
                 style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
             )
         }
+        item { AutoClearTag(n.packageName, n.appLabel) }
+    }
+}
+
+/** 「定時清除」tag for this app: its notifications go from the shade at the tagged times. */
+@Composable
+private fun AutoClearTag(pkg: String, label: String) {
+    val c = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.mollyhub.MollyHubApp).container
+    val cfg by c.features.autoClear.collectAsState(initial = null)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val on = cfg?.tagged?.contains(pkg) == true
+    Spacer(Modifier.height(12.dp))
+    HorizontalDivider(color = Molly.Outline)
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("定時清除", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text(if (on) "$label 的通知會在設定的時間從通知欄清走，記錄保留" else "加入後，$label 的通知會在「標了定時清除」的時間清走",
+                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+        }
+        androidx.compose.material3.Switch(checked = on, enabled = cfg != null, onCheckedChange = { v ->
+            scope.launch { c.features.updateAutoClear { it.copy(tagged = if (v) it.tagged + pkg else it.tagged - pkg) } }
+        })
     }
 }

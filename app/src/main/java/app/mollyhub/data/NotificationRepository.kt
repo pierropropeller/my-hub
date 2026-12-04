@@ -64,9 +64,9 @@ class NotificationRepository(
         }
     }
 
-    /** Called from the listener service for every posted notification. */
-    suspend fun record(sbn: StatusBarNotification, decision: app.mollyhub.takeover.Decision? = null) {
-        if (NotificationParser.shouldIgnore(context, sbn, settings.skipOngoingNow())) return
+    /** Called from the listener service for every posted notification. Returns the stored row, or null if nothing new. */
+    suspend fun record(sbn: StatusBarNotification, decision: app.mollyhub.takeover.Decision? = null): NotificationEntity? {
+        if (NotificationParser.shouldIgnore(context, sbn, settings.skipOngoingNow())) return null
         ensureDefaultCategories()
         val p = NotificationParser.parse(context, sbn)
 
@@ -79,10 +79,10 @@ class NotificationRepository(
             recent.map { it.messagesJson },
         )
         // A messaging update whose messages we've all seen already: nothing new.
-        if (p.messages.isNotEmpty() && messages.isEmpty()) return
+        if (p.messages.isNotEmpty() && messages.isEmpty()) return null
         val hash = NotificationDedupe.hash(p, messages)
-        if (last != null && last.contentHash == hash) return
-        if (p.messages.isEmpty() && recent.any { NotificationDedupe.sameText(it.title, it.text, it.bigText, p) }) return
+        if (last != null && last.contentHash == hash) return null
+        if (p.messages.isEmpty() && recent.any { NotificationDedupe.sameText(it.title, it.text, it.bigText, p) }) return null
 
         val (label, appInfo) = appInfo(p.packageName)
         val autoKey = CategoryMapping.resolve(
@@ -97,12 +97,11 @@ class NotificationRepository(
         val autoCategory = byKey[autoKey] ?: uncategorized
         val now = System.currentTimeMillis()
 
-        db.withTransaction {
+        return db.withTransaction {
             apps.touch(p.packageName, label, autoCategory.id, now)
             val categoryId = apps.get(p.packageName)?.manualCategoryId ?: autoCategory.id
-            if (categoryId == uncategorized.id && !settings.recordUncategorizedNow()) return@withTransaction
-            notifications.insert(
-                NotificationEntity(
+            if (categoryId == uncategorized.id && !settings.recordUncategorizedNow()) return@withTransaction null
+            val row = NotificationEntity(
                     sbnKey = p.key,
                     packageName = p.packageName,
                     appLabel = label,
@@ -122,7 +121,7 @@ class NotificationRepository(
                     takeoverChannel = decision?.channelKey,
                     ruleId = decision?.ruleId,
                 )
-            )
+            row.copy(id = notifications.insert(row))
         }
     }
 

@@ -17,6 +17,7 @@ class MollyHubApp : Application() {
         app.mollyhub.mcp.HubCrashGuard.install(this)
         container = AppContainer(this)
         container.quotes.start(appScope)
+        appScope.launch { container.ledger.changed.collect { if (it > 0) runCatching { container.notion.kickIfEnabled() } } }
         val crashed = app.mollyhub.mcp.HubCrashGuard.takeCrash(this)
         appScope.launch {
             if (crashed != null) {
@@ -30,6 +31,8 @@ class MollyHubApp : Application() {
             container.timeline.sync(force = true)
             if (container.config.notionNow().enabled) container.notion.schedule()
             container.screenshots.ocrBacklog()
+            runCatching { container.ledger.ensureSeeded(); container.ledger.purgeOldImages() }
+            runCatching { app.mollyhub.notifications.AutoClear.schedule(this@MollyHubApp) }
         }
     }
 }

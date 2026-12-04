@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -101,7 +103,26 @@ private class DotsOverlay(
     }
 }
 
+/** The real track in the user's 軌跡樣式, projected each frame so stamps keep their spacing at any zoom. */
+private class TrackOverlay(private val context: Context, private val segs: List<DayAnalysis.Segment>, private val style: app.mollyhub.data.TrackStyle) : Overlay() {
+    private val t0 = segs.flatMap { it.points }.minOfOrNull { it.at } ?: 0L
+    private val t1 = segs.flatMap { it.points }.maxOfOrNull { it.at } ?: 1L
+    override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
+        if (shadow) return
+        val pt = Point()
+        val span = (t1 - t0).coerceAtLeast(1L).toFloat()
+        val lines = segs.map { seg ->
+            seg.points.map { p ->
+                mv.projection.toPixels(GeoPoint(p.lat, p.lng), pt)
+                TrackPt(pt.x.toFloat(), pt.y.toFloat(), (p.at - t0) / span)
+            } to seg.dashed
+        }
+        TrackPainter.draw(c, lines, style, context.resources.displayMetrics.density)
+    }
+}
+
 private class MapState {
+    var style: app.mollyhub.data.TrackStyle? = null
     var loc: DayLocation? = null
     var highlight: DayAnalysis.P? = null
     var framed: Any? = null
@@ -139,28 +160,19 @@ fun DayMap(
     }
     DisposableEffect(Unit) { onDispose { map.onDetach() } }
     val state = remember { MapState() }
+    val features = (context.applicationContext as app.mollyhub.MollyHubApp).container.features
+    val style by features.trackStyle.collectAsState(initial = app.mollyhub.data.TrackStyle())
     Box(modifier) {
         AndroidView({ map }, Modifier.fillMaxSize(), update = { mv ->
-            if (state.loc === loc && state.highlight == highlight) return@AndroidView
+            if (state.loc === loc && state.highlight == highlight && state.style == style) return@AndroidView
+            state.style = style
             // The banner re-frames as new fixes come in; the full map only when the day changes, so panning sticks.
             val dayKey: Any? = if (interactive) loc.day.realPoints.firstOrNull()?.at else loc.day.realPoints.firstOrNull()?.at to loc.day.realPoints.size
             val sameDay = state.framed == dayKey
             state.loc = loc; state.highlight = highlight
             mv.overlays.clear()
             val ctx = mv.context
-            loc.day.segments.forEach { seg ->
-                mv.overlays += Polyline(mv).apply {
-                    setPoints(seg.points.map { GeoPoint(it.lat, it.lng) })
-                    outlinePaint.color = PINK
-                    outlinePaint.strokeCap = Paint.Cap.ROUND
-                    outlinePaint.strokeWidth = dp(ctx, if (seg.dashed) 3f else 4f)
-                    if (seg.dashed) {
-                        outlinePaint.alpha = 160
-                        outlinePaint.pathEffect = DashPathEffect(floatArrayOf(dp(ctx, 2f), dp(ctx, 7f)), 0f)
-                    }
-                    setOnClickListener { _, _, _ -> true }
-                }
-            }
+            mv.overlays += TrackOverlay(ctx, loc.day.segments, style)
             if (loc.settings.showMock) loc.day.mockSegments.forEach { seg ->
                 mv.overlays += Polyline(mv).apply {
                     setPoints(seg.map { GeoPoint(it.lat, it.lng) })

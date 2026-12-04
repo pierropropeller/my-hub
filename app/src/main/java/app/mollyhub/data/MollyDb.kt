@@ -23,10 +23,12 @@ import app.mollyhub.timeline.TimelineDao
         app.mollyhub.location.LocationPointEntity::class, app.mollyhub.location.StepSampleEntity::class,
         app.mollyhub.location.SavedPlaceEntity::class, app.mollyhub.location.GeocodeEntity::class,
         app.mollyhub.location.ImportedStepsEntity::class,
+        app.mollyhub.ledger.LedgerEntryEntity::class, app.mollyhub.ledger.LedgerRuleEntity::class,
+        app.mollyhub.ledger.LedgerPendingEntity::class, app.mollyhub.ledger.LedgerInboxEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
 )
 abstract class MollyDb : RoomDatabase() {
     abstract fun notifications(): NotificationDao
@@ -38,6 +40,7 @@ abstract class MollyDb : RoomDatabase() {
     abstract fun xReplies(): app.mollyhub.x.XReplyDao
     abstract fun takeover(): app.mollyhub.takeover.TakeoverDao
     abstract fun location(): app.mollyhub.location.LocationDao
+    abstract fun ledger(): app.mollyhub.ledger.LedgerDao
 
     companion object {
         fun build(context: Context): MollyDb =

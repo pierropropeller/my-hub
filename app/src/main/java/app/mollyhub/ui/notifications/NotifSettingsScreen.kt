@@ -3,6 +3,7 @@ package app.mollyhub.ui.notifications
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -40,6 +41,10 @@ fun NotifSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) ->
             subColor = if (t?.enabled == true) Molly.Pink else Molly.TextDim,
         ) { onOpen("notif/takeover") }
         NavRow(Icons.Outlined.Style, "代發通知的樣子", t?.let { styleLabel(it.iconKind, it.iconSide) }) { onOpen("notif/icon-style") }
+        val ac by c.features.autoClear.collectAsState(initial = null)
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val chatCount by androidx.compose.runtime.produceState(0, ac) { value = app.mollyhub.notifications.AutoClear.chatApps(context).size }
+        NavRow(Icons.Outlined.CleaningServices, "定時清除", ac?.let { autoClearSummary(it, chatCount) }) { onOpen("notif/auto-clear") }
 
         Label("記錄")
         SwitchRow("記錄未分類的通知", "關閉後，未分類 app 的通知不儲存也不同步", recordUnc, first = true) { scope.launch { c.settings.setRecordUncategorized(it) } }
