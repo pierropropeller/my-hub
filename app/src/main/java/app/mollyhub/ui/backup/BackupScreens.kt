@@ -150,30 +150,40 @@ fun ExportScreen(c: AppContainer, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Header("匯出資料", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("打包成一個檔案，給新版 MollyHub（io.molly.hub）匯入。", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 4.dp))
             val s = summary
-            if (s != null) CardBox {
-                val rows = listOf(
-                    Triple("通知記錄 ${"%,d".format(s.notifications)} 條", mb(s.notificationBytes), opts.notifications) to { v: Boolean -> opts = opts.copy(notifications = v) },
-                    Triple("分類與規則", "${s.categories} 個分類", opts.rules) to { v: Boolean -> opts = opts.copy(rules = v) },
-                    Triple("App 時間線 ${"%,d".format(s.sessions)} 筆", "", opts.timeline) to { v: Boolean -> opts = opts.copy(timeline = v) },
-                    Triple("截圖：未同步到 Notion 的 ${s.shotsUnsynced} 張", mb(s.shotsUnsyncedBytes), opts.shotsUnsynced) to { v: Boolean -> opts = opts.copy(shotsUnsynced = v) },
-                    Triple("截圖：已在 Notion 的 ${s.shotsSynced} 張", mb(s.shotsSyncedBytes), opts.shotsSynced) to { v: Boolean -> opts = opts.copy(shotsSynced = v) },
-                    Triple("截圖文字辨識結果", mb(s.ocrBytes), opts.ocr) to { v: Boolean -> opts = opts.copy(ocr = v) },
-                    Triple("MCP 清單與連線設定", "${s.mcps} 個 MCP", opts.connections) to { v: Boolean -> opts = opts.copy(connections = v) },
-                )
-                rows.forEachIndexed { i, (r, set) ->
-                    Row2(i == 0) {
-                        Checkbox(checked = r.third, onCheckedChange = set, enabled = !state.running)
-                        Text(r.first, fontWeight = FontWeight.SemiBold, color = if (r.third) Molly.Text else Molly.TextDim, modifier = Modifier.weight(1f))
-                        Text(r.second, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+            if (s != null) {
+                val local = s.notifications - s.notificationsInNotion
+                val perNotif = if (s.notifications > 0) s.notificationBytes / s.notifications else 700L
+                @Composable
+                fun section(title: String, hint: String) = Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, fontWeight = FontWeight.Bold, color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    Text(hint, style = MaterialTheme.typography.labelMedium, color = Molly.TextDim)
+                }
+                @Composable
+                fun rows(list: List<Pair<Triple<String, String, Boolean>, ((Boolean) -> Unit)?>>) = Column {
+                    list.forEachIndexed { i, (r, set) ->
+                        Row2(i == 0) {
+                            Checkbox(checked = r.third, onCheckedChange = set, enabled = !state.running && set != null)
+                            Text(r.first, fontWeight = FontWeight.SemiBold, color = if (r.third) Molly.Text else Molly.TextDim, modifier = Modifier.weight(1f))
+                            Text(r.second, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                        }
                     }
                 }
-                Row2(false) {
-                    Checkbox(checked = password.isNotEmpty(), onCheckedChange = null, enabled = false)
-                    Text("密碼與 token", fontWeight = FontWeight.SemiBold, color = if (password.isNotEmpty()) Molly.Text else Molly.TextDim, modifier = Modifier.weight(1f))
-                    Text(if (password.isNotEmpty()) "會加密" else "需設定匯出密碼", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
-                }
+                section("只在手機上", "一定要打包")
+                rows(listOf<Pair<Triple<String, String, Boolean>, ((Boolean) -> Unit)?>>(
+                    Triple("通知記錄：未同步的 ${"%,d".format(local)} 條", mb(local * perNotif), true) to null,
+                    Triple("截圖：未同步的 ${s.shotsUnsynced} 張", mb(s.shotsUnsyncedBytes), true) to null,
+                    Triple("App 時間線 ${"%,d".format(s.sessions)} 筆", "", true) to null,
+                    Triple("分類與規則", "${s.categories} 個分類", true) to null,
+                    Triple("截圖文字辨識結果", mb(s.ocrBytes), true) to null,
+                    Triple("MCP 清單與連線設定", "${s.mcps} 個 MCP", true) to null,
+                    Triple("密碼與 token", if (password.isNotEmpty()) "會加密" else "需設定匯出密碼", password.isNotEmpty()) to null,
+                ))
+                section("Notion 已有", "可以不打包，匯入時自動取回")
+                rows(listOf<Pair<Triple<String, String, Boolean>, ((Boolean) -> Unit)?>>(
+                    Triple("通知記錄：已在 Notion 的 ${"%,d".format(s.notificationsInNotion)} 條", mb(s.notificationsInNotion * perNotif), opts.notificationsSynced) to { v: Boolean -> opts = opts.copy(notificationsSynced = v) },
+                    Triple("截圖：已在 Notion 的 ${s.shotsSynced} 張", mb(s.shotsSyncedBytes), opts.shotsSynced) to { v: Boolean -> opts = opts.copy(shotsSynced = v) },
+                ))
             }
             OutlinedTextField(password, { password = it }, singleLine = true, enabled = !state.running,
                 label = { Text("匯出密碼（選填，設定後才會一併搬走 token）") },
@@ -181,7 +191,8 @@ fun ExportScreen(c: AppContainer, onBack: () -> Unit) {
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
 
             val est = s?.let {
-                (if (opts.notifications) it.notificationBytes else 0) + (if (opts.shotsUnsynced) it.shotsUnsyncedBytes else 0) +
+                val perNotif = if (it.notifications > 0) it.notificationBytes / it.notifications else 700L
+                (if (opts.notificationsSynced) it.notificationBytes else (it.notifications - it.notificationsInNotion) * perNotif) + (if (opts.shotsUnsynced) it.shotsUnsyncedBytes else 0) +
                     (if (opts.shotsSynced) it.shotsSyncedBytes else 0) + (if (opts.ocr) it.ocrBytes else 0)
             } ?: 0
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -197,7 +208,7 @@ fun ExportScreen(c: AppContainer, onBack: () -> Unit) {
             when {
                 state.running -> ProgressCard(state)
                 state.result != null -> {
-                    Note("已匯出到 ${state.result!!.where}（花了 ${state.result!!.seconds} 秒）。在新版 MollyHub 選「從舊版匯入」選這個檔案就可以。", OkBg, Color(0xFFCFF5D9))
+                    Note("已匯出到 ${state.result!!.where}（花了 ${state.result!!.seconds} 秒）。要還原時在「設定 › 同步與備份 › 從備份檔匯入」選這個檔案。", OkBg, Color(0xFFCFF5D9))
                 }
                 state.error != null -> Note(state.error!!, WarnBg, Color(0xFFF7D08A))
             }
@@ -236,6 +247,10 @@ fun ImportScreen(c: AppContainer, onBack: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var overwrite by remember { mutableStateOf(false) }
     var existing by remember { mutableStateOf(0) }
+    val notionCfg by c.config.notion.collectAsState(initial = null)
+    val notionOn = notionCfg?.token?.isNotBlank() == true && notionCfg?.notificationsDb?.isNotBlank() == true
+    var pullNotifs by remember { mutableStateOf(true) }
+    var pullShots by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { existing = c.backup.existingNotifications() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u == null) return@rememberLauncherForActivityResult
@@ -251,11 +266,11 @@ fun ImportScreen(c: AppContainer, onBack: () -> Unit) {
     if (result != null) { ImportDone(c, state, restore.pending, restore.total, onBack); return }
 
     Column(Modifier.fillMaxSize()) {
-        Header("從舊版匯入", onBack, badge = context.packageName)
+        Header("從備份檔匯入", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val m = manifest
             if (m == null) {
-                Text("在舊版 MollyHub 的「設定 › 匯出資料」做好 .mhub 檔，再在這裡選它。", style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim, modifier = Modifier.padding(4.dp))
+                Text("選之前在「設定 › 同步與備份 › 匯出資料」做好的 .mhub 檔。", style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim, modifier = Modifier.padding(4.dp))
                 readError?.let { Note(it, WarnBg, Color(0xFFF7D08A)) }
             } else {
                 val fmt = SimpleDateFormat("M/d HH:mm", Locale.getDefault())
@@ -283,6 +298,30 @@ fun ImportScreen(c: AppContainer, onBack: () -> Unit) {
                     add("密碼與 token" to if (m.encrypted) "已加密，需輸入密碼" else "沒有一併匯出")
                 }
                 CardBox { rows.forEachIndexed { i, (k, v) -> Row2(i == 0) { Text(k, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text(v, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim) } } }
+                val notifLeft = cnt.optInt("notifications_notion")
+                val shotsLeft = cnt.optInt("screenshots_notion")
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("從 Notion 取回", fontWeight = FontWeight.Bold, color = Molly.Pink, modifier = Modifier.weight(1f))
+                    Text(if (notionOn) "● Notion 已連接" else "Notion 未連接", style = MaterialTheme.typography.labelMedium, color = if (notionOn) Molly.Ok else Molly.TextDim)
+                }
+                CardBox {
+                    Row2(true) {
+                        Column(Modifier.weight(1f)) {
+                            Text("通知記錄", fontWeight = FontWeight.SemiBold)
+                            Text(if (notifLeft > 0) "${"%,d".format(notifLeft)} 條沒打包，從 Notion 補回" else "把 Notion 有、這裡沒有的補回來", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                        }
+                        androidx.compose.material3.Switch(checked = pullNotifs && notionOn, onCheckedChange = { pullNotifs = it }, enabled = notionOn && !state.running)
+                    }
+                    Row2(false) {
+                        Column(Modifier.weight(1f)) {
+                            Text("每日截圖", fontWeight = FontWeight.SemiBold)
+                            Text("$shotsLeft 張 · 背景慢慢下載", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                        }
+                        androidx.compose.material3.Switch(checked = pullShots && notionOn, onCheckedChange = { pullShots = it }, enabled = notionOn && !state.running)
+                    }
+                }
+                Text(if (notionOn) "備份檔沒打包的部分會從 Notion 下載回來，已經有的自動略過。" else "要從 Notion 補回，先在「同步與備份」連接 Notion；備份檔裡有 token 的話，匯入後也會自動連上。",
+                    style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 4.dp))
                 if (m.encrypted) OutlinedTextField(password, { password = it }, singleLine = true, label = { Text("匯出密碼") },
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), enabled = !state.running)
                 if (existing > 0) CardBox {
@@ -302,11 +341,12 @@ fun ImportScreen(c: AppContainer, onBack: () -> Unit) {
             if (manifest == null) {
                 Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("選擇匯出檔", fontWeight = FontWeight.ExtraBold) }
             } else {
-                Button(onClick = { c.backup.startImport(appScope, uri!!, password.takeIf { it.isNotEmpty() }, overwrite) },
+                Button(onClick = { c.backup.startImport(appScope, uri!!, password.takeIf { it.isNotEmpty() }, overwrite,
+                    notionNotifs = pullNotifs && (notionOn || manifest!!.encrypted), notionShots = pullShots) },
                     enabled = !state.running && (!manifest!!.encrypted || password.isNotEmpty()),
                     modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("開始匯入", fontWeight = FontWeight.ExtraBold) }
             }
-            TextButton(onClick = onBack, enabled = !state.running, modifier = Modifier.fillMaxWidth()) { Text("略過，從空白開始") }
+            TextButton(onClick = onBack, enabled = !state.running, modifier = Modifier.fillMaxWidth()) { Text(if (existing == 0) "略過，從空白開始" else "取消") }
         }
     }
 }
@@ -363,7 +403,7 @@ private fun ImportDone(c: AppContainer, state: BackupProgress, restorePending: I
             }
         }
         if (r.lines.any { it.first == "密碼與 token" && it.second == "已還原" })
-            Note("claude.ai / Grok 連接沿用原本的網址和密碼，不用重新設定。到 Hub 頁打開伺服器就好。", OkBg, Color(0xFFCFF5D9))
+            Note("claude.ai / Grok 連接沿用原本的網址和密碼，不用重新設定。到「設定 › MCP 伺服器」打開伺服器就好。", OkBg, Color(0xFFCFF5D9))
         Note("確認新版記錄正常後，再卸載舊版 MollyHub，避免兩個版本同時截圖、記錄和連 Cloudflare 通道。", WarnBg, Color(0xFFF7D08A))
         Spacer(Modifier.height(8.dp))
         Button(onClick = { c.backup.resetImport(); onDone() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("完成", fontWeight = FontWeight.ExtraBold) }

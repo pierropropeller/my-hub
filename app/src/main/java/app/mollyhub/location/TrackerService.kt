@@ -57,6 +57,10 @@ class TrackerService : Service(), SensorEventListener {
     @Volatile private var lastStepChangeAt = System.currentTimeMillis()
     private var stepListening = false
     private var locationOn = false
+    @Volatile private var pinned: SettingsStore.Quotes? = null
+    /** Recent counter readings (time, total) for the "walking" rule on the ongoing notification. */
+    private val walkBuf = ArrayDeque<Pair<Long, Long>>()
+    @Volatile private var stepsShownAt = 0L
 
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) { result.locations.forEach(::onFix) }
@@ -73,6 +77,17 @@ class TrackerService : Service(), SensorEventListener {
                 cfg = c
                 if (!c.enabled && !c.steps) { stopSelf(); return@collect }
                 launch(Dispatchers.Main) { apply(c) }
+            }
+        }
+        scope.launch { app.container.settings.quotes.collect { pinned = it; if (!it.walkSteps) showWalking(null) } }
+        // While the step count is on the notification, check every 30 s whether the walk has ended.
+        scope.launch {
+            while (true) {
+                delay(30_000L)
+                if (StatusNotification.steps != null) {
+                    if (stepListening) runCatching { sensors.flush(this@TrackerService) }
+                    updateWalking(System.currentTimeMillis())
+                }
             }
         }
         // Re-guess 家 / 公司 now and then.
@@ -191,9 +206,40 @@ class TrackerService : Service(), SensorEventListener {
 
     private fun scopeMain(block: () -> Unit) = scope.launch(Dispatchers.Main) { block() }
 
+    /** Walking = the counter rose by the set amount within the set minutes; then the notification shows today's steps. */
+    private fun updateWalking(now: Long) {
+        val p = pinned
+        if (p == null || !p.walkSteps) { showWalking(null); return }
+        val buf = synchronized(walkBuf) { walkBuf.toList() }
+        val latest = buf.lastOrNull()
+        val base = buf.firstOrNull { it.first >= now - p.walkMinutes * 60_000L }
+        val walking = latest != null && base != null && latest.second - base.second >= p.walkThreshold
+        if (!walking) { showWalking(null); return }
+        if (now - stepsShownAt < 20_000L && StatusNotification.steps != null) return
+        stepsShownAt = now
+        scope.launch {
+            val zone = java.time.ZoneId.systemDefault()
+            val midnight = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+            val samples = app.container.db.location().steps(midnight, now + 1).map { it.at to it.total } + (now to latest!!.second)
+            val today = DayAnalysis.stepsBetween(samples, midnight, now) ?: (latest.second - base!!.second)
+            showWalking("今日 %,d 步".format(today))
+        }
+    }
+
+    private fun showWalking(text: String?) {
+        if (StatusNotification.steps == text) return
+        StatusNotification.steps = text
+        StatusNotification.refresh(this)
+    }
+
     override fun onSensorChanged(event: SensorEvent) {
         val total = event.values.firstOrNull()?.toLong() ?: return
         val now = System.currentTimeMillis()
+        synchronized(walkBuf) {
+            walkBuf.addLast(now to total)
+            while (walkBuf.size > 1 && now - walkBuf.first().first > 11 * 60_000L) walkBuf.removeFirst()
+        }
+        updateWalking(now)
         if (lastStepTotal >= 0 && total - lastStepTotal >= 20) {
             lastStepChangeAt = now
             goMoving()
@@ -216,6 +262,7 @@ class TrackerService : Service(), SensorEventListener {
         // Keep the last reading so the next start counts from it.
         val total = lastStepTotal
         if (total >= 0) app.appScope.launch { app.container.db.location().insertSteps(StepSampleEntity(at = System.currentTimeMillis(), total = total)) }
+        StatusNotification.steps = null
         StatusNotification.tracker(this, null)
         StatusNotification.refresh(this)
         scope.cancel()

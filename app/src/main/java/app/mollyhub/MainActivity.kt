@@ -10,7 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
@@ -52,10 +52,11 @@ import app.mollyhub.ui.theme.Molly
 import app.mollyhub.ui.theme.MollyHubTheme
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    Hub("hub", "Hub", Icons.Outlined.Hub),
     Notifications("notif", "通知", Icons.Outlined.Notifications),
     Screenshots("shots", "截圖", Icons.Outlined.PhotoLibrary),
     Timeline("timeline", "時間線", Icons.Outlined.Timeline),
+    /** Kept free for the next feature; not tappable yet. */
+    Upcoming("upcoming", "新功能", Icons.Outlined.Add),
     Settings("settings", "設定", Icons.Outlined.Settings),
 }
 
@@ -98,6 +99,7 @@ private fun Root(container: AppContainer) {
             NavigationBar(containerColor = Molly.Surface) {
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(
+                        enabled = tab != Tab.Upcoming,
                         selected = dest?.hierarchy?.any { it.route == tab.route } == true,
                         onClick = {
                             nav.navigate(tab.route) {
@@ -114,6 +116,8 @@ private fun Root(container: AppContainer) {
                             selectedTextColor = Molly.Pink,
                             unselectedIconColor = Molly.TextDim,
                             unselectedTextColor = Molly.TextDim,
+                            disabledIconColor = Molly.Outline,
+                            disabledTextColor = Molly.Outline,
                         ),
                     )
                 }
@@ -121,16 +125,19 @@ private fun Root(container: AppContainer) {
         },
     ) { pad ->
         NavHost(nav, startDestination = Tab.Notifications.route, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())) {
-            composable(Tab.Hub.route) {
-                HubScreen(container, snackbar)
-            }
+            composable("mcp") { HubScreen(container, snackbar, onBack = { nav.popBackStack() }) }
             navigation(startDestination = "notif/list", route = Tab.Notifications.route) {
                 composable("notif/list") {
                     val vm: NotificationsViewModel = viewModel(factory = viewModelFactory {
                         initializer { NotificationsViewModel(container.notifications) }
                     })
-                    NotificationsScreen(vm, snackbar, onOpenCategories = { nav.navigate("notif/categories") }, onOpenTakeover = { nav.navigate("notif/takeover") })
+                    NotificationsScreen(vm, snackbar, onOpenSettings = { nav.navigate("notif/settings") })
                 }
+                composable("notif/settings") {
+                    app.mollyhub.ui.notifications.NotifSettingsScreen(container, onBack = { nav.popBackStack() },
+                        onOpen = { nav.navigate(it) })
+                }
+                composable("notif/icon-style") { app.mollyhub.ui.takeover.TakeoverIconScreen(container, onBack = { nav.popBackStack() }) }
                 composable("notif/categories") {
                     CategoriesScreen(container.notifications, container.settings, onBack = { nav.popBackStack() })
                 }
@@ -162,7 +169,8 @@ private fun Root(container: AppContainer) {
                     val vm: TimelineViewModel = viewModel(parent, factory = viewModelFactory {
                         initializer { TimelineViewModel(container.timeline, container.location) }
                     })
-                    TimelineScreen(vm, onOpenMap = { nav.navigate("timeline/map") }, onOpenLocationSettings = { nav.navigate("location-settings") })
+                    TimelineScreen(vm, onOpenMap = { nav.navigate("timeline/map") }, onOpenLocationSettings = { nav.navigate("location-settings") },
+                        onOpenSettings = { nav.navigate("location-settings") })
                 }
                 composable("timeline/map") { e ->
                     val parent = remember(e) { nav.getBackStackEntry(Tab.Timeline.route) }
@@ -177,10 +185,10 @@ private fun Root(container: AppContainer) {
             }
             composable("location-perms") { app.mollyhub.ui.settings.LocationPermissionsScreen(container, onDone = { nav.popBackStack() }) }
             composable(Tab.Settings.route) {
-                SettingsScreen(container, onExport = { nav.navigate("export") }, onImport = { nav.navigate("import") },
-                    onSplashWords = { nav.navigate("splash-words") }, onLocation = { nav.navigate("location-settings") }, onQuotes = { nav.navigate("quotes") },
-                    onAccounts = { nav.navigate("accounts") })
+                SettingsScreen(container, onOpen = { nav.navigate(it) })
             }
+            composable("sync") { app.mollyhub.ui.backup.SyncBackupScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+            composable("notion-restore") { app.mollyhub.ui.backup.NotionRestoreScreen(container, onBack = { nav.popBackStack() }) }
             composable("accounts") { app.mollyhub.ui.settings.AccountsScreen(container, onBack = { nav.popBackStack() }) }
             composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }

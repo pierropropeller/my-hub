@@ -20,6 +20,8 @@ object StatusNotification {
     @Volatile private var tracker: String? = null
     /** A quote to show instead of the status (status moves to the small header). */
     @Volatile var quote: String? = null
+    /** "今日 6,482 步" while walking; takes priority over the quote. */
+    @Volatile var steps: String? = null
 
     fun ensureChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -52,7 +54,10 @@ object StatusNotification {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
         val q = quote
-        if (q == null) {
+        val walk = steps
+        if (walk != null) {
+            b.setContentTitle(walk).setContentText("走路中").setSubText(status)
+        } else if (q == null) {
             b.setContentTitle("MollyHub").setContentText(status)
                 .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(hub, tracker).joinToString("\n").ifEmpty { status }))
         } else {

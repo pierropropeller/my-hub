@@ -95,6 +95,24 @@ fun QuotesScreen(c: AppContainer, onBack: () -> Unit) {
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            Text("顯示甚麼：由上往下，第一個符合的就顯示", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            Card {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("1. 走路中 → 顯示今日步數", fontWeight = FontWeight.SemiBold)
+                        Text("前 ${s.walkMinutes} 分鐘內步數增加 ${s.walkThreshold} 步以上就算走路；需要開啟「位置與步數」的計步", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = s.walkSteps, onCheckedChange = { on -> scope.launch { c.settings.setWalkSteps(on) } })
+                }
+                if (s.walkSteps) {
+                    Stepper("時間範圍", "${s.walkMinutes} 分鐘", s.walkMinutes > 1, s.walkMinutes < 10,
+                        { scope.launch { c.settings.setWalkMinutes(s.walkMinutes - 1) } }, { scope.launch { c.settings.setWalkMinutes(s.walkMinutes + 1) } })
+                    Stepper("步數增加", "${s.walkThreshold} 步", s.walkThreshold > 10, s.walkThreshold < 500,
+                        { scope.launch { c.settings.setWalkThreshold(s.walkThreshold - 10) } }, { scope.launch { c.settings.setWalkThreshold(s.walkThreshold + 10) } })
+                }
+            }
+            Text("2. 其他時候", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
             Card {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -183,4 +201,14 @@ fun QuotesScreen(c: AppContainer, onBack: () -> Unit) {
 @Composable
 private fun Card(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Molly.Surface)) { content() }
+}
+
+@Composable
+private fun Stepper(title: String, value: String, canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
+    Row(Modifier.padding(start = 16.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, modifier = Modifier.weight(1f), color = Molly.TextDim)
+        OutlinedIconButton(onClick = onDown, enabled = canDown) { Icon(Icons.Outlined.Remove, "減少") }
+        Text(value, color = Molly.Pink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+        OutlinedIconButton(onClick = onUp, enabled = canUp) { Icon(Icons.Outlined.Add, "增加") }
+    }
 }

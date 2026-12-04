@@ -133,6 +133,8 @@ class NotificationRepository(
         pkg to null
     }
 
+    /** Every notification whose text matches, newest first (search in the 通知 tab). */
+    suspend fun searchAll(text: String) = notifications.search(0, Long.MAX_VALUE, null, null, text, 300)
     fun observeRange(from: Long, to: Long) = notifications.observeRange(from, to)
     fun observeCategoryCounts(from: Long, to: Long) = notifications.observeCategoryCounts(from, to)
     fun observeDayCounts(from: Long, to: Long, offsetMs: Long) = notifications.observeDayCounts(from, to, offsetMs)

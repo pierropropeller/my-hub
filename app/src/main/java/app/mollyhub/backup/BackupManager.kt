@@ -34,6 +34,8 @@ import kotlin.coroutines.coroutineContext
 /** What can go into an export, with counts and rough sizes for the checklist. */
 data class ExportSummary(
     val notifications: Int, val notificationBytes: Long,
+    /** Of [notifications], how many are already in Notion. */
+    val notificationsInNotion: Int,
     val categories: Int, val apps: Int,
     val sessions: Int, val events: Int,
     val shotsUnsynced: Int, val shotsUnsyncedBytes: Long,
@@ -44,6 +46,8 @@ data class ExportSummary(
 
 data class ExportOptions(
     val notifications: Boolean = true,
+    /** Also pack notifications already in Notion (otherwise they're pulled back from Notion on import). */
+    val notificationsSynced: Boolean = false,
     val rules: Boolean = true,
     val timeline: Boolean = true,
     val shotsUnsynced: Boolean = true,
@@ -93,7 +97,7 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
         val ocr = shots.filter { it.ocrText != null }
         val n = c.db.notifications().count()
         return ExportSummary(
-            notifications = n, notificationBytes = n * 700L,
+            notifications = n, notificationBytes = n * 700L, notificationsInNotion = c.db.notifications().countInNotion(),
             categories = c.db.categories().count(), apps = c.db.apps().all().size,
             sessions = c.db.timeline().sessionCount(), events = 0,
             shotsUnsynced = unsynced.size, shotsUnsyncedBytes = unsynced.sumOf { fileSize(it.path) },
@@ -152,7 +156,8 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
                 ((s.notionBlockId == null && o.shotsUnsynced) || (s.notionBlockId != null && o.shotsSynced))
         }
         val packedIds = packed.map { it.id }.toHashSet()
-        val notifCount = if (o.notifications) db.notifications().count() else 0
+        val inNotion = db.notifications().countInNotion()
+        val notifCount = if (!o.notifications) 0 else if (o.notificationsSynced) db.notifications().count() else db.notifications().count() - inNotion
         val sessions = if (o.timeline) db.timeline().allSessions() else emptyList()
         val events = if (o.timeline) db.timeline().allEvents() else emptyList()
         val gaps = if (o.timeline) db.timeline().allGaps() else emptyList()
@@ -161,7 +166,8 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
         ZipOutputStream(out.buffered()).use { zip ->
             fun put(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
 
-            val counts = JSONObject().put("notifications", notifCount).put("sessions", sessions.size).put("events", events.size)
+            val counts = JSONObject().put("notifications", notifCount)
+                .put("notifications_notion", if (o.notifications && !o.notificationsSynced) inNotion else 0).put("sessions", sessions.size).put("events", events.size)
                 .put("screenshots_packed", packed.size)
                 .put("screenshots_notion", shots.count { it.id !in packedIds && it.path != null && it.notionBlockId != null })
                 .put("categories", if (o.rules) db.categories().count() else 0)
@@ -193,12 +199,13 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
                     coroutineContext.ensureActive()
                     val page = db.notifications().page(after, 500)
                     if (page.isEmpty()) break
-                    page.forEach { zip.write((BackupJson.notification(it).toString() + "\n").toByteArray()) }
-                    after = page.last().id; n += page.size
+                    val keep = if (o.notificationsSynced) page else page.filter { (it.notionSyncedAt ?: 0L) <= 0L }
+                    keep.forEach { zip.write((BackupJson.notification(it).toString() + "\n").toByteArray()) }
+                    after = page.last().id; n += keep.size
                     progress("打包中：通知 $n / $notifCount", n, notifCount)
                 }
                 zip.closeEntry()
-                summary += "通知記錄" to "$n 條"
+                summary += "通知記錄" to "$n 條" + if (!o.notificationsSynced && inNotion > 0) "（另 $inNotion 條在 Notion）" else ""
             }
             if (o.timeline) {
                 progress("打包中：時間線", 0, 1)
@@ -280,14 +287,16 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
 
     suspend fun existingNotifications() = c.db.notifications().count()
 
-    fun startImport(scope: CoroutineScope, uri: Uri, password: String?, overwrite: Boolean) {
+    fun startImport(scope: CoroutineScope, uri: Uri, password: String?, overwrite: Boolean, notionNotifs: Boolean = false, notionShots: Boolean = true) {
         if (_import.value.running) return
         val started = System.currentTimeMillis()
         _import.value = BackupProgress(running = true, stage = "讀取中", startedAt = started)
         scope.launch {
             try {
-                val (lines, pending) = import(uri, password, overwrite)
+                val (lines0, pending) = import(uri, password, overwrite, notionShots)
+                val lines = if (notionNotifs) lines0 + ("通知（Notion）" to "背景從 Notion 取回中") else lines0
                 _import.value = BackupProgress(result = BackupResult("", lines, (System.currentTimeMillis() - started) / 1000, pending))
+                if (notionNotifs) scope.launch { c.notionNotifRestore.restoreAll() }
             } catch (e: WrongPasswordException) {
                 _import.value = BackupProgress(error = "匯出密碼不對，沒有匯入任何東西")
             } catch (e: Throwable) {
@@ -305,7 +314,7 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
 
     private fun lines(input: InputStream) = input.bufferedReader().lineSequence().filter { it.isNotBlank() }.map { JSONObject(it) }
 
-    private suspend fun import(uri: Uri, password: String?, overwrite: Boolean): Pair<List<Pair<String, String>>, Int> {
+    private suspend fun import(uri: Uri, password: String?, overwrite: Boolean, notionShots: Boolean = true): Pair<List<Pair<String, String>>, Int> {
         val db = c.db
         // Let a fresh install finish its own first timeline pass, so it doesn't wipe what we import.
         c.timeline.sync(force = true)
@@ -398,7 +407,7 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
                                 if (!overwrite && db.screenshots().idAt(s.takenAt) != null) return@forEach
                                 val id = db.screenshots().insert(s)
                                 shotMap[oldId] = id; shotsIn++
-                                if (!o.optBoolean("packed") && o.optBoolean("onPhone") && s.notionBlockId != null) restore += id
+                                if (notionShots && !o.optBoolean("packed") && o.optBoolean("onPhone") && s.notionBlockId != null) restore += id
                             }
                         }
                         e.name.startsWith("shots/") -> {

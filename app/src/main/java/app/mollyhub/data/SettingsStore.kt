@@ -106,6 +106,9 @@ class SettingsStore(private val context: Context) {
     private val quoteNotionDbKey = androidx.datastore.preferences.core.stringPreferencesKey("quote_notion_db")
     private val quoteNotionCacheKey = androidx.datastore.preferences.core.stringPreferencesKey("quote_notion_cache")
     private val quoteNotionAtKey = longPreferencesKey("quote_notion_at")
+    private val walkStepsKey = booleanPreferencesKey("pinned_walk_steps")
+    private val walkMinutesKey = androidx.datastore.preferences.core.intPreferencesKey("pinned_walk_minutes")
+    private val walkThresholdKey = androidx.datastore.preferences.core.intPreferencesKey("pinned_walk_threshold")
 
     data class Quotes(
         val on: Boolean,
@@ -116,6 +119,10 @@ class SettingsStore(private val context: Context) {
         /** Titles last pulled from the Notion database. */
         val notionLines: List<String>,
         val notionAt: Long,
+        /** Rule 1: while walking (≥ [walkThreshold] steps in the last [walkMinutes] min) show today's steps. */
+        val walkSteps: Boolean = true,
+        val walkMinutes: Int = 2,
+        val walkThreshold: Int = 50,
     ) {
         val pool get() = (lines + notionLines).distinct()
     }
@@ -128,11 +135,17 @@ class SettingsStore(private val context: Context) {
             notionDb = it[quoteNotionDbKey].orEmpty(),
             notionLines = splitLines(it[quoteNotionCacheKey].orEmpty()),
             notionAt = it[quoteNotionAtKey] ?: 0L,
+            walkSteps = it[walkStepsKey] ?: true,
+            walkMinutes = it[walkMinutesKey] ?: 2,
+            walkThreshold = it[walkThresholdKey] ?: 50,
         )
     }
     suspend fun quotesNow() = quotes.first()
     suspend fun setQuotesOn(v: Boolean) = context.dataStore.edit { it[quoteOnKey] = v }
     suspend fun setQuoteLines(text: String) = context.dataStore.edit { it[quoteLinesKey] = splitLines(text).joinToString("\n") }
+    suspend fun setWalkSteps(v: Boolean) = context.dataStore.edit { it[walkStepsKey] = v }
+    suspend fun setWalkMinutes(v: Int) = context.dataStore.edit { it[walkMinutesKey] = v.coerceIn(1, 10) }
+    suspend fun setWalkThreshold(v: Int) = context.dataStore.edit { it[walkThresholdKey] = v.coerceIn(10, 500) }
     suspend fun setQuoteMinutes(v: Int) = context.dataStore.edit { it[quoteMinutesKey] = v.coerceIn(1, 1440) }
     suspend fun setQuoteNotionDb(v: String) = context.dataStore.edit { it[quoteNotionDbKey] = v.trim() }
     suspend fun setQuoteNotionCache(lines: List<String>) = context.dataStore.edit {

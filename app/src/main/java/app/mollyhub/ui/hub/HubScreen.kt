@@ -1,5 +1,6 @@
 package app.mollyhub.ui.hub
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -79,7 +80,7 @@ import kotlinx.coroutines.launch
 @SuppressLint("BatteryLife")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HubScreen(c: AppContainer, snackbar: SnackbarHostState) {
+fun HubScreen(c: AppContainer, snackbar: SnackbarHostState, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val saved by c.config.hub.collectAsState(initial = null)
@@ -105,7 +106,10 @@ fun HubScreen(c: AppContainer, snackbar: SnackbarHostState) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Hub", fontWeight = FontWeight.SemiBold) })
+        TopAppBar(
+            title = { Text("MCP 伺服器", fontWeight = FontWeight.SemiBold) },
+            navigationIcon = { androidx.compose.material3.IconButton(onClick = onBack) { androidx.compose.material3.Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+        )
         val d = draft ?: return@Column
         val s = saved ?: return@Column
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {

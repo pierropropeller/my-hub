@@ -1,5 +1,10 @@
 package app.mollyhub.ui.notifications
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Search
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -87,8 +92,7 @@ private fun NotificationEntity.time(): String =
 fun NotificationsScreen(
     vm: NotificationsViewModel,
     snackbar: SnackbarHostState,
-    onOpenCategories: () -> Unit,
-    onOpenTakeover: () -> Unit = {},
+    onOpenSettings: () -> Unit,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -120,14 +124,45 @@ fun NotificationsScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Molly.PinkContainer),
             )
+        } else if (s.query != null) {
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = vm::closeSearch) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "關閉搜尋") } },
+                title = {
+                    androidx.compose.material3.TextField(
+                        s.query!!, vm::setQuery, singleLine = true, placeholder = { Text("搜尋全部通知") },
+                        colors = androidx.compose.material3.TextFieldDefaults.colors(
+                            focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                },
+                actions = { if (s.query!!.isNotEmpty()) IconButton(onClick = { vm.setQuery("") }) { Icon(Icons.Outlined.Close, "清除") } },
+            )
         } else {
             TopAppBar(
                 title = { Text("通知記錄", fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    IconButton(onClick = onOpenTakeover) { Icon(Icons.Outlined.Inbox, "通知託管") }
-                    IconButton(onClick = onOpenCategories) { Icon(Icons.AutoMirrored.Outlined.Label, "通知分類") }
+                    IconButton(onClick = vm::openSearch) { Icon(Icons.Outlined.Search, "搜尋") }
+                    IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Tune, "通知設定") }
                 },
             )
+        }
+
+        if (s.query != null && !selecting) {
+            val q = s.query!!
+            if (q.isBlank()) EmptyState(Icons.Outlined.Search, "搜尋通知", "標題、內容、對話都會找，範圍是全部日期。")
+            else if (s.results.isEmpty()) EmptyState(Icons.Outlined.Search, "找不到「$q」", "換個關鍵字試試。")
+            else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                item { Text("找到 ${s.results.size}${if (s.results.size >= 300) "+" else ""} 條", style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+                items(s.results, key = { it.id }) { n ->
+                    NotificationRow(n = n, categoryName = catName[n.categoryId], selected = false, withDate = true, onClick = { detail = n }, onLongClick = {})
+                }
+            }
+            detail?.let { n -> ModalBottomSheet(onDismissRequest = { detail = null }, containerColor = Molly.Surface) { NotificationDetail(n, catName[n.categoryId]) } }
+            return@Column
         }
 
         if (!granted) {
@@ -218,6 +253,7 @@ private fun NotificationRow(
     n: NotificationEntity,
     categoryName: String?,
     selected: Boolean,
+    withDate: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -233,7 +269,7 @@ private fun NotificationRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(n.appLabel, style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.weight(1f), maxLines = 1)
-                Text(n.time(), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim)
+                Text(if (withDate) Instant.ofEpochMilli(n.postedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M/d HH:mm")) else n.time(), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim)
             }
             val heading = n.conversationTitle ?: n.title
             if (!heading.isNullOrBlank()) {
