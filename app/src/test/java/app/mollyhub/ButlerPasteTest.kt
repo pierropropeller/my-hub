@@ -25,3 +25,15 @@ class ButlerPasteTest {
         assertEquals("https://example.com/hook" to null, Butler.parsePaste("  https://example.com/hook "))
     }
 }
+
+class ButlerKeyProblemTest {
+    private val url = "https://api2.cursor.sh/automations/webhook/7cfab1c7-d11a-5712-bd00-a27f1c10739b"
+
+    @Test fun goodKey() = assertNull(Butler.keyProblem("crsr_abcDEF123456789xyz", url))
+    @Test fun blankIsNotAProblem() = assertNull(Butler.keyProblem("  ", url))
+    @Test fun webhookIdRejected() = org.junit.Assert.assertNotNull(Butler.keyProblem("7cfab1c7-d11a-5712-bd00-a27f1c10739b", url))
+    @Test fun curlRejected() = org.junit.Assert.assertNotNull(Butler.keyProblem("curl -X POST \"$url\" \\\n -H \"Authorization: Bearer 你複製到嘅密鑰\"", url))
+    @Test fun placeholderRejected() = org.junit.Assert.assertNotNull(Butler.keyProblem("你複製到嘅密鑰", url))
+    @Test fun urlRejected() = org.junit.Assert.assertNotNull(Butler.keyProblem(url, ""))
+    @Test fun http401IsFriendly() = org.junit.Assert.assertTrue(Butler.httpError(401, "{}").startsWith("密鑰唔啱"))
+}
