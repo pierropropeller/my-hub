@@ -90,7 +90,11 @@ class TaobaoLoginActivity : android.app.Activity() {
                 }
             }
         }
-        wv.webViewClient = WebViewClient()
+        wv.webViewClient = object : WebViewClient() {
+            // The login page offers "open Taobao app" (intent://, tbopen://); keep everything inside MollyHub.
+            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean =
+                !app.mollyhub.web.WebTrim.isWebUrl(request.url.toString())
+        }
         wv.loadUrl(LOGIN)
         wv.postDelayed(check, 1500)
     }

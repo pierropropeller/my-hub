@@ -21,9 +21,10 @@ data class TaobaoItem(
 /** Pure helpers for Taobao links and the item-detail data the mobile page loads. */
 object TaobaoParse {
     private val HOSTS = Regex("""(^|\.)(taobao\.com|tmall\.com|tb\.cn|tmall\.hk|taobao\.hk)$""", RegexOption.IGNORE_CASE)
-    private val ITEM_ID = Regex("""[?&](?:id|itemId|item_id|itemNumId)=(\d{6,})""")
+    private val ITEM_ID = Regex("""(?:[?&;]|%26|%3F)(?:id|itemId|item_id|itemNumId)(?:=|%3D)(\d{6,})""", RegexOption.IGNORE_CASE)
     private val ITEM_PATH = Regex("""/i(\d{6,})\.htm""")
-    private val PRICE_PARAM = Regex("""[?&]price=([0-9.]+)""")
+    private val PRICE_PARAM = Regex("""(?:[?&;]|%26|%3F)price(?:=|%3D)([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE)
+    private val JS_REDIRECT = Regex("""(?:url|href|location)\s*[=:]\s*['"](https?:(?:\\?/){2}[^'"\s]+)['"]""", RegexOption.IGNORE_CASE)
 
     fun isTaobaoUrl(url: String): Boolean = runCatching { HOSTS.containsMatchIn(java.net.URI(url).host.orEmpty()) }.getOrDefault(false)
 
@@ -31,6 +32,14 @@ object TaobaoParse {
 
     /** Share links carry the price shown when sharing (`price=20.9`); handy when the detail data is missing. */
     fun priceFromLink(url: String): String? = PRICE_PARAM.find(url)?.groupValues?.get(1)
+
+    /** The share page (e.tb.cn) redirects with JavaScript; this pulls out where it goes. */
+    fun redirectInPage(html: String): String? = JS_REDIRECT.findAll(html).map { it.groupValues[1].replace("\\/", "/").replace("&amp;", "&") }
+        .firstOrNull { isTaobaoUrl(it) && !it.contains("/tbopen/") }
+
+    /** H5 mtop signature: md5("token&t&appKey&data"). */
+    fun sign(token: String, t: String, appKey: String, data: String): String =
+        java.security.MessageDigest.getInstance("MD5").digest("$token&$t&$appKey&$data".toByteArray()).joinToString("") { "%02x".format(it) }
 
     fun canonicalUrl(id: String) = "https://item.taobao.com/item.htm?id=$id"
 

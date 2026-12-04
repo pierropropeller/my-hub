@@ -37,19 +37,41 @@ class TaobaoTools(
             val url = WebTrim.findUrl(a.getString("url")) ?: return@Tool ToolResult.error("找不到網址：${a.getString("url")}")
             if (!TaobaoParse.isTaobaoUrl(url)) return@Tool ToolResult.error("不是淘寶 / 天貓的連結：$url")
             val loggedIn = TaobaoSession.loggedIn()
-            val r = web.fetch(url, 40, false, "taobao")
-            val id = TaobaoParse.itemId(r.finalUrl) ?: TaobaoParse.itemId(url)
-            val detailParts = (r.parts + r.embedded).filter { it.url.contains("detail", true) || it.url.contains("pdp", true) }
-            val item = detailParts.firstNotNullOfOrNull { TaobaoParse.item(it.body) }
-            val askedLogin = detailParts.any { TaobaoParse.needsLogin(it.body) } || r.finalUrl.contains("login.m.taobao.com") ||
-                r.parts.any { it.body.contains("login.m.taobao.com/havanaone/login") }
+            // 1) Short link → item id without any page (the share page only wants to open the Taobao app).
+            val res = withContext(Dispatchers.IO) { runCatching { TaobaoApi.resolve(url) }.getOrNull() }
+            var id = res?.itemId
+            var price = res?.price ?: TaobaoParse.priceFromLink(url)
+            // 2) Item detail straight from Taobao's API with the login cookies.
+            var mtopRet: String? = null
+            var item = id?.let { iid ->
+                withContext(Dispatchers.IO) { runCatching { TaobaoApi.detail(iid) }.getOrNull() }?.let { body ->
+                    mtopRet = TaobaoParse.json(body)?.optJSONArray("ret")?.optString(0)
+                    TaobaoParse.item(body)
+                }
+            }
+            // 3) Fallback: open the item page in the hidden browser (app links blocked) and read what it loads.
+            var captureId: String? = null
+            var pageTitle: String? = null
+            var pageText = ""
+            var askedLogin = mtopRet?.let { TaobaoParse.needsLogin(it) } ?: false
+            if (item == null) {
+                val target = id?.let { "https://main.m.taobao.com/detail/index.html?id=$it" } ?: url
+                val r = web.fetch(target, 40, false, "taobao")
+                captureId = r.id; pageTitle = r.title; pageText = r.pageText
+                id = id ?: TaobaoParse.itemId(r.finalUrl)
+                price = price ?: TaobaoParse.priceFromLink(r.finalUrl)
+                val detailParts = (r.parts + r.embedded).filter { it.url.contains("detail", true) || it.url.contains("pdp", true) }
+                item = detailParts.firstNotNullOfOrNull { TaobaoParse.item(it.body) }
+                askedLogin = askedLogin || detailParts.any { TaobaoParse.needsLogin(it.body) } || r.finalUrl.contains("login.m.taobao.com")
+            }
             val out = JSONObject()
                 .put("logged_in", loggedIn)
                 .put("item_id", id ?: JSONObject.NULL)
                 .put("item_url", id?.let { TaobaoParse.canonicalUrl(it) } ?: JSONObject.NULL)
-                .put("price_in_share_link", TaobaoParse.priceFromLink(r.finalUrl) ?: TaobaoParse.priceFromLink(url) ?: JSONObject.NULL)
-                .put("capture_id", r.id)
-                .put("page_title", r.title)
+                .put("price_in_share_link", price ?: JSONObject.NULL)
+                .put("source", if (item != null && captureId == null) "api" else "page")
+                .put("mtop_ret", mtopRet ?: JSONObject.NULL)
+            captureId?.let { out.put("capture_id", it).put("page_title", pageTitle) }
             if (item != null) {
                 out.put("title", item.title).put("price", item.priceText ?: JSONObject.NULL).put("original_price", item.originalPriceText ?: JSONObject.NULL)
                     .put("shop", item.shopName ?: JSONObject.NULL).put("seller", item.sellerNick ?: JSONObject.NULL).put("sales", item.sales ?: JSONObject.NULL)
@@ -59,8 +81,8 @@ class TaobaoTools(
             } else {
                 out.put("status", if (askedLogin || !loggedIn) "need_login" else "no_detail_data")
                 out.put("note", if (askedLogin || !loggedIn) "淘寶要求登入。請老大到 MollyHub 設定 > 帳號管理 登入淘寶（或登入已過期，重新登入）。"
-                    else "沒認出商品資料格式。看 page_text，或用 web_capture_read 讀 capture 的各個 part。")
-                out.put("page_text", r.pageText.take(6000))
+                    else "沒認出商品資料格式。看 mtop_ret、page_text，或用 web_capture_read 讀 capture 的各個 part。")
+                out.put("page_text", pageText.take(6000))
             }
             val content = JSONArray().put(block(out.toString(1)))
             if (a.optBoolean("with_image", true)) item?.images?.firstOrNull()?.let { img ->

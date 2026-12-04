@@ -25,6 +25,9 @@ object WebTrim {
         return NOISE_HOSTS.any { it in u } || NOISE_PATH.containsMatchIn(u.substringBefore('#'))
     }
 
+    /** Plain web page (not an app link like intent:// or tbopen://, nor an error page). */
+    fun isWebUrl(url: String): Boolean = url.startsWith("https://", true) || url.startsWith("http://", true)
+
     /** First http(s) link in shared text or a pasted line. */
     fun findUrl(text: String): String? = URL_IN_TEXT.find(text)?.value?.trimEnd('.', ',', '!', '?')
 

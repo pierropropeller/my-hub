@@ -195,9 +195,18 @@ class WebCapturer(private val context: Context) {
         val startScript = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (startScript) WebViewCompat.addDocumentStartJavaScript(wv, HOOK, setOf("*"))
         var finished = 0L
+        var lastHttpUrl = url
         wv.webViewClient = object : WebViewClient() {
+            // Shopping sites try to wake their app (intent://, tbopen://…); stay on the page instead.
+            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                val u = request.url.toString()
+                if (!WebTrim.isWebUrl(u)) { Log.i("MollyHub", "web capture blocked app link ${u.take(120)}"); return true }
+                if (request.isForMainFrame) lastHttpUrl = u
+                return false
+            }
             override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) {
                 finished = 0L
+                if (u != null && WebTrim.isWebUrl(u)) lastHttpUrl = u
                 if (!startScript) view.evaluateJavascript(HOOK, null)
             }
             override fun onPageFinished(view: WebView, u: String?) { finished = System.currentTimeMillis() }
@@ -241,7 +250,7 @@ class WebCapturer(private val context: Context) {
                 val o = emb!!.getJSONObject(k)
                 WebPart(k, "embedded", "", o.optString("name"), 0, if (WebTrim.jsonPayload(o.optString("body")) != null) "json" else "text", o.optString("body"))
             }
-            WebCaptureResult(id, url, ex?.optString("href")?.ifBlank { null } ?: wv.url ?: url, ex?.optString("title").orEmpty(),
+            WebCaptureResult(id, url, ex?.optString("href")?.takeIf { WebTrim.isWebUrl(it) } ?: wv.url?.takeIf { WebTrim.isWebUrl(it) } ?: lastHttpUrl, ex?.optString("title").orEmpty(),
                 start, System.currentTimeMillis() - start, reason, if (overlay) "hidden_overlay" else "detached", source,
                 synchronized(parts) { parts.toList() }, WebTrim.tidyText(ex?.optString("text").orEmpty()), embedded)
         } finally {

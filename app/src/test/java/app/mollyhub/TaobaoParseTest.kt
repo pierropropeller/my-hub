@@ -49,4 +49,20 @@ class TaobaoParseTest {
         assertTrue(TaobaoParse.needsLogin("""{"ret":["FAIL_SYS_SESSION_EXPIRED::Session过期"]}"""))
         assertNull(TaobaoParse.item("""{"ret":["FAIL_SYS_SESSION_EXPIRED::Session过期"],"data":{}}"""))
     }
+
+    @Test fun shareRedirect() {
+        val html = """<script>var url = 'https://m.intl.taobao.com/detail/detail.html?id=1091008356612&price=20.9&sourceType=item';</script>"""
+        val u = TaobaoParse.redirectInPage(html)!!
+        assertEquals("1091008356612", TaobaoParse.itemId(u))
+        assertEquals("20.9", TaobaoParse.priceFromLink(u))
+        val intent = "intent://m.taobao.com/tbopen/index.html?h5Url=https%3A%2F%2Fm.intl.taobao.com%2Fdetail%2Fdetail.html%3Fid%3D1091008356612%26price%3D20.9#Intent;scheme=tbopen;end"
+        assertEquals("1091008356612", TaobaoParse.itemId(intent))
+        assertEquals("20.9", TaobaoParse.priceFromLink(intent))
+        assertNull(TaobaoParse.itemId("https://x.com/?suid=1234567890"))
+    }
+
+    @Test fun sign() {
+        assertEquals("dfd1a9d6ad5b0b0c5d4a1c4ca1e0c6d5".length, TaobaoParse.sign("tk", "1", "12574478", "{}").length)
+        assertEquals(TaobaoParse.sign("a", "1", "k", "{}"), TaobaoParse.sign("a", "1", "k", "{}"))
+    }
 }
