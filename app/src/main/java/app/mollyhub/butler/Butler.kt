@@ -53,6 +53,8 @@ data class Recipient(val id: String, val name: String, val url: String, internal
     val configured get() = url.isNotBlank() && hasKey
     /** Last 4 characters of the key, for the masked display. */
     val keyHint: String? get() = sealedKey?.let(SecretBox::open)?.takeLast(4)
+    /** Set when the stored key is clearly not a key (pasted curl, placeholder, webhook id…). */
+    val keyProblem: String? get() = sealedKey?.let(SecretBox::open)?.let { Butler.keyProblem(it, url) }
 }
 
 /**
@@ -116,6 +118,7 @@ class Butler(context: Context) {
         val result = when {
             r.url.isBlank() || key.isNullOrBlank() -> fail("「${r.name}」未設定好：請到 MollyHub 設定 › 傳話對象 填網址和密鑰")
             !r.url.startsWith("https://") -> fail("網址要用 https://")
+            keyProblem(key, r.url) != null -> fail(keyProblem(key, r.url)!!)
             else -> try {
                 val c = (URL(r.url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; doOutput = true; connectTimeout = 15_000; readTimeout = 20_000
@@ -126,11 +129,16 @@ class Butler(context: Context) {
                     c.outputStream.use { it.write(JSONObject().put("message", message).toString().toByteArray()) }
                     val code = c.responseCode
                     val body = runCatching { (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() }?.let { String(it) } }.getOrNull()
-                    ButlerSent(now, r.name, message, via, code, if (code in 200..299) null else "HTTP $code" + (body?.take(300)?.let { ": $it" } ?: ""))
+                    ButlerSent(now, r.name, message, via, code, if (code in 200..299) null else httpError(code, body))
                 } finally { c.disconnect() }
             } catch (e: Exception) {
-                // Exception text can't hold the key (it only travels in a header), but keep it short anyway.
-                fail("${e.javaClass.simpleName}: ${e.message?.take(200)}")
+                // Never show e.message: header errors quote the header value, i.e. the key.
+                fail(when (e) {
+                    is java.net.UnknownHostException, is java.net.ConnectException -> "連唔到伺服器：檢查網絡或網址"
+                    is java.net.SocketTimeoutException -> "伺服器太耐冇回應（逾時），等陣再試"
+                    is IllegalArgumentException -> "密鑰格式唔啱：請撳「修改」重新貼密鑰"
+                    else -> "傳送失敗（${e.javaClass.simpleName}）"
+                })
             }
         }
         record(result)
@@ -151,7 +159,9 @@ class Butler(context: Context) {
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             ButlerSent(o.getLong("at"), o.optString("to", "管家"), o.optString("message"), o.optString("via"),
-                if (o.isNull("status")) null else o.optInt("status"), if (o.isNull("error")) null else o.optString("error"))
+                if (o.isNull("status")) null else o.optInt("status"),
+                // 0.14.0/0.14.1 stored raw exception text, which can quote the Authorization header.
+                if (o.isNull("error")) null else o.optString("error").let { e -> if (e.contains("header", true)) "密鑰格式唔啱" else e })
         }
     }
 
@@ -159,6 +169,32 @@ class Butler(context: Context) {
 
     companion object {
         const val MAX_HISTORY = 300
+        private const val WHERE = "真正嘅密鑰要喺 Cursor 個自動化（routine）設定頁複製。"
+        private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+        /** Why [key] can't be a Bearer key (pasted URL, curl, placeholder, webhook id…), or null if it looks fine. */
+        fun keyProblem(key: String, url: String): String? {
+            val k = key.trim()
+            if (k.isEmpty()) return null
+            return when {
+                k.contains("curl", true) || k.contains("Bearer", true) || k.contains("://") || k.contains('\n') ->
+                    "呢格只貼密鑰本身，唔好貼成段 curl 或網址。$WHERE"
+                k.any { it.code >= 128 } -> "密鑰唔會有中文：「你複製到嘅密鑰」只係範例字。$WHERE"
+                k.any { it.isWhitespace() } -> "密鑰入面唔應該有空格。$WHERE"
+                UUID.matches(k) || (url.isNotBlank() && url.trimEnd('/').substringAfterLast('/') == k) ->
+                    "呢個係 webhook 網址入面嘅 id，唔係密鑰。$WHERE"
+                k.length < 12 -> "密鑰太短，可能冇複製齊。$WHERE"
+                else -> null
+            }
+        }
+
+        fun httpError(code: Int, body: String?): String = when (code) {
+            401, 403 -> "密鑰唔啱（HTTP $code）。$WHERE 再撳「修改」貼上"
+            404 -> "網址唔啱或自動化已刪除（HTTP 404）"
+            429 -> "傳得太密，等陣再試（HTTP 429）"
+            in 500..599 -> "Cursor 嗰邊出錯（HTTP $code），等陣再試"
+            else -> "HTTP $code" + (body?.take(200)?.let { ": $it" } ?: "")
+        }
 
         /** Pulls the webhook URL and Bearer key out of a pasted curl command (or a bare URL). Placeholder keys are ignored. */
         fun parsePaste(input: String): Pair<String?, String?> {

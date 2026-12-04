@@ -78,7 +78,8 @@ fun RecipientsScreen(c: AppContainer, onBack: () -> Unit) {
                         }
                         Column(Modifier.weight(1f)) {
                             Text(r.name, fontWeight = FontWeight.Bold)
-                            Text(if (!r.configured) "未設定好：缺網址或密鑰" else r.url.removePrefix("https://").substringBefore('/') + " · 密鑰 ••••" + (r.keyHint ?: "????"),
+                            val bad = remember(r) { r.keyProblem }
+                            Text(if (!r.configured) "未設定好：缺網址或密鑰" else if (bad != null) "密鑰格式唔啱，撳「修改」重新貼" else r.url.removePrefix("https://").substringBefore('/') + " · 密鑰 ••••" + (r.keyHint ?: "????"),
                                 style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                             val last = history.firstOrNull { it.to == r.name }
                             val line = testing[r.id] ?: last?.let {
@@ -122,6 +123,7 @@ private fun RecipientDialog(b: Butler, existing: Recipient?, onDismiss: () -> Un
     var key by remember { mutableStateOf("") }
     val hasKey = existing?.hasKey == true
     val taken = b.recipients().any { it.name == name.trim() && it.id != existing?.id }
+    val keyErr = Butler.keyProblem(key, url)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "新增傳話對象" else "修改「${existing.name}」") },
@@ -135,8 +137,12 @@ private fun RecipientDialog(b: Butler, existing: Recipient?, onDismiss: () -> Un
                     url = u ?: v.trim()
                     if (k != null) key = k
                 }, label = { Text("Webhook 網址 / curl") }, singleLine = true, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp))
-                OutlinedTextField(key, { v -> key = Butler.parsePaste(v).second ?: v.trim() },
-                    label = { Text("密鑰（Bearer）") }, singleLine = true,
+                OutlinedTextField(key, { v ->
+                    val (u, k) = Butler.parsePaste(v)
+                    if (u != null && !url.startsWith("https://")) url = u
+                    key = k ?: v.trim()
+                }, label = { Text("密鑰（Bearer）") }, singleLine = true,
+                    isError = keyErr != null, supportingText = { Text(keyErr ?: "喺 Cursor 自動化設定頁複製，唔係網址入面嗰串 id") },
                     placeholder = { if (hasKey) Text("已保存 ••••${existing?.keyHint ?: ""}，留空不變") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -144,7 +150,7 @@ private fun RecipientDialog(b: Butler, existing: Recipient?, onDismiss: () -> Un
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && !taken && url.startsWith("https://") && (key.isNotBlank() || hasKey),
+            TextButton(enabled = name.isNotBlank() && !taken && url.startsWith("https://") && (key.isNotBlank() || hasKey) && keyErr == null,
                 onClick = { b.save(existing?.id, name, url, key); onSaved() }) { Text("儲存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
