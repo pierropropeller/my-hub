@@ -108,7 +108,7 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 } else append("Notion 未連接")
                 append(" · 匯出／匯入")
             }) { onOpen("sync") }
-            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶") { onOpen("accounts") }
+            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶、管家 Bot") { onOpen("accounts") }
             NavRow(Icons.Outlined.NotificationsActive, "常駐通知", buildString {
                 val q = quotes
                 if (q?.walkSteps == true) append("走路時顯示步數，")

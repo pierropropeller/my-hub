@@ -41,7 +41,7 @@ class Tool(
     val handler: suspend (JSONObject) -> ToolResult,
 )
 
-/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets and the takeover_* rule tools edit 通知託管 rules. */
+/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets, butler_send messages 管家 Bot, and the takeover_* rule tools edit 通知託管 rules. */
 class McpTools(private val context: Context, private val c: AppContainer, private val startedAt: Long) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -355,5 +355,6 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
     ) + XTools(context, c, ::parseTime) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.takeover.TakeoverTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.web.WebTools(c.web, ::t) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.butler.ButlerTools(c.butler, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.taobao.TaobaoTools(context, c.web, ::t) { p, r -> schema(*p, required = r) }.tools
 }
