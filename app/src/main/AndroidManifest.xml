@@ -173,5 +173,6 @@
             </intent-filter>
         </service>
         <receiver android:name=".quotes.QuoteReceiver" android:exported="false" />
+        <receiver android:name=".notifications.AutoClearReceiver" android:exported="false" />
     </application>
 </manifest>

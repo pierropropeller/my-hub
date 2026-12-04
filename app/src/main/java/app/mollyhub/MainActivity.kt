@@ -10,7 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
@@ -55,8 +55,7 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     Notifications("notif", "通知", Icons.Outlined.Notifications),
     Screenshots("shots", "截圖", Icons.Outlined.PhotoLibrary),
     Timeline("timeline", "時間線", Icons.Outlined.Timeline),
-    /** Kept free for the next feature; not tappable yet. */
-    Upcoming("upcoming", "新功能", Icons.Outlined.Add),
+    Ledger("ledger", "流水賬", Icons.AutoMirrored.Outlined.ReceiptLong),
     Settings("settings", "設定", Icons.Outlined.Settings),
 }
 
@@ -99,7 +98,6 @@ private fun Root(container: AppContainer) {
             NavigationBar(containerColor = Molly.Surface) {
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(
-                        enabled = tab != Tab.Upcoming,
                         selected = dest?.hierarchy?.any { it.route == tab.route } == true,
                         onClick = {
                             nav.navigate(tab.route) {
@@ -137,6 +135,7 @@ private fun Root(container: AppContainer) {
                     app.mollyhub.ui.notifications.NotifSettingsScreen(container, onBack = { nav.popBackStack() },
                         onOpen = { nav.navigate(it) })
                 }
+                composable("notif/auto-clear") { app.mollyhub.ui.notifications.AutoClearScreen(container, onBack = { nav.popBackStack() }) }
                 composable("notif/icon-style") { app.mollyhub.ui.takeover.TakeoverIconScreen(container, onBack = { nav.popBackStack() }) }
                 composable("notif/categories") {
                     CategoriesScreen(container.notifications, container.settings, onBack = { nav.popBackStack() })
@@ -180,9 +179,26 @@ private fun Root(container: AppContainer) {
                     app.mollyhub.ui.timeline.TimelineMapScreen(vm, onBack = { nav.popBackStack() })
                 }
             }
-            composable("location-settings") {
-                app.mollyhub.ui.settings.LocationSettingsScreen(container, onBack = { nav.popBackStack() }, onPermissions = { nav.navigate("location-perms") })
+            navigation(startDestination = "ledger/home", route = Tab.Ledger.route) {
+                composable("ledger/home") { app.mollyhub.ui.ledger.LedgerScreen(container, onOpen = { nav.navigate(it) }) }
+                composable("ledger/entry/{id}?pending={pending}") { e ->
+                    app.mollyhub.ui.ledger.LedgerEntryScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0L,
+                        e.arguments?.getString("pending")?.toLongOrNull(), onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
+                }
+                composable("ledger/pending") { app.mollyhub.ui.ledger.LedgerPendingScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+                composable("ledger/inbox") { app.mollyhub.ui.ledger.LedgerInboxScreen(container, onBack = { nav.popBackStack() }) }
+                composable("ledger/settings") { app.mollyhub.ui.ledger.LedgerSettingsScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+                composable("ledger/rules") { app.mollyhub.ui.ledger.LedgerRulesScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+                composable("ledger/rule/{id}?pending={pending}") { e ->
+                    app.mollyhub.ui.ledger.LedgerRuleScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0L,
+                        e.arguments?.getString("pending")?.toLongOrNull(), onBack = { nav.popBackStack() })
+                }
             }
+            composable("location-settings") {
+                app.mollyhub.ui.settings.LocationSettingsScreen(container, onBack = { nav.popBackStack() }, onPermissions = { nav.navigate("location-perms") },
+                    onTrackStyle = { nav.navigate("track-style") })
+            }
+            composable("track-style") { app.mollyhub.ui.settings.TrackStyleScreen(container, onBack = { nav.popBackStack() }) }
             composable("location-perms") { app.mollyhub.ui.settings.LocationPermissionsScreen(container, onDone = { nav.popBackStack() }) }
             composable(Tab.Settings.route) {
                 SettingsScreen(container, onOpen = { nav.navigate(it) })

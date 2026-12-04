@@ -12,9 +12,11 @@ import org.junit.Test
 
 class BackupTest {
     @Test fun secretsRoundTripAndWrongPassword() {
-        val box = BackupCrypto.encrypt("""{"hubToken":"abc"}""".toByteArray(), "password12", iterations = 1_000)
-        assertFalse(box.toString().contains("abc"))
-        assertEquals("""{"hubToken":"abc"}""", BackupCrypto.decrypt(box, "password12").decodeToString())
+        // A long secret: a short one like "abc" can turn up by chance in the random base64 salt/ciphertext.
+        val plain = """{"hubToken":"hub-token-plaintext-0123456789"}"""
+        val box = BackupCrypto.encrypt(plain.toByteArray(), "password12", iterations = 1_000)
+        assertFalse(box.toString().contains("hub-token-plaintext"))
+        assertEquals(plain, BackupCrypto.decrypt(box, "password12").decodeToString())
         try { BackupCrypto.decrypt(box, "nope"); throw AssertionError("should fail") } catch (_: WrongPasswordException) {}
     }
 

@@ -1,0 +1,188 @@
+package app.mollyhub.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val Context.featureStore by preferencesDataStore(name = "features")
+
+/** A payment account. [mine] = money moving between two of these is an internal transfer, not spending. */
+data class LedgerAccount(val name: String, val mine: Boolean, val aliases: List<String> = emptyList()) {
+    fun matches(text: String): Boolean = (listOf(name) + aliases).any { it.isNotBlank() && text.contains(it, ignoreCase = true) }
+}
+
+data class LedgerConfig(
+    /** Apps added by hand on top of the 帳單與金融 category (e.g. 微信). */
+    val extraApps: Set<String> = emptySet(),
+    /** Apps switched off in 記賬來源 (from either list). */
+    val offApps: Set<String> = emptySet(),
+    /** Notifications the takeover put in 收付款 also count, whatever app they're from. */
+    val takeoverPay: Boolean = true,
+    val categories: List<String> = DEFAULT_CATEGORIES,
+    val accounts: List<LedgerAccount> = DEFAULT_ACCOUNTS,
+    /** App → default account for its rules. */
+    val appAccounts: Map<String, String> = DEFAULT_APP_ACCOUNTS,
+    val tickers: List<String> = listOf("ANT"),
+) {
+    fun accountFor(pkg: String?): String? = pkg?.let { appAccounts[it] }
+
+    companion object {
+        /** Same as the Kind options of 老大's Notion Expense/Log database. */
+        val DEFAULT_CATEGORIES = listOf("Breakfast", "Lunch", "Tea", "Dinner", "Snacks", "課金", "生存成本", "裝修", "淘寶", "Topup", "Income")
+        /** Same as its Payment Method options. */
+        val DEFAULT_ACCOUNTS = listOf(
+            LedgerAccount("Mox", true), LedgerAccount("citic debit", true, listOf("中信", "CNCBI")), LedgerAccount("Ant Bank", true, listOf("螞蟻銀行")),
+            LedgerAccount("Payme", false, listOf("PayMe")), LedgerAccount("Octopus", false, listOf("八達通")), LedgerAccount("WeChat", false, listOf("微信")),
+            LedgerAccount("Zhifubao", false, listOf("支付寶", "支付宝")), LedgerAccount("Credit", false), LedgerAccount("Paylater", false),
+            LedgerAccount("Cash", false), LedgerAccount("inmotion", false),
+        )
+        val DEFAULT_APP_ACCOUNTS = mapOf(
+            "com.mox.app" to "Mox", "hk.com.hsbc.paymefromhsbc" to "Payme", "com.octopuscards.nfc_reader" to "Octopus",
+            "com.tencent.mm" to "WeChat", "com.eg.android.AlipayGphone" to "Zhifubao",
+        )
+    }
+}
+
+/** One 定時清除 time. [days] are 1 (Mon) … 7 (Sun). */
+data class AutoClearRule(
+    val id: String,
+    val time: String,
+    val days: Set<Int>,
+    /** [SCOPE_ALL], [SCOPE_CHAT] (apps in the 聊天 category) or [SCOPE_TAGGED] (the 定時清除 list). */
+    val scope: String,
+    val enabled: Boolean = true,
+) {
+    companion object {
+        const val SCOPE_ALL = "all"
+        const val SCOPE_CHAT = "chat"
+        const val SCOPE_TAGGED = "tagged"
+    }
+}
+
+data class AutoClearConfig(
+    val rules: List<AutoClearRule> = DEFAULT_RULES,
+    /** Apps marked 「定時清除」. */
+    val tagged: Set<String> = emptySet(),
+    /** Leave anything that arrived in the last 10 minutes. */
+    val keepRecent: Boolean = true,
+) {
+    companion object {
+        val DEFAULT_RULES = listOf(
+            AutoClearRule("a", "06:00", (1..7).toSet(), AutoClearRule.SCOPE_CHAT),
+            AutoClearRule("b", "12:30", (1..5).toSet(), AutoClearRule.SCOPE_TAGGED),
+            AutoClearRule("c", "18:00", (1..5).toSet(), AutoClearRule.SCOPE_TAGGED),
+        )
+        const val KEEP_RECENT_MS = 10 * 60_000L
+    }
+}
+
+/** How the day's track is drawn on the map. */
+data class TrackStyle(
+    /** line, feet, dot, heart, img */
+    val kind: String = "line",
+    /** 0 疏, 1 中, 2 密 */
+    val density: Int = 1,
+    /** 0 折線, 1 少少圓, 2 很順 */
+    val smooth: Int = 1,
+    val color: Long = 0xFFF27BB0,
+    val fade: Boolean = false,
+    /** The uploaded stamp, already cut to a 48 px circle. */
+    val imagePath: String? = null,
+)
+
+/** Settings of the newer features (流水賬, 定時清除, 軌跡樣式), kept as JSON in their own store. */
+class FeatureStore(private val context: Context) {
+    private object K {
+        val ledger = stringPreferencesKey("ledger")
+        val autoClear = stringPreferencesKey("auto_clear")
+        val track = stringPreferencesKey("track_style")
+        val tickerCache = stringPreferencesKey("ticker_cache")
+    }
+
+    private fun strings(a: JSONArray?): List<String> = a?.let { List(it.length()) { i -> it.getString(i) } } ?: emptyList()
+
+    private fun ledgerFrom(p: Preferences): LedgerConfig {
+        val raw = p[K.ledger] ?: return LedgerConfig()
+        return runCatching {
+            val o = JSONObject(raw)
+            LedgerConfig(
+                extraApps = strings(o.optJSONArray("extraApps")).toSet(),
+                offApps = strings(o.optJSONArray("offApps")).toSet(),
+                takeoverPay = o.optBoolean("takeoverPay", true),
+                categories = o.optJSONArray("categories")?.let(::strings) ?: LedgerConfig.DEFAULT_CATEGORIES,
+                accounts = o.optJSONArray("accounts")?.let { a ->
+                    List(a.length()) { i -> a.getJSONObject(i).let { x -> LedgerAccount(x.getString("name"), x.optBoolean("mine"), strings(x.optJSONArray("aliases"))) } }
+                } ?: LedgerConfig.DEFAULT_ACCOUNTS,
+                appAccounts = o.optJSONObject("appAccounts")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: LedgerConfig.DEFAULT_APP_ACCOUNTS,
+                tickers = o.optJSONArray("tickers")?.let(::strings) ?: listOf("ANT"),
+            )
+        }.getOrDefault(LedgerConfig())
+    }
+
+    private fun ledgerJson(c: LedgerConfig) = JSONObject()
+        .put("extraApps", JSONArray(c.extraApps.toList())).put("offApps", JSONArray(c.offApps.toList()))
+        .put("takeoverPay", c.takeoverPay).put("categories", JSONArray(c.categories))
+        .put("accounts", JSONArray().apply { c.accounts.forEach { put(JSONObject().put("name", it.name).put("mine", it.mine).put("aliases", JSONArray(it.aliases))) } })
+        .put("appAccounts", JSONObject().apply { c.appAccounts.forEach { (k, v) -> put(k, v) } })
+        .put("tickers", JSONArray(c.tickers)).toString()
+
+    val ledger: Flow<LedgerConfig> = context.featureStore.data.map(::ledgerFrom)
+    suspend fun ledgerNow() = ledger.first()
+    suspend fun updateLedger(f: (LedgerConfig) -> LedgerConfig) = context.featureStore.edit { it[K.ledger] = ledgerJson(f(ledgerFrom(it))) }
+
+    private fun clearFrom(p: Preferences): AutoClearConfig {
+        val raw = p[K.autoClear] ?: return AutoClearConfig()
+        return runCatching {
+            val o = JSONObject(raw)
+            val a = o.getJSONArray("rules")
+            AutoClearConfig(
+                rules = List(a.length()) { i ->
+                    val r = a.getJSONObject(i)
+                    AutoClearRule(r.getString("id"), r.getString("time"),
+                        r.getJSONArray("days").let { d -> List(d.length()) { j -> d.getInt(j) }.toSet() },
+                        r.getString("scope"), r.optBoolean("enabled", true))
+                },
+                tagged = strings(o.optJSONArray("tagged")).toSet(),
+                keepRecent = o.optBoolean("keepRecent", true),
+            )
+        }.getOrDefault(AutoClearConfig())
+    }
+
+    val autoClear: Flow<AutoClearConfig> = context.featureStore.data.map(::clearFrom)
+    suspend fun autoClearNow() = autoClear.first()
+    suspend fun updateAutoClear(f: (AutoClearConfig) -> AutoClearConfig) = context.featureStore.edit {
+        val c = f(clearFrom(it))
+        it[K.autoClear] = JSONObject()
+            .put("rules", JSONArray().apply {
+                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled)) }
+            })
+            .put("tagged", JSONArray(c.tagged.toList())).put("keepRecent", c.keepRecent).toString()
+    }
+
+    private fun trackFrom(p: Preferences): TrackStyle {
+        val raw = p[K.track] ?: return TrackStyle()
+        return runCatching {
+            val o = JSONObject(raw)
+            TrackStyle(o.optString("kind", "line"), o.optInt("density", 1), o.optInt("smooth", 1), o.optLong("color", 0xFFF27BB0),
+                o.optBoolean("fade"), o.optString("imagePath").ifBlank { null })
+        }.getOrDefault(TrackStyle())
+    }
+
+    val trackStyle: Flow<TrackStyle> = context.featureStore.data.map(::trackFrom)
+    suspend fun updateTrackStyle(f: (TrackStyle) -> TrackStyle) = context.featureStore.edit {
+        val s = f(trackFrom(it))
+        it[K.track] = JSONObject().put("kind", s.kind).put("density", s.density).put("smooth", s.smooth).put("color", s.color)
+            .put("fade", s.fade).put("imagePath", s.imagePath ?: "").toString()
+    }
+
+    val tickerCache: Flow<String?> = context.featureStore.data.map { it[K.tickerCache] }
+    suspend fun tickerCacheNow() = tickerCache.first()
+    suspend fun setTickerCache(json: String) = context.featureStore.edit { it[K.tickerCache] = json }
+}

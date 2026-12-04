@@ -3,6 +3,7 @@
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
     android:canTakeScreenshot="true"
     android:description="@string/shot_service_desc"
     android:notificationTimeout="0" />

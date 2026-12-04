@@ -101,6 +101,7 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
             NotionField("Integration token", "ntn_••••••••" + n.token.takeLast(4), "更換", mono = true) { editing = "token" }
             NotionField("通知資料庫", if (n.notificationsDb.isBlank()) "未設定" else "手機通知 · ${shortId(n.notificationsDb)}", "更改") { editing = "notif" }
             NotionField("每日截圖資料庫", if (n.screenshotsDb.isBlank()) "未設定" else "每日截圖 · ${shortId(n.screenshotsDb)}", "更改") { editing = "shots" }
+            NotionField("流水賬資料庫", if (n.ledgerDb.isBlank()) "未設定（不同步流水賬）" else "流水賬 · ${shortId(n.ledgerDb)}", "更改") { editing = "ledger" }
         } else {
             NotionSetup(c, n)
         }
@@ -114,10 +115,10 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
 
     val e = editing
     if (e != null && n != null) {
-        var v by remember(e) { mutableStateOf(when (e) { "token" -> ""; "notif" -> n.notificationsDb; else -> n.screenshotsDb }) }
+        var v by remember(e) { mutableStateOf(when (e) { "token" -> ""; "notif" -> n.notificationsDb; "ledger" -> n.ledgerDb; else -> n.screenshotsDb }) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text(when (e) { "token" -> "更換 Integration token"; "notif" -> "通知資料庫連結"; else -> "每日截圖資料庫連結" }) },
+            title = { Text(when (e) { "token" -> "更換 Integration token"; "notif" -> "通知資料庫連結"; "ledger" -> "流水賬資料庫連結"; else -> "每日截圖資料庫連結" }) },
             text = {
                 OutlinedTextField(v, { v = it }, singleLine = true,
                     visualTransformation = if (e == "token") PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
@@ -125,7 +126,7 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
             },
             confirmButton = {
                 TextButton(enabled = v.isNotBlank() || e != "token", onClick = {
-                    val next = when (e) { "token" -> n.copy(token = v.trim()); "notif" -> n.copy(notificationsDb = v.trim()); else -> n.copy(screenshotsDb = v.trim()) }
+                    val next = when (e) { "token" -> n.copy(token = v.trim()); "notif" -> n.copy(notificationsDb = v.trim()); "ledger" -> n.copy(ledgerDb = v.trim()); else -> n.copy(screenshotsDb = v.trim()) }
                     scope.launch { c.config.setNotion(next); if (next.enabled) c.notion.kick() }
                     editing = null
                 }) { Text("儲存") }
@@ -178,6 +179,7 @@ private fun NotionSetup(c: AppContainer, saved: NotionConfig) {
     Step(3, "貼上兩個資料庫的連結，缺的欄位會自動補上") {
         OutlinedTextField(d.notificationsDb, { d = d.copy(notificationsDb = it) }, singleLine = true, label = { Text("通知資料庫連結") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(d.screenshotsDb, { d = d.copy(screenshotsDb = it) }, singleLine = true, label = { Text("每日截圖資料庫連結") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(d.ledgerDb, { d = d.copy(ledgerDb = it) }, singleLine = true, label = { Text("流水賬資料庫連結（可留空）") }, modifier = Modifier.fillMaxWidth())
     }
     Button(
         enabled = d.token.isNotBlank() && !busy,

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -71,7 +72,7 @@ import kotlinx.coroutines.launch
 /** 設定 › 位置與步數 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: () -> Unit) {
+fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: () -> Unit, onTrackStyle: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cfg by c.settings.location.collectAsState(initial = null)
@@ -156,6 +157,20 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
                 Divider()
                 SwitchRow("在地圖顯示模擬定位", "預設隱藏，只在時間線留一行灰色記錄", s.showMock) { on ->
                     scope.launch { c.settings.setShowMock(on) }
+                }
+            }
+
+            val track by c.features.trackStyle.collectAsState(initial = null)
+            Card {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onTrackStyle).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("軌跡樣式", fontWeight = FontWeight.SemiBold)
+                        Text(track?.let { t ->
+                            listOf(mapOf("line" to "實線", "feet" to "腳印", "dot" to "圓點", "heart" to "愛心", "img" to "自己的圖片")[t.kind] ?: "實線",
+                                listOf("折線", "少少圓", "很順")[t.smooth.coerceIn(0, 2)]).plus(if (t.fade) listOf("越早越淡") else emptyList()).joinToString(" · ")
+                        } ?: "", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                    }
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Molly.TextDim)
                 }
             }
 

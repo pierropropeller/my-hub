@@ -16,7 +16,6 @@ class AppContainer(context: Context) {
     val timeline = TimelineRepository(context, db, settings)
     val config = ConfigStore(context)
     val screenshots = ScreenshotRepository(context, db, config)
-    val notion = app.mollyhub.notion.NotionSync(context, db, config)
     val notionRestore = app.mollyhub.backup.NotionRestore(context, db, config)
     val notionNotifRestore = app.mollyhub.backup.NotionNotifRestore(context, db, config)
     val x = app.mollyhub.x.XRepository(context, db)
@@ -28,4 +27,8 @@ class AppContainer(context: Context) {
     val stepsImport = app.mollyhub.location.StepsImport(context, db)
     val butler = app.mollyhub.butler.Butler(context)
     val takeover = app.mollyhub.takeover.TakeoverEngine(context, db, settings)
+    val features = app.mollyhub.data.FeatureStore(context)
+    val notion = app.mollyhub.notion.NotionSync(context, db, config, features)
+    val ledger = app.mollyhub.ledger.LedgerRepository(context, db, features)
+    val ticker = app.mollyhub.ledger.Ticker(features)
 }

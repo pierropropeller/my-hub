@@ -36,7 +36,16 @@ class ScreenshotService : AccessibilityService() {
     private var foreground: String? = null
     private var lastIntervalShot = 0L
     private var ticker: Job? = null
-    private val container get() = (application as MollyHubApp).container
+    internal val container get() = (application as MollyHubApp).container
+    private var ledgerCapture: LedgerCapture? = null
+
+    /** Shows the 輔助截圖 bar for the 流水賬 inbox; the caller then opens the app. */
+    fun startLedgerCapture(pkg: String, label: String) {
+        ledgerCapture?.cancel()
+        ledgerCapture = LedgerCapture(this, scope, pkg, label) { grab() }.also { it.show() }
+    }
+
+    internal fun ledgerCaptureEnded(c: LedgerCapture) { if (ledgerCapture === c) ledgerCapture = null }
 
     override fun onServiceConnected() {
         instance = this
@@ -208,6 +217,7 @@ class ScreenshotService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        runCatching { ledgerCapture?.cancel() }
         ticker?.cancel()
         scope.cancel()
         super.onDestroy()

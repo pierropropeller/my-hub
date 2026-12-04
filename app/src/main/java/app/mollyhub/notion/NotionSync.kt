@@ -36,7 +36,7 @@ data class NotionStatus(val lastRunAt: Long? = null, val lastError: String? = nu
  * Notifications → one row each in the notifications database.
  * Screenshots → one page per day in the screenshots database, each screenshot an image block.
  */
-class NotionSync(private val context: Context, private val db: MollyDb, private val config: ConfigStore) {
+class NotionSync(private val context: Context, private val db: MollyDb, private val config: ConfigStore, private val features: app.mollyhub.data.FeatureStore) {
     private val mutex = Mutex()
     private val _status = MutableStateFlow(NotionStatus())
     val status = _status.asStateFlow()
@@ -69,7 +69,8 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
         val client = NotionClient(c.token.trim())
         val lines = mutableListOf<String>()
         runCatching { client.call("GET", "/users/me") }.onFailure { return@withContext "金鑰無效：${it.message}" }
-        listOf("通知資料庫" to c.notificationsDb, "截圖資料庫" to c.screenshotsDb).forEach { (label, link) ->
+        listOf("通知資料庫" to c.notificationsDb, "截圖資料庫" to c.screenshotsDb, "流水賬資料庫" to c.ledgerDb).forEach { (label, link) ->
+            if (label == "流水賬資料庫" && link.isBlank()) return@forEach
             if (link.isBlank()) { lines += "$label：未填"; return@forEach }
             val id = NotionClient.parseId(link)
             if (id == null) { lines += "$label：連結看不懂"; return@forEach }
@@ -89,6 +90,7 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
             val err = runCatching {
                 NotionClient.parseId(c.notificationsDb)?.let { pushed += pushNotifications(client, it) }
                 NotionClient.parseId(c.screenshotsDb)?.let { pushed += pushScreenshots(client, it) }
+                NotionClient.parseId(c.ledgerDb)?.let { pushed += pushLedger(client, it) }
             }.exceptionOrNull()
             if (err != null) Log.w("MollyHub", "Notion sync failed", err)
             NotionStatus(System.currentTimeMillis(), err?.message, pushed).also { _status.value = it }
@@ -200,6 +202,100 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
             }
         }
         return total
+    }
+
+    // ---- 流水賬 (one way: the phone overwrites; nothing is read back) ----
+
+    /** Property names found in the ledger database, by role. */
+    private data class LedgerProps(val title: String, val date: String?, val hkd: String?, val rmb: String?, val kind: String?, val kindMulti: Boolean, val method: String?)
+    private var ledgerProps: Pair<String, LedgerProps>? = null
+
+    private fun ledgerSchema(client: NotionClient, dbId: String): LedgerProps {
+        ledgerProps?.takeIf { it.first == dbId }?.let { return it.second }
+        val props = client.call("GET", "/databases/$dbId").getJSONObject("properties")
+        fun type(k: String) = props.optJSONObject(k)?.optString("type")
+        fun find(names: List<String>, types: Set<String>) = names.firstOrNull { it in props.keys().asSequence().toSet() && type(it) in types }
+        val keys = props.keys().asSequence().toList()
+        val title = keys.first { type(it) == "title" }
+        val p = LedgerProps(
+            title = title,
+            date = find(listOf("Date", "日期", "時間"), setOf("date")) ?: keys.firstOrNull { type(it) == "date" },
+            hkd = find(listOf("HKD", "港幣", "金額"), setOf("number")),
+            rmb = find(listOf("RMB", "CNY", "人民幣"), setOf("number")),
+            kind = find(listOf("Kind", "分類", "Category"), setOf("multi_select", "select")),
+            kindMulti = type(find(listOf("Kind", "分類", "Category"), setOf("multi_select", "select")) ?: "") == "multi_select",
+            method = find(listOf("Payment Method", "帳戶", "Account", "付款方式"), setOf("select")),
+        )
+        ledgerProps = dbId to p
+        return p
+    }
+
+    /** Spending is positive and income negative, like the rows 老大 typed by hand. */
+    private fun signed(e: app.mollyhub.ledger.LedgerEntryEntity, v: Double) = if (e.direction == app.mollyhub.ledger.LedgerEntryEntity.IN) -v else v
+
+    private fun ledgerProperties(e: app.mollyhub.ledger.LedgerEntryEntity, p: LedgerProps): JSONObject {
+        val foreign = e.currency != "HKD" && e.currency != "CNY"
+        val title = if (foreign) "${e.name}（${e.currency}${app.mollyhub.ledger.LedgerParse.fmtAmount(e.amount)} ≈）" else e.name
+        val o = JSONObject().put(p.title, JSONObject().put("title", NotionClient.richText(title.take(200))))
+        p.date?.let { o.put(it, JSONObject().put("date", JSONObject().put("start", Instant.ofEpochMilli(e.at).atZone(zone).format(dayFmt)))) }
+        p.hkd?.let { k -> o.put(k, JSONObject().put("number", e.hkdValue()?.let { v -> Math.round(signed(e, v) * 100) / 100.0 } ?: JSONObject.NULL)) }
+        p.rmb?.let { k -> o.put(k, JSONObject().put("number", if (e.currency == "CNY") Math.round(signed(e, e.amount) * 100) / 100.0 else JSONObject.NULL)) }
+        p.kind?.let { k ->
+            val cat = e.category?.replace(",", " ")?.take(100)
+            o.put(k, if (p.kindMulti) JSONObject().put("multi_select", JSONArray().apply { cat?.let { put(JSONObject().put("name", it)) } })
+                else JSONObject().put("select", cat?.let { JSONObject().put("name", it) } ?: JSONObject.NULL))
+        }
+        p.method?.let { k -> o.put(k, JSONObject().put("select", e.account?.let { JSONObject().put("name", it.replace(",", " ").take(100)) } ?: JSONObject.NULL)) }
+        return o
+    }
+
+    private suspend fun pushLedger(client: NotionClient, dbId: String): Int {
+        val dao = db.ledger()
+        var total = 0
+        var guard = 0
+        while (guard++ < 40) {
+            val batch = dao.needingNotion(50)
+            if (batch.isEmpty()) break
+            val p = ledgerSchema(client, dbId)
+            for (e in batch) {
+                if (e.deleted) {
+                    e.notionPageId?.let { runCatching { client.call("PATCH", "/pages/$it", JSONObject().put("archived", true)) } }
+                    dao.hardDelete(e.id)
+                    continue
+                }
+                val props = ledgerProperties(e, p)
+                val pageId = if (e.notionPageId != null) {
+                    runCatching { client.call("PATCH", "/pages/${e.notionPageId}", JSONObject().put("properties", props)); e.notionPageId }
+                        .recoverCatching { err ->
+                            // Deleted in Notion: phone is the original, so put it back as a new row.
+                            if (err is NotionException && (err.status == 404 || err.status == 400)) null else throw err
+                        }.getOrThrow()
+                        ?: createLedgerPage(client, dbId, props)
+                } else createLedgerPage(client, dbId, props)
+                dao.markSynced(e.id, pageId, maxOf(System.currentTimeMillis(), e.updatedAt))
+                total++
+            }
+        }
+        return total
+    }
+
+    private fun createLedgerPage(client: NotionClient, dbId: String, props: JSONObject): String =
+        client.call("POST", "/pages", JSONObject().put("parent", JSONObject().put("database_id", dbId)).put("properties", props)).getString("id")
+
+    /** Kind and Payment Method options of the ledger database, for 「從 Notion 讀取」. */
+    suspend fun ledgerOptions(): Pair<List<String>, List<String>>? = withContext(Dispatchers.IO) {
+        val c = config.notionNow()
+        val id = NotionClient.parseId(c.ledgerDb) ?: return@withContext null
+        if (c.token.isBlank()) return@withContext null
+        val props = NotionClient(c.token).call("GET", "/databases/$id").getJSONObject("properties")
+        fun options(k: String?): List<String> {
+            val o = k?.let { props.optJSONObject(it) } ?: return emptyList()
+            val arr = o.optJSONObject(o.optString("type"))?.optJSONArray("options") ?: return emptyList()
+            return List(arr.length()) { arr.getJSONObject(it).getString("name") }
+        }
+        ledgerProps = null
+        val p = ledgerSchema(NotionClient(c.token), id)
+        options(p.kind) to options(p.method)
     }
 
     /** Removes one screenshot's image block from Notion (used by 「兩邊都刪」). */
