@@ -201,10 +201,10 @@ private fun LedgerWeek(selected: LocalDate, week: List<LocalDate>, rows: List<Le
             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (sel) Molly.PinkContainer else Color.Transparent)
                 .clickable(enabled = !future) { onPick(d) }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(weekdays[i], fontSize = 11.sp, color = if (sel) Molly.OnPinkContainer else Molly.TextDim)
-                Text("${d.dayOfMonth}", fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                Text(weekdays[i], fontSize = 11.sp, lineHeight = 14.sp, color = if (sel) Molly.OnPinkContainer else Molly.TextDim)
+                Text("${d.dayOfMonth}", fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold,
                     color = when { sel -> Molly.OnPinkContainer; future -> Molly.Outline; d == today -> Molly.Pink; else -> Molly.Text })
-                Text(amt, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.height(12.dp),
+                Text(amt.ifEmpty { " " }, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
                     color = if (amt.startsWith("+")) LedgerColors.Green else if (sel) Color(0xFFFFB0D0) else LedgerColors.Muted)
             }
         }
@@ -294,6 +294,7 @@ private fun BannerChip(text: String, onClick: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Banner(
     p: Period, view: String, rows: List<LedgerEntryEntity>, cfg: LedgerConfig, quotes: Map<String, app.mollyhub.ledger.Quote>, idx: Int,
@@ -304,9 +305,9 @@ private fun Banner(
     val inn = vals.filter { it.second > 0 }.sumOf { it.second }
     val net = inn - out
     val netColor = if (net > 0) LedgerColors.Green else Molly.OnPinkContainer
-    Column(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp))
+    Column(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(20.dp))
         .background(Brush.linearGradient(listOf(Color(0xFF3B1027), Color(0xFF1A1218)), start = Offset(0f, 0f), end = Offset(900f, 700f)))
-        .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        .padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BannerChip(if (view == "net") "淨額" else "性質", onView)
             BannerChip(p.label, onPeriod)
@@ -330,16 +331,16 @@ private fun Banner(
             val maxBar = bars.maxOfOrNull { maxOf(it.first, it.second) }?.takeIf { it > 0 } ?: 1.0
             Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (net == 0.0) "±HK$0" else hkdShort(net), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = netColor, lineHeight = 26.sp)
-                    Text("支出 ${money(out)} · 收入 ${money(inn)}", fontSize = 11.sp, color = Molly.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (net == 0.0) "±HK$0" else hkdShort(net), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = netColor, lineHeight = 32.sp, maxLines = 1)
+                    Text("支出 ${money(out)} · 收入 ${money(inn)}", fontSize = 12.sp, lineHeight = 16.sp, color = Molly.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     bars.forEach { (up, down) ->
-                        Column(Modifier.width(5.dp).height(40.dp)) {
+                        Column(Modifier.width(5.dp).height(52.dp)) {
                             Spacer(Modifier.weight(1f))
-                            Box(Modifier.fillMaxWidth().height((up / maxBar * 18).dp).clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)).background(LedgerColors.Green))
+                            Box(Modifier.fillMaxWidth().height((up / maxBar * 24).dp).clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)).background(LedgerColors.Green))
                             Box(Modifier.fillMaxWidth().height(1.dp).background(LedgerColors.Chip))
-                            Box(Modifier.fillMaxWidth().height((down / maxBar * 18).dp).clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp)).background(Molly.Pink))
+                            Box(Modifier.fillMaxWidth().height((down / maxBar * 24).dp).clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp)).background(Molly.Pink))
                             Spacer(Modifier.weight(1f))
                         }
                     }
@@ -361,12 +362,12 @@ private fun Banner(
                     Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         top.forEach { (n, v) -> Box(Modifier.weight(v.toFloat()).fillMaxHeight().background(catColor(n))) }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        top.take(4).forEach { (n, v) ->
+                    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        top.forEach { (n, v) ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(catColor(n)))
-                                Text(n, fontSize = 11.sp, color = Molly.TextDim, maxLines = 1)
-                                Text(kShort(v), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(n, fontSize = 11.sp, lineHeight = 14.sp, color = Molly.TextDim, maxLines = 1)
+                                Text(kShort(v), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }

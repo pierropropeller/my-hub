@@ -70,7 +70,7 @@ class LedgerFeaturesTest {
     @Test fun autoClearNextSkipsWeekend() {
         val zone = ZoneId.of("Asia/Hong_Kong")
         val cfg = AutoClearConfig(rules = listOf(
-            AutoClearRule("a", "12:30", (1..5).toSet(), AutoClearRule.SCOPE_TAGGED),
+            AutoClearRule("a", "12:30", (1..5).toSet(), AutoClearRule.SCOPE_APPS, apps = setOf("x")),
             AutoClearRule("b", "06:00", (1..7).toSet(), AutoClearRule.SCOPE_CHAT),
         ))
         // Friday 2026-12-04 13:00 → next is Saturday 06:00 (chat only).

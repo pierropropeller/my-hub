@@ -71,8 +71,7 @@ fun daysLabel(days: Set<Int>): String = when (days) {
 
 fun scopeLabel(scope: String) = when (scope) {
     AutoClearRule.SCOPE_ALL -> "全部通知"
-    AutoClearRule.SCOPE_CHAT -> "聊天類"
-    else -> "標了「定時清除」的"
+    else -> "自選 app"
 }
 
 /** One line for 通知設定 and the banner: when the next clearing happens and what it covers. */
@@ -88,7 +87,7 @@ fun autoClearSummary(cfg: AutoClearConfig, chatCount: Int): String {
         when (r.scope) {
             AutoClearRule.SCOPE_ALL -> "全部通知"
             AutoClearRule.SCOPE_CHAT -> "$chatCount 個聊天 app"
-            else -> "${cfg.tagged.size} 個標了定時清除的 app"
+            else -> "${r.apps.size} 個 app"
         }
     }
     return "下次：$day ${at.toLocalTime()} · 清除 $what"
@@ -108,6 +107,7 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
     var picking by remember { mutableStateOf(false) }
     var timeFor by remember { mutableStateOf<String?>(null) } // rule id, or "new"
     val s = cfg ?: return
+    LaunchedEffect(Unit) { AutoClear.migrate(context) }
     LaunchedEffect(s) { AutoClear.schedule(context) }
     fun update(f: (AutoClearConfig) -> AutoClearConfig) { scope.launch { c.features.updateAutoClear(f) } }
     fun updateRule(id: String, f: (AutoClearRule) -> AutoClearRule) = update { cur -> cur.copy(rules = cur.rules.map { if (it.id == id) f(it) else it }) }
@@ -131,8 +131,9 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                     Text(when (r.scope) {
                         AutoClearRule.SCOPE_ALL -> "全部通知"
                         AutoClearRule.SCOPE_CHAT -> "聊天類 app · ${chat.size} 個"
-                        else -> "標了「定時清除」的 app · ${s.tagged.size} 個"
-                    }, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                        else -> if (r.apps.isEmpty()) "還沒選 app" else r.apps.take(3).joinToString("、") { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) } +
+                            if (r.apps.size > 3) " 等 ${r.apps.size} 個" else ""
+                    }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                 }
                 Switch(r.enabled, { v -> updateRule(r.id) { it.copy(enabled = v) } })
             }
@@ -158,8 +159,8 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(AutoClearRule.SCOPE_ALL, AutoClearRule.SCOPE_CHAT, AutoClearRule.SCOPE_TAGGED).forEach { sc ->
-                        val on = sc == sel.scope
+                    listOf(AutoClearRule.SCOPE_ALL, AutoClearRule.SCOPE_APPS).forEach { sc ->
+                        val on = sc == sel.scope || (sc == AutoClearRule.SCOPE_APPS && sel.scope == AutoClearRule.SCOPE_CHAT)
                         Text(scopeLabel(sc), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
                             color = if (on) Color(0xFF2A0A1A) else Molly.TextDim,
                             modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Molly.Pink else Color.Transparent)
@@ -167,25 +168,25 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                                 .clickable { updateRule(sel.id) { it.copy(scope = sc) } }.padding(horizontal = 14.dp, vertical = 8.dp))
                     }
                 }
-                val list = when (sel.scope) { AutoClearRule.SCOPE_CHAT -> chat; AutoClearRule.SCOPE_TAGGED -> s.tagged; else -> emptySet() }
+                val list = when (sel.scope) { AutoClearRule.SCOPE_ALL -> emptySet(); AutoClearRule.SCOPE_CHAT -> chat; else -> sel.apps }
                 if (sel.scope != AutoClearRule.SCOPE_ALL) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     list.sortedBy { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) }.forEach { p ->
                         Row(Modifier.clip(RoundedCornerShape(16.dp)).background(Molly.SurfaceHigh).padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AppIcon(p, 20.dp)
                             Text(labels[p] ?: app.mollyhub.ui.common.appLabel(context, p), style = MaterialTheme.typography.bodySmall)
-                            if (sel.scope == AutoClearRule.SCOPE_TAGGED) Icon(Icons.Outlined.Close, "移除", tint = Molly.TextDim,
-                                modifier = Modifier.size(16.dp).clickable { update { it.copy(tagged = it.tagged - p) } })
+                            if (sel.scope == AutoClearRule.SCOPE_APPS) Icon(Icons.Outlined.Close, "移除", tint = Molly.TextDim,
+                                modifier = Modifier.size(16.dp).clickable { updateRule(sel.id) { it.copy(apps = it.apps - p) } })
                         }
                     }
-                    if (sel.scope == AutoClearRule.SCOPE_TAGGED) Text("＋ 加 app", color = Molly.Pink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+                    if (sel.scope == AutoClearRule.SCOPE_APPS) Text("＋ 加 app", color = Molly.Pink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF6E5263), RoundedCornerShape(16.dp))
                             .clickable { picking = true }.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
                 Text(when (sel.scope) {
                     AutoClearRule.SCOPE_ALL -> "通知欄裡可以清走的全部清走（常駐通知、音樂播放這類不會動）。"
-                    AutoClearRule.SCOPE_CHAT -> "跟通知分類「聊天」走：在通知分類把 app 移進或移出「聊天」就會改。"
-                    else -> "在任何通知的詳情裡打開「定時清除」，就會加進這張清單。所有「標了定時清除的」時間共用同一張清單。"
+                    AutoClearRule.SCOPE_CHAT -> "正在轉成自選 app…"
+                    else -> "每個時間各自一張清單，想清甚麼就加甚麼。也可以在通知詳情裡的「定時清除」勾選要放進哪個時間。"
                 }, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { timeFor = sel.id }) { Text("改時間") }
@@ -199,7 +200,9 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
         FootNote("只會清走通知欄，通知頁、Notion 和管家都照樣看得到。手機要開著「通知存取」才能清。")
     }
 
-    if (picking) AppPickerSheet("標了定時清除的 app", s.tagged, onDismiss = { picking = false }) { set -> update { it.copy(tagged = set) }; picking = false }
+    if (picking && sel != null) AppPickerSheet("${sel.time} 清除的 app", sel.apps, onDismiss = { picking = false }) { set ->
+        updateRule(sel.id) { it.copy(scope = AutoClearRule.SCOPE_APPS, apps = set) }; picking = false
+    }
 
     timeFor?.let { forId ->
         val cur = s.rules.firstOrNull { it.id == forId }
@@ -212,7 +215,7 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                     val t = "%02d:%02d".format(st.hour, st.minute)
                     if (cur == null) {
                         val id = System.currentTimeMillis().toString(36)
-                        update { it.copy(rules = it.rules + AutoClearRule(id, t, (1..7).toSet(), AutoClearRule.SCOPE_TAGGED)) }
+                        update { it.copy(rules = it.rules + AutoClearRule(id, t, (1..7).toSet(), AutoClearRule.SCOPE_APPS)) }
                         selId = id
                     } else updateRule(cur.id) { it.copy(time = t) }
                     timeFor = null

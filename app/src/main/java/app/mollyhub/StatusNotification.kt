@@ -18,6 +18,9 @@ object StatusNotification {
 
     @Volatile private var hub: String? = null
     @Volatile private var tracker: String? = null
+    /** Whether each part is fine; only parts that are on but not fine show their text. */
+    @Volatile private var hubOk = true
+    @Volatile private var trackerOk = true
     /** A quote to show instead of the status (status moves to the small header). */
     @Volatile var quote: String? = null
     /** "今日 6,482 步" while walking; takes priority over the quote. */
@@ -34,10 +37,10 @@ object StatusNotification {
     }
 
     /** Sets the MCP server's part (null when it stops) and returns the notification to post. */
-    fun hub(context: Context, text: String?): Notification { hub = text; return build(context) }
+    fun hub(context: Context, text: String?, ok: Boolean = true): Notification { hub = text; hubOk = ok; return build(context) }
 
     /** Sets the tracker's part (null when it stops) and returns the notification to post. */
-    fun tracker(context: Context, text: String?): Notification { tracker = text; return build(context) }
+    fun tracker(context: Context, text: String?, ok: Boolean = true): Notification { tracker = text; trackerOk = ok; return build(context) }
 
     /** Re-posts after a part changed, but only while something is still running. */
     fun refresh(context: Context) {
@@ -46,7 +49,9 @@ object StatusNotification {
     }
 
     private fun build(context: Context): Notification {
-        val status = listOfNotNull(hub, tracker).joinToString(" · ").ifEmpty { "啟動中…" }
+        // Running fine needs no words; only something switched on but not working is shown.
+        val problems = listOfNotNull(hub?.takeIf { !hubOk }, tracker?.takeIf { !trackerOk })
+        val status = problems.joinToString(" · ").ifEmpty { null }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_hub)
@@ -56,10 +61,10 @@ object StatusNotification {
         val q = quote
         val walk = steps
         if (walk != null) {
-            b.setContentTitle(walk).setContentText("走路中").setSubText(status)
+            b.setContentTitle(walk).setContentText(status ?: "走路中")
         } else if (q == null) {
-            b.setContentTitle("MollyHub").setContentText(status)
-                .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(hub, tracker).joinToString("\n").ifEmpty { status }))
+            b.setContentTitle("MollyHub")
+            if (status != null) b.setContentText(status).setStyle(Notification.BigTextStyle().bigText(problems.joinToString("\n")))
         } else {
             val next = PendingIntent.getBroadcast(context, 1, Intent(context, app.mollyhub.quotes.QuoteReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
             b.setContentText(q).setSubText(status)
