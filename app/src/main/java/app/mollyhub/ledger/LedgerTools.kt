@@ -275,6 +275,16 @@ class LedgerTools(
             dao.deleteRule(a.getLong("id")); ToolResult.json(JSONObject().put("ok", true))
         },
 
+        Tool("ledger_backfill", "Backfill ledger from past notifications",
+            "Runs notifications already stored on the phone (from source apps / the 收付款 takeover channel) through the 記賬規則, " +
+                "as if they had just arrived. Already-recorded ones are skipped. Use after adding or fixing rules to catch up older payments; " +
+                "money-like ones no rule reads go to 未分類.",
+            schema(arrayOf("since" to str("開始時間（預設 30 天前）")), emptyList())) { a ->
+            val from = parseTime(a.optString("since").ifBlank { null }, System.currentTimeMillis() - 30L * 86_400_000)
+            val r = repo.backfill(from)
+            ToolResult.json(JSONObject().put("notifications_checked", r.seen).put("entries_added", r.added).put("unmatched_added", r.pending))
+        },
+
         Tool("ledger_inbox_list", "List ledger screenshot inbox",
             "Screenshots of bank / wallet transaction lists waiting to be read (截圖收件匣). Read each with ledger_inbox_get, compare with " +
                 "ledger_list around those dates to skip what's already recorded, add the rest with ledger_add(inbox_id=…), then ledger_inbox_done.",

@@ -117,13 +117,29 @@ object TrackPainter {
             } else if (style.kind == "line") {
                 line.strokeWidth = 4f * dp
                 if (!style.fade) { line.alpha = 255; c.drawPath(pathOf(pts), line) }
-                else for (i in 0 until pts.size - 1) {
-                    line.alpha = alpha(style, pts[i].t)
-                    c.drawLine(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, line)
+                else fadeRuns(pts, style).forEach { (a, run) ->
+                    // One path per alpha step: drawing each tiny segment on its own stacks the round caps
+                    // where they overlap, so a smoothed line came out almost opaque.
+                    line.alpha = a
+                    c.drawPath(pathOf(run), line)
                 }
             }
         }
         if (style.kind != "line") drawStamps(c, smoothed.filter { !it.second }.map { it.first }, style, dp)
+    }
+
+    /** Consecutive points grouped by fade step (16 steps); runs share their end point so the line stays joined. */
+    fun fadeRuns(pts: List<TrackPt>, style: TrackStyle): List<Pair<Int, List<TrackPt>>> {
+        val out = mutableListOf<Pair<Int, List<TrackPt>>>()
+        var start = 0
+        fun step(i: Int) = alpha(style, pts[i].t) / 16
+        for (i in 1 until pts.size) {
+            if (i == pts.size - 1 || step(i) != step(start)) {
+                out += alpha(style, pts[(start + i) / 2].t) to pts.subList(start, i + 1)
+                start = i
+            }
+        }
+        return out
     }
 
     private fun pathOf(pts: List<TrackPt>) = Path().apply { moveTo(pts[0].x, pts[0].y); for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y) }

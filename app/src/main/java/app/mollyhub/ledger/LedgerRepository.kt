@@ -76,6 +76,24 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
         }
     }
 
+    data class Backfill(val seen: Int, val added: Int, val pending: Int)
+
+    /**
+     * Runs notifications already on the phone since [from] through the rules, as if they had just come in.
+     * Ones already recorded (or already in 未分類) are skipped, so running it twice adds nothing.
+     */
+    suspend fun backfill(from: Long, to: Long = System.currentTimeMillis()): Backfill {
+        val cfg = features.ledgerNow()
+        val pkgs = sourceApps(cfg).toList()
+        val beforeE = dao.count(); val beforeP = dao.pendingCount()
+        val notifs = buildList {
+            if (pkgs.isNotEmpty()) addAll(db.notifications().forPackages(pkgs, from, to))
+            if (cfg.takeoverPay) addAll(db.notifications().forChannel("pay", from, to))
+        }.distinctBy { it.id }.sortedBy { it.postedAt }
+        notifs.forEach { runCatching { onNotification(it) } }
+        return Backfill(notifs.size, dao.count() - beforeE, dao.pendingCount() - beforeP)
+    }
+
     /** Same amount and name within 3 minutes (an app posting twice, or an update). */
     private suspend fun isDuplicate(at: Long, amount: Double, name: String): Boolean =
         dao.sameAmount(at - 180_000, at + 180_000, amount).any { it.name == name }

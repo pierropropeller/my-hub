@@ -85,6 +85,9 @@ fun formatDuration(ms: Long): String {
     }
 }
 
+/** For the per-app chips: from 2 hours on, whole hours only (2 小時 1 分 → 2 小時). */
+fun formatDurationChip(ms: Long): String = if (ms >= 2 * 3_600_000L) "${ms / 3_600_000L} 小時" else formatDuration(ms)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
@@ -153,7 +156,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
                     ) {
                         AppIcon(a.packageName, size = 20.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("${a.label} ${formatDuration(a.ms)}", style = MaterialTheme.typography.labelMedium)
+                        Text("${a.label} ${formatDurationChip(a.ms)}", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

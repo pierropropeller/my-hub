@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.ShowChart
@@ -81,6 +82,8 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
     var picking by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var notionMsg by remember { mutableStateOf<String?>(null) }
+    var backfilling by remember { mutableStateOf(false) }
+    var backfillMsg by remember { mutableStateOf<String?>(null) }
     val s = cfg ?: return
     fun update(f: (LedgerConfig) -> LedgerConfig) { scope.launch { c.features.updateLedger(f) } }
     val finance = cats.firstOrNull { it.systemKey == "finance" }
@@ -126,11 +129,35 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
         NavRow(Icons.Outlined.AccountBalanceWallet, "我的帳戶", s.accounts.filter { it.mine }.joinToString("、") { it.name } + " · 自己帳戶之間轉帳記為內部轉帳") { editing = "accounts" }
         NavRow(Icons.Outlined.ShowChart, "行情代號", s.tickers.joinToString("、").ifEmpty { "不顯示" } + " · 顯示在流水賬上方") { editing = "tickers" }
         NavRow(Icons.Outlined.Inbox, "未分類收付款", "沒規則的收付款通知") { onOpen("ledger/pending") }
+        NavRow(Icons.Outlined.History, "從過去的通知補記", backfillMsg ?: "把手機上已有的收付款通知跑一次規則，已記過的不會重複") { backfilling = true }
         FootNote("非港幣支出先記為「待結算」，等銀行出港幣金額後由管家或你補上。Notion 流水賬資料庫在「設定 › 同步與備份」，只會由手機寫過去，不會讀回來。")
         notionMsg?.let { FootNote(it) }
     }
 
     if (picking) AppPickerSheet("加入記賬來源", s.extraApps, onDismiss = { picking = false }) { set -> update { it.copy(extraApps = set) }; picking = false }
+
+    if (backfilling) {
+        var days by remember { mutableStateOf(30) }
+        var running by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { if (!running) backfilling = false }, title = { Text("從過去的通知補記") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("用現在的記賬規則重新讀一次手機上的舊通知。對上規則的記成流水賬，像收付款但沒規則的放進「未分類收付款」。",
+                    style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                PickChips(listOf(7 to "近 7 天", 30 to "近 1 個月", 90 to "近 3 個月", 0 to "全部"), days) { days = it }
+                if (running) Text("補記中…", color = Molly.Pink)
+            }
+        }, confirmButton = {
+            TextButton(enabled = !running, onClick = {
+                running = true
+                scope.launch {
+                    val from = if (days == 0) 0L else System.currentTimeMillis() - days * 86_400_000L
+                    val r = c.ledger.backfill(from)
+                    backfillMsg = "看了 ${r.seen} 條通知：記了 ${r.added} 筆，${r.pending} 條放進未分類"
+                    running = false; backfilling = false
+                }
+            }) { Text("開始") }
+        }, dismissButton = { TextButton(enabled = !running, onClick = { backfilling = false }) { Text("取消") } })
+    }
 
     when (editing) {
         "cats" -> ListEditor("分類", s.categories, onDismiss = { editing = null }, onNotion = {
