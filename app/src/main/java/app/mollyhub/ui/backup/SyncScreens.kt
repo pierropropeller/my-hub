@@ -206,39 +206,48 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
     val appScope = (LocalContext.current.applicationContext as MollyHubApp).appScope
     val st by c.notionNotifRestore.state.collectAsState()
     val shots by c.notionRestore.status.collectAsState()
-    var range by remember { mutableStateOf("all") }
+    var range by remember { mutableStateOf(st.range ?: "all") }
     var missingShots by remember { mutableStateOf<List<Long>?>(null) }
     var wantNotifs by remember { mutableStateOf(true) }
     var wantShots by remember { mutableStateOf(true) }
     var queuedShots by remember { mutableStateOf(0) }
-    LaunchedEffect(range) {
-        c.notionNotifRestore.reset()
-        missingShots = c.notionNotifRestore.missingShotIds()
+    // Screenshots are checked on the phone alone (each one remembers its Notion block); notifications need
+    // reading the whole Notion database, so that only runs when asked.
+    LaunchedEffect(Unit) { missingShots = c.notionNotifRestore.missingShotIds() }
+    fun compare() {
         val since = when (range) { "m1" -> 30L; "m3" -> 91L; else -> null }?.let { System.currentTimeMillis() - it * 86_400_000L }
-        appScope.launch { c.notionNotifRestore.scan(since) }
+        appScope.launch { c.notionNotifRestore.scan(since, range) }
     }
+    val compared = st.range == range && (st.checkedAt != null || st.running || st.error != null || st.added >= 0)
 
     SubPage("從 Notion 取回", onBack) {
         FootNote("把 Notion 裡有、手機上沒有的記錄下載回來。已經有的會自動略過，不會重複。")
         Label("範圍")
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("all" to "全部", "m3" to "近 3 個月", "m1" to "近 1 個月").forEach { (k, label) ->
-                FilterChip(selected = range == k, onClick = { if (!st.running) range = k }, label = { Text(label) })
+                FilterChip(selected = range == k, onClick = { if (!st.running) { range = k; c.notionNotifRestore.reset() } }, label = { Text(label) })
             }
         }
-        Label("比對結果")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Label("比對結果") }
+            TextButton(enabled = !st.running, onClick = { compare() }, modifier = Modifier.padding(end = 8.dp)) {
+                Text(if (compared) "重新比對" else "比對 Notion")
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = wantNotifs, onCheckedChange = { wantNotifs = it })
             Column(Modifier.weight(1f)) {
                 Text("通知記錄", fontWeight = FontWeight.Bold)
                 Text(when {
+                    !compared -> "要讀一遍 Notion 才知道，按右上「比對 Notion」"
                     st.error != null -> "讀不到：${st.error}"
                     st.running -> "比對中… 已看過 ${"%,d".format(st.scanned)} 條"
                     st.added >= 0 -> "已取回 ${"%,d".format(st.added)} 條"
-                    else -> "Notion ${"%,d".format(st.scanned)} 條 · 手機已有 ${"%,d".format(st.scanned - st.missing)} 條"
+                    else -> "Notion ${"%,d".format(st.scanned)} 條 · 手機已有 ${"%,d".format(st.scanned - st.missing)} 條" +
+                        (st.checkedAt?.let { " · " + java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toString().take(5) + " 比對" } ?: "")
                 }, style = MaterialTheme.typography.bodySmall, color = if (st.error != null) Molly.Warn else Molly.TextDim)
             }
-            Text("+${"%,d".format(st.missing)}", color = Molly.Pink, fontWeight = FontWeight.ExtraBold)
+            Text(if (compared) "+${"%,d".format(st.missing)}" else "—", color = Molly.Pink, fontWeight = FontWeight.ExtraBold)
         }
         if (st.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         Divider(false)
@@ -257,7 +266,7 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
             Text("+$ms", color = Molly.Pink, fontWeight = FontWeight.ExtraBold)
         }
         FootNote("取回的通知會按現在的分類規則重新歸類。Notion 沒有存 package 名，會用 App 名稱對回；對不上的放進「未分類」。")
-        val total = (if (wantNotifs) st.missing else 0) + (if (wantShots) ms else 0)
+        val total = (if (wantNotifs && compared) st.missing else 0) + (if (wantShots) ms else 0)
         Spacer(Modifier.height(8.dp))
         Button(
             enabled = !st.running && total > 0,

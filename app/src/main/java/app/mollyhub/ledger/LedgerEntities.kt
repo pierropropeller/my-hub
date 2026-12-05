@@ -160,6 +160,7 @@ interface LedgerDao {
     suspend fun markSynced(id: Long, pageId: String?, at: Long)
     @Query("DELETE FROM ledger_entries WHERE id = :id") suspend fun hardDelete(id: Long)
     @Query("SELECT COUNT(*) FROM ledger_entries WHERE deleted = 0") suspend fun count(): Int
+    @Query("SELECT COUNT(*) FROM ledger_pending") suspend fun pendingCount(): Int
 
     @Insert suspend fun insertRule(r: LedgerRuleEntity): Long
     @Update suspend fun updateRule(r: LedgerRuleEntity)

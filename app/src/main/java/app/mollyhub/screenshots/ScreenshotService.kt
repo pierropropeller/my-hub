@@ -191,6 +191,10 @@ class ScreenshotService : AccessibilityService() {
         val pkg = foreground ?: return
         if (pkg !in cfg.intervalApps) return
         if (!getSystemService(PowerManager::class.java).isInteractive) return
+        // Locked, or the charging screensaver (a big clock) is up: the app is still "in front" as far as
+        // window events go, but what's on screen isn't it.
+        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+        if (runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() != pkg) return
         val now = System.currentTimeMillis()
         if (now - lastIntervalShot < cfg.intervalMinutes * 60_000L) return
         lastIntervalShot = now
@@ -200,6 +204,7 @@ class ScreenshotService : AccessibilityService() {
     fun capture(trigger: String) {
         val pkg = foreground
         scope.launch {
+            if (trigger != "manual" && getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return@launch
             val shot = grab() ?: return@launch
             if (trigger == "interval") {
                 val sig = FrameCompare.signature(shot.first)

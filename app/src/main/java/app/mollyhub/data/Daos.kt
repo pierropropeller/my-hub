@@ -22,6 +22,11 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE packageName = :pkg AND postedAt >= :since ORDER BY postedAt DESC LIMIT 50")
     suspend fun recentForPackage(pkg: String, since: Long): List<NotificationEntity>
 
+    @Query("SELECT * FROM notifications WHERE postedAt >= :from AND postedAt < :to AND packageName IN (:pkgs) ORDER BY postedAt, id")
+    suspend fun forPackages(pkgs: List<String>, from: Long, to: Long): List<NotificationEntity>
+    @Query("SELECT * FROM notifications WHERE postedAt >= :from AND postedAt < :to AND takeoverChannel = :channel ORDER BY postedAt, id")
+    suspend fun forChannel(channel: String, from: Long, to: Long): List<NotificationEntity>
+
     @Query("SELECT * FROM notifications WHERE postedAt >= :from AND postedAt < :to ORDER BY postedAt DESC, id DESC")
     fun observeRange(from: Long, to: Long): Flow<List<NotificationEntity>>
 

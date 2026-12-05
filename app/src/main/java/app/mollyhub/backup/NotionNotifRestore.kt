@@ -27,6 +27,9 @@ data class NotifRestoreState(
     val missing: Int = 0,
     val added: Int = -1,
     val error: String? = null,
+    /** When the last comparison finished; null = never compared (or range changed). */
+    val checkedAt: Long? = null,
+    val range: String? = null,
 )
 
 /**
@@ -46,9 +49,9 @@ class NotionNotifRestore(private val context: Context, private val db: MollyDb, 
     }
 
     /** Looks through Notion (from [since], or everything) and remembers what's missing; nothing is written yet. */
-    suspend fun scan(since: Long?): NotifRestoreState = mutex.withLock {
+    suspend fun scan(since: Long?, range: String? = null): NotifRestoreState = mutex.withLock {
         withContext(Dispatchers.IO) {
-            _state.value = NotifRestoreState(running = true)
+            _state.value = NotifRestoreState(running = true, range = range)
             try {
                 val n = config.notionNow()
                 require(n.token.isNotBlank()) { "還沒連接 Notion" }
@@ -89,13 +92,13 @@ class NotionNotifRestore(private val context: Context, private val db: MollyDb, 
                             contentHash = "notion:${page.optString("id")}", notionSyncedAt = System.currentTimeMillis(),
                         )
                     }
-                    _state.value = NotifRestoreState(running = true, scanned = scanned, missing = found.size)
+                    _state.value = NotifRestoreState(running = true, scanned = scanned, missing = found.size, range = range)
                     cursor = if (res.optBoolean("has_more")) res.optString("next_cursor").ifEmpty { null } else null
                 } while (cursor != null)
                 pending = found
-                NotifRestoreState(scanned = scanned, missing = found.size).also { _state.value = it }
+                NotifRestoreState(scanned = scanned, missing = found.size, checkedAt = System.currentTimeMillis(), range = range).also { _state.value = it }
             } catch (e: Exception) {
-                NotifRestoreState(error = e.message ?: e.toString()).also { _state.value = it }
+                NotifRestoreState(error = e.message ?: e.toString(), range = range).also { _state.value = it }
             }
         }
     }

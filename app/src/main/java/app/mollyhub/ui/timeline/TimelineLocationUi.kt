@@ -118,7 +118,7 @@ fun MapBanner(loc: DayLocation?, onOpen: () -> Unit, onSetup: () -> Unit) {
         Box(Modifier.fillMaxSize().clickable(onClick = onOpen))
         Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (cfg.steps || loc.day.totalSteps > 0) Chip("%,d 步".format(loc.day.totalSteps), Molly.OnPinkContainer, Icons.AutoMirrored.Outlined.DirectionsWalk)
-            Chip("${km(loc.day.distanceM)} · ${loc.stays.size} 個地點", Molly.Text, null)
+            Chip("${km(loc.day.distanceM)} · ${distinctPlaces(loc.stays)} 個地點", Molly.Text, null)
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(chipBg), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.OpenInFull, "展開地圖", tint = Molly.Text, modifier = Modifier.size(15.dp))
@@ -338,4 +338,17 @@ private fun StopRow(n: Int, st: NamedStay, still: Boolean, onRename: () -> Unit)
         }
         Text(formatDuration((if (still) System.currentTimeMillis() else st.stay.end) - st.stay.start), color = Color(0xFFFFB0D0), style = MaterialTheme.typography.labelLarge)
     }
+}
+
+/** Places visited, counting a place you went back to (家, 公司…) once: same saved place, or within 120 m. */
+internal fun distinctPlaces(stays: List<app.mollyhub.location.NamedStay>): Int {
+    val seen = mutableListOf<app.mollyhub.location.NamedStay>()
+    for (st in stays) {
+        val dup = seen.any { o ->
+            (st.place != null && o.place?.id == st.place.id) ||
+                app.mollyhub.location.DayAnalysis.distance(o.stay.lat, o.stay.lng, st.stay.lat, st.stay.lng) < 120.0
+        }
+        if (!dup) seen += st
+    }
+    return seen.size
 }

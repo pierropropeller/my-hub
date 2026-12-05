@@ -90,6 +90,20 @@ class LedgerFeaturesTest {
         assertEquals(pts, TrackPainter.chaikin(pts, 0))
     }
 
+    @Test fun fadeRunsCoverLineOnce() {
+        val pts = (0..200).map { TrackPt(it.toFloat(), 0f, it / 200f) }
+        val runs = TrackPainter.fadeRuns(pts, app.mollyhub.data.TrackStyle(fade = true))
+        assertTrue(runs.size in 10..20)
+        assertEquals(pts.first(), runs.first().second.first()); assertEquals(pts.last(), runs.last().second.last())
+        assertTrue(runs.first().first < 80 && runs.last().first > 230)
+        for (i in 1 until runs.size) assertEquals(runs[i - 1].second.last(), runs[i].second.first())
+    }
+
+    @Test fun appChipHoursOnlyFromTwoHours() {
+        assertEquals("2 小時", app.mollyhub.ui.timeline.formatDurationChip(2 * 3_600_000L + 60_000))
+        assertEquals("1 小時 59 分", app.mollyhub.ui.timeline.formatDurationChip(119 * 60_000L))
+    }
+
     // ---- long screenshot stitching ----
 
     private val b = Stitch.BANDS
