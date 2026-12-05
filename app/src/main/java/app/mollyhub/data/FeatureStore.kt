@@ -138,6 +138,16 @@ class FeatureStore(private val context: Context) {
         .put("appAccounts", JSONObject().apply { c.appAccounts.forEach { (k, v) -> put(k, v) } })
         .put("tickers", JSONArray(c.tickers)).toString()
 
+    /** 流水賬 / 定時清除 / 軌跡樣式 settings as stored, for the .mhub backup. */
+    suspend fun exportRaw(): JSONObject {
+        val p = context.featureStore.data.first()
+        return JSONObject().apply { listOf(K.ledger, K.autoClear, K.track).forEach { k -> p[k]?.let { put(k.name, it) } } }
+    }
+
+    suspend fun importRaw(o: JSONObject) = context.featureStore.edit { p ->
+        listOf(K.ledger, K.autoClear, K.track).forEach { k -> o.optString(k.name).takeIf { it.isNotBlank() }?.let { p[k] = it } }
+    }
+
     val ledger: Flow<LedgerConfig> = context.featureStore.data.map(::ledgerFrom)
     suspend fun ledgerNow() = ledger.first()
     suspend fun updateLedger(f: (LedgerConfig) -> LedgerConfig) = context.featureStore.edit { it[K.ledger] = ledgerJson(f(ledgerFrom(it))) }

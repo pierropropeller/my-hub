@@ -119,6 +119,31 @@ class LedgerFeaturesTest {
         }
     }
 
+    @Test fun ledgerBackupRoundTrips() {
+        val e = app.mollyhub.ledger.LedgerEntryEntity(id = 3, at = 1000, name = "7-Eleven", amount = 12.5, category = "Snacks", account = "Mox",
+            notificationId = 9, notionPageId = "p1", createdAt = 1, updatedAt = 2)
+        assertEquals(e, app.mollyhub.ledger.LedgerBackup.entry(app.mollyhub.ledger.LedgerBackup.entry(e)))
+        assertEquals(mox, app.mollyhub.ledger.LedgerBackup.rule(app.mollyhub.ledger.LedgerBackup.rule(mox)))
+    }
+
+    @Test fun notionRowReadsBack() {
+        fun props(title: String, hkd: Double?) = org.json.JSONObject("""{
+            "Name":{"type":"title","title":[{"plain_text":"$title"}]},
+            "Date":{"type":"date","date":{"start":"2026-12-03"}},
+            "HKD":{"type":"number","number":${hkd ?: "null"}},
+            "RMB":{"type":"number","number":null},
+            "Kind":{"type":"multi_select","multi_select":[{"name":"課金"}]},
+            "Payment Method":{"type":"select","select":{"name":"Mox"}}}""")
+        val zone = ZoneId.of("Asia/Hong_Kong")
+        val spend = app.mollyhub.ledger.LedgerBackup.fromNotion("pg", props("Google 課金（ARS29,900 ≈）", 260.5), zone, 0)!!
+        assertEquals("Google 課金", spend.name); assertEquals("ARS", spend.currency); assertEquals(29900.0, spend.amount, 0.0)
+        assertEquals(260.5, spend.hkd!!, 0.0); assertEquals("out", spend.direction); assertEquals("課金", spend.category); assertEquals("Mox", spend.account)
+        assertEquals(12, java.time.Instant.ofEpochMilli(spend.at).atZone(zone).hour)
+        val income = app.mollyhub.ledger.LedgerBackup.fromNotion("pg2", props("Salary", -30000.0), zone, 0)!!
+        assertEquals("in", income.direction); assertEquals(30000.0, income.amount, 0.0); assertEquals("HKD", income.currency)
+        assertNull(app.mollyhub.ledger.LedgerBackup.fromNotion("pg3", props("x", null), zone, 0))
+    }
+
     // ---- long screenshot stitching ----
 
     private val b = Stitch.BANDS

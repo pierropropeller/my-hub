@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -206,6 +207,9 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
     val appScope = (LocalContext.current.applicationContext as MollyHubApp).appScope
     val st by c.notionNotifRestore.state.collectAsState()
     val shots by c.notionRestore.status.collectAsState()
+    val lst by c.notionLedgerRestore.state.collectAsState()
+    val hasLedger by produceState(false) { value = c.config.notionNow().ledgerDb.isNotBlank() }
+    var wantLedger by remember { mutableStateOf(true) }
     var range by remember { mutableStateOf(st.range ?: "all") }
     var missingShots by remember { mutableStateOf<List<Long>?>(null) }
     var wantNotifs by remember { mutableStateOf(true) }
@@ -217,7 +221,9 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
     fun compare() {
         val since = when (range) { "m1" -> 30L; "m3" -> 91L; else -> null }?.let { System.currentTimeMillis() - it * 86_400_000L }
         appScope.launch { c.notionNotifRestore.scan(since, range) }
+        if (hasLedger) appScope.launch { c.notionLedgerRestore.scan(since, range) }
     }
+    val ledgerCompared = lst.range == range && (lst.checkedAt != null || lst.running || lst.error != null || lst.added >= 0)
     val compared = st.range == range && (st.checkedAt != null || st.running || st.error != null || st.added >= 0)
 
     SubPage("從 Notion 取回", onBack) {
@@ -225,12 +231,12 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
         Label("範圍")
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("all" to "全部", "m3" to "近 3 個月", "m1" to "近 1 個月").forEach { (k, label) ->
-                FilterChip(selected = range == k, onClick = { if (!st.running) { range = k; c.notionNotifRestore.reset() } }, label = { Text(label) })
+                FilterChip(selected = range == k, onClick = { if (!st.running && !lst.running) { range = k; c.notionNotifRestore.reset(); c.notionLedgerRestore.reset() } }, label = { Text(label) })
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Label("比對結果") }
-            TextButton(enabled = !st.running, onClick = { compare() }, modifier = Modifier.padding(end = 8.dp)) {
+            TextButton(enabled = !st.running && !lst.running, onClick = { compare() }, modifier = Modifier.padding(end = 8.dp)) {
                 Text(if (compared) "重新比對" else "比對 Notion")
             }
         }
@@ -265,15 +271,35 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
             }
             Text("+$ms", color = Molly.Pink, fontWeight = FontWeight.ExtraBold)
         }
+        if (hasLedger) {
+            Divider(false)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = wantLedger, onCheckedChange = { wantLedger = it })
+                Column(Modifier.weight(1f)) {
+                    Text("流水賬", fontWeight = FontWeight.Bold)
+                    Text(when {
+                        !ledgerCompared -> "按「比對 Notion」後顯示"
+                        lst.error != null -> "讀不到：${lst.error}"
+                        lst.running -> "比對中… 已看過 ${"%,d".format(lst.scanned)} 筆"
+                        lst.added >= 0 -> "已取回 ${"%,d".format(lst.added)} 筆"
+                        else -> "Notion ${"%,d".format(lst.scanned)} 筆 · 手機已有 ${"%,d".format(lst.scanned - lst.missing)} 筆"
+                    }, style = MaterialTheme.typography.bodySmall, color = if (lst.error != null) Molly.Warn else Molly.TextDim)
+                }
+                Text(if (ledgerCompared) "+${"%,d".format(lst.missing)}" else "—", color = Molly.Pink, fontWeight = FontWeight.ExtraBold)
+            }
+            if (lst.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+        }
         FootNote("取回的通知會按現在的分類規則重新歸類。Notion 沒有存 package 名，會用 App 名稱對回；對不上的放進「未分類」。")
-        val total = (if (wantNotifs && compared) st.missing else 0) + (if (wantShots) ms else 0)
+        val ledgerN = if (hasLedger && wantLedger && ledgerCompared) lst.missing else 0
+        val total = ledgerN + (if (wantNotifs && compared) st.missing else 0) + (if (wantShots) ms else 0)
         Spacer(Modifier.height(8.dp))
         Button(
-            enabled = !st.running && total > 0,
+            enabled = !st.running && !lst.running && total > 0,
             onClick = {
                 appScope.launch {
                     if (wantShots && ms > 0) { c.notionRestore.enqueue(missingShots!!); queuedShots = ms; missingShots = emptyList() }
                     if (wantNotifs && st.missing > 0) c.notionNotifRestore.apply()
+                    if (ledgerN > 0) c.notionLedgerRestore.apply()
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp),
