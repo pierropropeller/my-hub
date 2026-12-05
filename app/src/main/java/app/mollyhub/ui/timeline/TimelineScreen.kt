@@ -80,6 +80,7 @@ fun formatDuration(ms: Long): String {
     val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
     return when {
         h > 0 -> "$h 小時 $m 分"
+        m >= 5 -> "$m 分"
         m > 0 -> "$m 分 $sec 秒"
         else -> "$sec 秒"
     }

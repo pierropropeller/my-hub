@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,6 +122,7 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
     var viewing by remember { mutableStateOf<ScreenshotEntity?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val selecting = s.selection.isNotEmpty()
+    var monthMode by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         if (selecting) {
@@ -134,12 +139,37 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
             TopAppBar(
                 title = { Text("截圖", fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    app.mollyhub.ui.common.DatePickButton(s.date, vm::selectDate)
+                    IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); monthMode = !monthMode }) {
+                        Icon(if (monthMode) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarMonth, if (monthMode) "週檢視" else "選日期")
+                    }
                     IconButton(onClick = onOpenRules) { Icon(Icons.Outlined.Tune, "截圖規則") }
                 },
             )
         }
+        if (monthMode && !selecting) {
+            app.mollyhub.ui.common.MonthPicker(s.month, s.date, s.monthCounts.mapValues { it.value.toFloat() },
+                onShift = { vm.showMonth(s.month.plusMonths(it)) }) { d -> vm.selectDate(d); monthMode = false }
+            return@Column
+        }
         WeekStrip(s.date, s.week, s.dayCounts, onPick = vm::selectDate, onShift = vm::shiftWeek)
+        if (s.apps.size > 1) {
+            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(s.apps.size) { i ->
+                    val (p, label, n) = s.apps[i]
+                    val on = s.app == p
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) Molly.PinkContainer else Molly.Surface)
+                            .clickable { vm.pickApp(p) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        app.mollyhub.ui.common.AppIcon(p, size = 20.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("$label $n", style = MaterialTheme.typography.labelMedium, color = if (on) Molly.OnPinkContainer else Molly.Text)
+                    }
+                }
+            }
+        }
 
         if (!serviceOn) {
             Card(
