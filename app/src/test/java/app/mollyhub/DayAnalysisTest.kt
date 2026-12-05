@@ -88,4 +88,17 @@ class DayAnalysisTest {
         val d = DayAnalysis.analyze(pts, LongArray(24), steps)
         assertTrue(d.realPoints.any { it.lat > 22.302 })
     }
+
+    @Test fun longTripByTrainIsKept() {
+        // Home all morning, a few fixes across the harbour hours apart (MTR, few steps), then home again.
+        fun t(h: Int, m: Int) = (h * 60L + m) * min
+        val home = (0..56).map { P(t(2, 29) + it * 7 * min, 22.2975, 114.1745) }
+        val trip = listOf(P(t(11, 51), 22.27828, 114.22669), P(t(12, 45), 22.28808, 114.20890), P(t(13, 3), 22.2817, 114.1588))
+        val back = (0..20).map { P(t(13, 13) + it * 3 * min, 22.2975, 114.1745) }
+        val steps = listOf(0L to 0L, t(14, 30) to 7000L)
+        val d = DayAnalysis.analyze(home + trip + back, LongArray(24), steps)
+        assertTrue(d.realPoints.any { it.lng > 114.2 })
+        assertTrue("distance ${d.distanceM}", d.distanceM > 5_000)
+        assertTrue(d.stays.size >= 2)
+    }
 }

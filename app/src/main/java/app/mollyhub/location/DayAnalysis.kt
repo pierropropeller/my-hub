@@ -16,6 +16,8 @@ object DayAnalysis {
     /** A jump-and-return of up to this many fixes, at least SPIKE_MIN_M away, can be GPS drift. */
     const val MAX_SPIKE_RUN = 3
     const val SPIKE_MIN_M = 50.0
+    const val DRIFT_MAX_M = 1_000.0
+    const val DRIFT_MAX_MS = 15 * 60_000L
     /** Faster than this (≈300 km/h) between two fixes far apart counts as a teleport. */
     const val TELEPORT_MPS = 83.0
     const val TELEPORT_MIN_M = 2_000.0
@@ -138,6 +140,9 @@ object DayAnalysis {
                     val away = run.map { distance(pts[a], it) }
                     if (away.any { it <= SPIKE_MIN_M } || distance(pts[a], pts[c]) > SPIKE_MIN_M) continue
                     val far = away.max()
+                    // Drift stays within about a kilometre, or snaps back within minutes. Farther and longer is a real trip,
+                    // even with few steps (MTR, bus): 2026-12-05 a TST → 筲箕灣 → 中環 → home day was wiped as "drift".
+                    if (far > DRIFT_MAX_M && pts[c].at - pts[a].at > DRIFT_MAX_MS) continue
                     val steps = stepsBetween(samples, pts[a].at, pts[c].at)
                     // Walking there and back takes about 1.3 steps per metre each way.
                     val drift = if (steps != null) steps < far * 1.3 else len == 1 || run.all { it.lat == run[0].lat && it.lng == run[0].lng }
@@ -193,7 +198,8 @@ object DayAnalysis {
                 val far = between.maxOfOrNull { distance(prev.first.lat, prev.first.lng, it.lat, it.lng) } ?: 0.0
                 val gap = cur.first.start - prev.first.end
                 val walked = stepsBetween(samples, prev.first.end, cur.first.start)
-                val wander = far <= STAY_MERGE_M || (if (walked != null) walked < far * 1.3 else gap <= 20 * 60_000L)
+                val trip = far > DRIFT_MAX_M && gap > DRIFT_MAX_MS
+                val wander = far <= STAY_MERGE_M || (!trip && (if (walked != null) walked < far * 1.3 else gap <= 20 * 60_000L))
                 if (wander) {
                     val (a, b) = prev.first to cur.first
                     val n = a.points + b.points
