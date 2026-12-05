@@ -207,7 +207,8 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
     // ---- 流水賬 (one way: the phone overwrites; nothing is read back) ----
 
     /** Property names found in the ledger database, by role. */
-    private data class LedgerProps(val title: String, val date: String?, val hkd: String?, val rmb: String?, val kind: String?, val kindMulti: Boolean, val method: String?)
+    private data class LedgerProps(val title: String, val date: String?, val hkd: String?, val rmb: String?, val kind: String?, val kindMulti: Boolean, val method: String?,
+        val kindOptions: Set<String> = emptySet())
     private var ledgerProps: Pair<String, LedgerProps>? = null
 
     private fun ledgerSchema(client: NotionClient, dbId: String): LedgerProps {
@@ -217,13 +218,20 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
         fun find(names: List<String>, types: Set<String>) = names.firstOrNull { it in props.keys().asSequence().toSet() && type(it) in types }
         val keys = props.keys().asSequence().toList()
         val title = keys.first { type(it) == "title" }
+        fun options(k: String?): Set<String> {
+            val o = k?.let { props.optJSONObject(it) } ?: return emptySet()
+            val arr = o.optJSONObject(o.optString("type"))?.optJSONArray("options") ?: return emptySet()
+            return List(arr.length()) { arr.getJSONObject(it).getString("name") }.toSet()
+        }
+        val kindKey = find(listOf("Kind", "分類", "Category"), setOf("multi_select", "select"))
         val p = LedgerProps(
             title = title,
             date = find(listOf("Date", "日期", "時間"), setOf("date")) ?: keys.firstOrNull { type(it) == "date" },
             hkd = find(listOf("HKD", "港幣", "金額"), setOf("number")),
             rmb = find(listOf("RMB", "CNY", "人民幣"), setOf("number")),
-            kind = find(listOf("Kind", "分類", "Category"), setOf("multi_select", "select")),
-            kindMulti = type(find(listOf("Kind", "分類", "Category"), setOf("multi_select", "select")) ?: "") == "multi_select",
+            kind = kindKey,
+            kindMulti = type(kindKey ?: "") == "multi_select",
+            kindOptions = options(kindKey),
             method = find(listOf("Payment Method", "帳戶", "Account", "付款方式"), setOf("select")),
         )
         ledgerProps = dbId to p
@@ -241,7 +249,8 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
         p.hkd?.let { k -> o.put(k, JSONObject().put("number", e.hkdValue()?.let { v -> Math.round(signed(e, v) * 100) / 100.0 } ?: JSONObject.NULL)) }
         p.rmb?.let { k -> o.put(k, JSONObject().put("number", if (e.currency == "CNY") Math.round(signed(e, e.amount) * 100) / 100.0 else JSONObject.NULL)) }
         p.kind?.let { k ->
-            val cat = e.category?.replace(",", " ")?.take(100)
+            // Only Kind options Notion already has: a new name would quietly add an option to the database.
+            val cat = e.category?.replace(",", " ")?.take(100)?.takeIf { it in p.kindOptions }
             o.put(k, if (p.kindMulti) JSONObject().put("multi_select", JSONArray().apply { cat?.let { put(JSONObject().put("name", it)) } })
                 else JSONObject().put("select", cat?.let { JSONObject().put("name", it) } ?: JSONObject.NULL))
         }
@@ -251,6 +260,11 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
 
     private suspend fun pushLedger(client: NotionClient, dbId: String): Int {
         val dao = db.ledger()
+        ledgerProps = null // re-read the schema each run so new Kind options are picked up
+        // Keep the phone's category list in step with Notion's Kind options (adds, never removes).
+        runCatching { ledgerSchema(client, dbId).kindOptions }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { kinds ->
+            features.updateLedger { cfg -> if (kinds.all { it in cfg.categories }) cfg else cfg.copy(categories = (cfg.categories + kinds).distinct()) }
+        }
         var total = 0
         var guard = 0
         while (guard++ < 40) {

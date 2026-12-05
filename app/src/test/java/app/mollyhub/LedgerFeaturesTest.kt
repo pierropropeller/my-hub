@@ -104,6 +104,21 @@ class LedgerFeaturesTest {
         assertEquals("1 小時 59 分", app.mollyhub.ui.timeline.formatDurationChip(119 * 60_000L))
     }
 
+    @Test fun inboxPiecesEndOnce() {
+        // A stitched 4096 px piece of a 1080 px wide screen: two pieces, the second ending at the bottom, no repeated tail.
+        val r = app.mollyhub.ledger.LedgerTools.pieceRanges(1080, 4096)
+        assertEquals(2, r.size)
+        assertEquals(0, r[0].first); assertEquals(4096, r.last().second)
+        assertEquals(r.size, r.distinct().size)
+        // Any height: covers everything, each range taller than a sliver.
+        for (h in listOf(2900, 5000, 7777, 12000)) {
+            val x = app.mollyhub.ledger.LedgerTools.pieceRanges(1080, h)
+            assertEquals(h, x.last().second)
+            assertTrue(x.all { it.second - it.first > 600 })
+            for (i in 1 until x.size) assertTrue(x[i].first < x[i - 1].second)
+        }
+    }
+
     // ---- long screenshot stitching ----
 
     private val b = Stitch.BANDS

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Sell
@@ -82,6 +83,7 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
     var picking by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var notionMsg by remember { mutableStateOf<String?>(null) }
+    val inboxTodo by c.ledger.dao.observeInboxTodo().collectAsState(initial = emptyList())
     var backfilling by remember { mutableStateOf(false) }
     var backfillMsg by remember { mutableStateOf<String?>(null) }
     val s = cfg ?: return
@@ -128,9 +130,10 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
         NavRow(Icons.Outlined.Sell, "分類", s.categories.take(6).joinToString("、") + if (s.categories.size > 6) "… ${s.categories.size} 個" else "") { editing = "cats" }
         NavRow(Icons.Outlined.AccountBalanceWallet, "我的帳戶", s.accounts.filter { it.mine }.joinToString("、") { it.name } + " · 自己帳戶之間轉帳記為內部轉帳") { editing = "accounts" }
         NavRow(Icons.Outlined.ShowChart, "行情代號", s.tickers.joinToString("、").ifEmpty { "不顯示" } + " · 顯示在流水賬上方") { editing = "tickers" }
+        NavRow(Icons.Outlined.PhotoLibrary, "截圖收件匣", (if (inboxTodo.isNotEmpty()) "${inboxTodo.size} 張等管家讀 · " else "") + "上載或開 app 截圖") { onOpen("ledger/inbox") }
         NavRow(Icons.Outlined.Inbox, "未分類收付款", "沒規則的收付款通知") { onOpen("ledger/pending") }
         NavRow(Icons.Outlined.History, "從過去的通知補記", backfillMsg ?: "把手機上已有的收付款通知跑一次規則，已記過的不會重複") { backfilling = true }
-        FootNote("非港幣支出先記為「待結算」，等銀行出港幣金額後由管家或你補上。Notion 流水賬資料庫在「設定 › 同步與備份」，只會由手機寫過去，不會讀回來。")
+        FootNote("非港幣支出先記為「待結算」，等銀行出港幣金額後由管家或你補上。Notion 流水賬資料庫在「設定 › 同步與備份」，只會由手機寫過去，不會讀回來；分類要是 Notion「Kind」已有的選項才會寫過去，Notion 新增的 Kind 會自動加進這裡的分類。")
         notionMsg?.let { FootNote(it) }
     }
 

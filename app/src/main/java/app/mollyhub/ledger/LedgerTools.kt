@@ -91,19 +91,34 @@ class LedgerTools(
     }
 
     /** A tall stitched image is cut into pieces about 2.2× as tall as wide, so the text stays readable. */
+    companion object {
+        /**
+         * Rows [top, bottom) of each readable piece of a tall image: about 2.2× its width, 80 px overlap so a line
+         * cut at a seam shows whole in one of them, and a short tail folded into the last piece.
+         */
+        fun pieceRanges(w: Int, h: Int): List<Pair<Int, Int>> {
+            val step = (w * 2.2).toInt().coerceAtLeast(200)
+            val out = mutableListOf<Pair<Int, Int>>()
+            var top = 0
+            while (top < h && out.size < 12) {
+                val bottom = if (h - (top + step) < step / 3) h else top + step
+                out += top to bottom
+                if (bottom >= h) break
+                top = bottom - 80
+            }
+            return out
+        }
+    }
+
     private fun pieces(path: String, width: Int): List<String> {
         val dec = runCatching { BitmapRegionDecoder.newInstance(path) }.getOrNull() ?: return listOfNotNull(scaled(path, 1400))
         val w = dec.width; val h = dec.height
-        val step = (w * 2.2).toInt()
-        if (h <= step * 1.2) return listOfNotNull(scaled(path, 1400))
+        if (h <= (w * 2.2 * 1.2)) return listOfNotNull(scaled(path, 1400))
         val out = mutableListOf<String>()
-        var top = 0
-        while (top < h && out.size < 12) {
-            val bottom = minOf(h, top + step)
+        for ((top, bottom) in pieceRanges(w, h)) {
             val piece = dec.decodeRegion(Rect(0, top, w, bottom), null) ?: break
             val scale = minOf(1f, width.toFloat() / w)
             out += jpeg(if (scale < 1f) Bitmap.createScaledBitmap(piece, width, ((bottom - top) * scale).toInt(), true) else piece)
-            top = bottom - 80 // small overlap so a line cut in half shows whole in one of them
         }
         dec.recycle()
         return out
