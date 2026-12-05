@@ -22,6 +22,11 @@ import app.mollyhub.MainActivity
 import app.mollyhub.MollyHubApp
 import app.mollyhub.StatusNotification
 import app.mollyhub.data.SettingsStore
+import com.google.android.gms.location.ActivityRecognition
+import com.google.android.gms.location.ActivityTransition
+import com.google.android.gms.location.ActivityTransitionRequest
+import com.google.android.gms.location.ActivityTransitionResult
+import com.google.android.gms.location.DetectedActivity
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -40,8 +45,18 @@ import kotlinx.coroutines.launch
  *
  * Location runs in two gears: while moving, a fix every N minutes (user setting) at high accuracy;
  * once no steps and no movement for 5 minutes, it drops to a cheap Wi-Fi/cell fix every 15 minutes
- * and goes back up as soon as steps start again or the phone has clearly moved.
+ * and goes back up as soon as steps start again, activity recognition sees walking or a vehicle, or the
+ * phone has clearly moved. While moving, a missing fix is asked for again (Doze and OEM savers drop them).
  */
+/** Activity recognition transitions (walking, in a vehicle…) for the running [TrackerService]. */
+class ActivityTransitionReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!ActivityTransitionResult.hasResult(intent)) return
+        val last = ActivityTransitionResult.extractResult(intent)?.transitionEvents?.lastOrNull() ?: return
+        TrackerService.instance?.onActivity(last.activityType)
+    }
+}
+
 class TrackerService : Service(), SensorEventListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
@@ -61,6 +76,9 @@ class TrackerService : Service(), SensorEventListener {
     /** Recent counter readings (time, total) for the "walking" rule on the ongoing notification. */
     private val walkBuf = ArrayDeque<Pair<Long, Long>>()
     @Volatile private var stepsShownAt = 0L
+    @Volatile private var lastFixAt = 0L
+    @Volatile private var lastNudgeAt = 0L
+    private var transitionsOn = false
 
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) { result.locations.forEach(::onFix) }
@@ -72,6 +90,7 @@ class TrackerService : Service(), SensorEventListener {
         super.onCreate()
         StatusNotification.ensureChannel(this)
         if (!goForeground("記錄啟動中…")) { stopSelf(); return }
+        instance = this
         scope.launch {
             app.container.settings.location.distinctUntilChanged().collect { c ->
                 cfg = c
@@ -131,6 +150,7 @@ class TrackerService : Service(), SensorEventListener {
         // Location
         val wantLoc = c.enabled && hasLocation(this)
         if (wantLoc) requestLocation() else if (locationOn) { fused.removeLocationUpdates(callback); locationOn = false }
+        if (wantLoc && hasActivity(this)) startTransitions() else stopTransitions()
         // Steps
         val wantSteps = c.steps && hasActivity(this)
         if (wantSteps && !stepListening) {
@@ -176,6 +196,7 @@ class TrackerService : Service(), SensorEventListener {
 
     private fun onFix(l: Location) {
         val mock = l.isMock
+        if (!mock) lastFixAt = maxOf(lastFixAt, l.time)
         scope.launch {
             app.container.db.location().insertPoint(
                 LocationPointEntity(at = l.time, lat = l.latitude, lng = l.longitude, accuracy = l.accuracy,
@@ -185,7 +206,8 @@ class TrackerService : Service(), SensorEventListener {
         recent.addLast(l)
         while (recent.size > 1 && l.time - recent.first().time > 6 * 60_000L) recent.removeFirst()
         val anchor = stillAnchor
-        if (still && anchor != null && l.distanceTo(anchor) > 150f && l.accuracy < 100f) goMoving()
+        // A rough Wi-Fi/cell fix still counts when it is clearly further away than its own error.
+        if (still && anchor != null && l.accuracy < 1_000f && l.distanceTo(anchor) > maxOf(150f, l.accuracy + anchor.accuracy + 100f)) goMoving()
         else checkStill()
     }
 
@@ -209,6 +231,56 @@ class TrackerService : Service(), SensorEventListener {
         stillAnchor = null
         recent.clear()
         scopeMain { requestLocation() }
+    }
+
+    /**
+     * Steps or the activity sensor say we're on the move but no fix came in for a while (Doze, an OEM
+     * battery saver, underground): ask again, plus one high-accuracy fix right now.
+     */
+    @Suppress("MissingPermission")
+    private fun nudge(now: Long) {
+        val c = cfg ?: return
+        if (!c.enabled || !hasLocation(this)) return
+        val due = maxOf(3 * c.intervalMin * 60_000L, 3 * 60_000L)
+        if (now - lastFixAt < due || now - lastNudgeAt < 2 * 60_000L) return
+        lastNudgeAt = now
+        scopeMain {
+            requestLocation()
+            runCatching {
+                fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).addOnSuccessListener { l -> if (l != null) onFix(l) }
+            }
+        }
+    }
+
+    /** Activity recognition: walking / riding / in a vehicle wakes the location gear even in Doze. */
+    @Suppress("MissingPermission")
+    private fun startTransitions() {
+        if (transitionsOn) return
+        val types = listOf(DetectedActivity.WALKING, DetectedActivity.RUNNING, DetectedActivity.ON_BICYCLE, DetectedActivity.IN_VEHICLE, DetectedActivity.STILL)
+        val req = ActivityTransitionRequest(types.map {
+            ActivityTransition.Builder().setActivityType(it).setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER).build()
+        })
+        runCatching {
+            ActivityRecognition.getClient(this).requestActivityTransitionUpdates(req, transitionIntent(this))
+                .addOnFailureListener { Log.w(TAG, "activity transitions", it) }
+            transitionsOn = true
+        }.onFailure { Log.w(TAG, "activity transitions", it) }
+    }
+
+    @Suppress("MissingPermission")
+    private fun stopTransitions() {
+        if (!transitionsOn) return
+        transitionsOn = false
+        runCatching { ActivityRecognition.getClient(this).removeActivityTransitionUpdates(transitionIntent(this)) }
+    }
+
+    /** Called from [ActivityTransitionReceiver]. */
+    fun onActivity(type: Int) {
+        val now = System.currentTimeMillis()
+        Log.i(TAG, "activity enter $type")
+        if (type == DetectedActivity.STILL) return
+        lastStepChangeAt = now
+        if (still) goMoving() else nudge(now)
     }
 
     private fun scopeMain(block: () -> Unit) = scope.launch(Dispatchers.Main) { block() }
@@ -249,7 +321,7 @@ class TrackerService : Service(), SensorEventListener {
         updateWalking(now)
         if (lastStepTotal >= 0 && total - lastStepTotal >= 20) {
             lastStepChangeAt = now
-            goMoving()
+            if (still) goMoving() else nudge(now)
         } else if (lastStepTotal < 0) lastStepChangeAt = now
         // At most one row a minute; the counter is cumulative so nothing is lost between rows.
         if (total != lastStepTotal && now - lastStepWritten >= 60_000L) {
@@ -264,6 +336,8 @@ class TrackerService : Service(), SensorEventListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        if (instance === this) instance = null
+        stopTransitions()
         if (locationOn) runCatching { fused.removeLocationUpdates(callback) }
         if (stepListening) runCatching { sensors.unregisterListener(this) }
         // Keep the last reading so the next start counts from it.
@@ -278,6 +352,10 @@ class TrackerService : Service(), SensorEventListener {
 
     companion object {
         private const val TAG = "MollyTracker"
+        @Volatile var instance: TrackerService? = null
+
+        private fun transitionIntent(c: Context): PendingIntent = PendingIntent.getBroadcast(c, 51,
+            Intent(c, ActivityTransitionReceiver::class.java), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         fun hasLocation(c: Context) = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         fun hasBackgroundLocation(c: Context) = c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
