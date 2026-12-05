@@ -22,6 +22,11 @@ data class ShotsState(
     val dayCounts: Map<LocalDate, Int> = emptyMap(),
     val items: List<ScreenshotEntity> = emptyList(),
     val selection: Set<Long> = emptySet(),
+    /** Apps with shots that day, most shots first. */
+    val apps: List<Triple<String, String, Int>> = emptyList(),
+    val app: String? = null,
+    val month: java.time.YearMonth = java.time.YearMonth.now(),
+    val monthCounts: Map<LocalDate, Int> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -29,23 +34,36 @@ class ScreenshotsViewModel(private val c: AppContainer) : ViewModel() {
     private val zone = ZoneId.systemDefault()
     private val date = MutableStateFlow(LocalDate.now())
     private val selection = MutableStateFlow<Set<Long>>(emptySet())
+    private val app = MutableStateFlow<String?>(null)
+    private val month = MutableStateFlow(java.time.YearMonth.now())
     private fun startOf(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
     private fun weekOf(d: LocalDate) = d.with(DayOfWeek.MONDAY).let { m -> (0L..6L).map { m.plusDays(it) } }
 
-    val state = date.flatMapLatest { d ->
+    private val offset get() = zone.rules.getOffset(java.time.Instant.now()).totalSeconds * 1000L
+    private val monthCounts = month.flatMapLatest { m ->
+        c.screenshots.dao.observeDayCounts(startOf(m.atDay(1)), startOf(m.atEndOfMonth().plusDays(1)), offset)
+    }
+
+    val state = combine(date, month) { d, m -> d to m }.flatMapLatest { (d, m) ->
         val week = weekOf(d)
-        val offset = zone.rules.getOffset(java.time.Instant.now()).totalSeconds * 1000L
         combine(
             c.screenshots.dao.observeRange(startOf(d), startOf(d.plusDays(1))),
             c.screenshots.dao.observeDayCounts(startOf(week.first()), startOf(week.last().plusDays(1)), offset),
-            selection,
-        ) { items, counts, sel ->
-            ShotsState(d, week, counts.associate { LocalDate.ofEpochDay(it.day) to it.count }, items, sel)
+            selection, app, monthCounts,
+        ) { items, counts, sel, a, mc ->
+            val apps = items.filter { it.packageName != null }.groupBy { it.packageName!! }
+                .map { (p, l) -> Triple(p, l.firstNotNullOfOrNull { it.appLabel } ?: p, l.size) }.sortedByDescending { it.third }
+            val pick = a?.takeIf { p -> apps.any { it.first == p } }
+            ShotsState(d, week, counts.associate { LocalDate.ofEpochDay(it.day) to it.count },
+                if (pick == null) items else items.filter { it.packageName == pick }, sel, apps, pick, m,
+                mc.associate { LocalDate.ofEpochDay(it.day) to it.count })
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ShotsState(week = weekOf(LocalDate.now())))
 
     fun selectDate(d: LocalDate) { date.value = d; selection.value = emptySet() }
     fun shiftWeek(w: Long) = selectDate(date.value.plusWeeks(w))
+    fun pickApp(p: String?) { app.value = if (app.value == p) null else p; selection.value = emptySet() }
+    fun showMonth(m: java.time.YearMonth) { month.value = m }
     fun toggle(id: Long) = selection.update { if (id in it) it - id else it + id }
     fun clearSelection() { selection.value = emptySet() }
     fun selectAll() = selection.update { it + state.value.items.map { s -> s.id } }
