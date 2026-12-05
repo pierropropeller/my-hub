@@ -340,23 +340,35 @@ private fun NotificationDetail(n: NotificationEntity, categoryName: String?) {
     }
 }
 
-/** 「定時清除」tag for this app: its notifications go from the shade at the tagged times. */
+/** 「定時清除」for this app: pick which times clear its notifications from the shade. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AutoClearTag(pkg: String, label: String) {
-    val c = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.mollyhub.MollyHubApp).container
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val c = (ctx.applicationContext as app.mollyhub.MollyHubApp).container
+    androidx.compose.runtime.LaunchedEffect(Unit) { app.mollyhub.notifications.AutoClear.migrate(ctx) }
     val cfg by c.features.autoClear.collectAsState(initial = null)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val on = cfg?.tagged?.contains(pkg) == true
+    val rules = cfg?.rules.orEmpty().filter { it.scope != app.mollyhub.data.AutoClearRule.SCOPE_ALL }.sortedBy { it.time }
     Spacer(Modifier.height(12.dp))
     HorizontalDivider(color = Molly.Outline)
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("定時清除", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-            Text(if (on) "$label 的通知會在設定的時間從通知欄清走，記錄保留" else "加入後，$label 的通知會在「標了定時清除」的時間清走",
-                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("定時清除", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Text(if (rules.isEmpty()) "在 通知設定 › 定時清除 加一個「自選 app」的時間，就可以在這裡勾 $label"
+            else "勾選的時間會把 $label 的通知從通知欄清走，記錄保留",
+            style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+        if (rules.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            rules.forEach { r ->
+                val on = pkg in r.apps
+                androidx.compose.material3.FilterChip(selected = on, onClick = {
+                    scope.launch {
+                        c.features.updateAutoClear { cur -> cur.copy(rules = cur.rules.map {
+                            if (it.id != r.id) it else it.copy(scope = app.mollyhub.data.AutoClearRule.SCOPE_APPS, apps = if (on) it.apps - pkg else it.apps + pkg)
+                        }) }
+                        app.mollyhub.notifications.AutoClear.schedule(ctx)
+                    }
+                }, label = { Text(r.time + if (r.enabled) "" else "（關）") })
+            }
         }
-        androidx.compose.material3.Switch(checked = on, enabled = cfg != null, onCheckedChange = { v ->
-            scope.launch { c.features.updateAutoClear { it.copy(tagged = if (v) it.tagged + pkg else it.tagged - pkg) } }
-        })
     }
 }

@@ -81,7 +81,7 @@ class HubService : Service() {
                 if (!portFree(port)) {
                     val msg = "連接埠 $port 已被佔用（舊的 Termux 版還在跑嗎？）"
                     status.value = HubRuntime(false, port, 0, msg)
-                    update("MCP 伺服器未啟動：$msg")
+                    update("MCP 伺服器未啟動：$msg", false)
                     return
                 }
                 try {
@@ -97,7 +97,7 @@ class HubService : Service() {
                     Log.w("MollyHub", "MCP server failed to start", e)
                     val msg = HubCrashGuard.describe(e)
                     status.value = HubRuntime(false, port, 0, msg)
-                    update("MCP 伺服器啟動失敗：$msg")
+                    update("MCP 伺服器啟動失敗：$msg", false)
                 }
         }
     }
@@ -122,10 +122,10 @@ class HubService : Service() {
 
     private fun versionName() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
 
-    private fun update(text: String) =
-        getSystemService(NotificationManager::class.java).notify(app.mollyhub.StatusNotification.ID, buildNotification(text))
+    private fun update(text: String, ok: Boolean = true) =
+        getSystemService(NotificationManager::class.java).notify(app.mollyhub.StatusNotification.ID, buildNotification(text, ok))
 
-    private fun buildNotification(text: String): Notification = app.mollyhub.StatusNotification.hub(this, text)
+    private fun buildNotification(text: String, ok: Boolean = true): Notification = app.mollyhub.StatusNotification.hub(this, text, ok)
 
     /**
      * Android switches accessibility services off after a crash or on some battery savers.

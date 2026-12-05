@@ -58,20 +58,23 @@ data class AutoClearRule(
     val id: String,
     val time: String,
     val days: Set<Int>,
-    /** [SCOPE_ALL], [SCOPE_CHAT] (apps in the 聊天 category) or [SCOPE_TAGGED] (the 定時清除 list). */
+    /** [SCOPE_ALL] or [SCOPE_APPS] (this time's own [apps]). [SCOPE_CHAT] is the old 聊天類 scope, turned into apps on first use. */
     val scope: String,
     val enabled: Boolean = true,
+    val apps: Set<String> = emptySet(),
 ) {
     companion object {
         const val SCOPE_ALL = "all"
+        const val SCOPE_APPS = "apps"
         const val SCOPE_CHAT = "chat"
+        /** Old shared 「標了定時清除」 list; read as [SCOPE_APPS] with the old list. */
         const val SCOPE_TAGGED = "tagged"
     }
 }
 
 data class AutoClearConfig(
     val rules: List<AutoClearRule> = DEFAULT_RULES,
-    /** Apps marked 「定時清除」. */
+    /** Old shared list, only read to fill rules saved before each time had its own apps. */
     val tagged: Set<String> = emptySet(),
     /** Leave anything that arrived in the last 10 minutes. */
     val keepRecent: Boolean = true,
@@ -79,8 +82,8 @@ data class AutoClearConfig(
     companion object {
         val DEFAULT_RULES = listOf(
             AutoClearRule("a", "06:00", (1..7).toSet(), AutoClearRule.SCOPE_CHAT),
-            AutoClearRule("b", "12:30", (1..5).toSet(), AutoClearRule.SCOPE_TAGGED),
-            AutoClearRule("c", "18:00", (1..5).toSet(), AutoClearRule.SCOPE_TAGGED),
+            AutoClearRule("b", "12:30", (1..5).toSet(), AutoClearRule.SCOPE_APPS),
+            AutoClearRule("c", "18:00", (1..5).toSet(), AutoClearRule.SCOPE_APPS),
         )
         const val KEEP_RECENT_MS = 10 * 60_000L
     }
@@ -157,14 +160,17 @@ class FeatureStore(private val context: Context) {
         return runCatching {
             val o = JSONObject(raw)
             val a = o.getJSONArray("rules")
+            val tagged = strings(o.optJSONArray("tagged")).toSet()
             AutoClearConfig(
                 rules = List(a.length()) { i ->
                     val r = a.getJSONObject(i)
+                    val sc = r.getString("scope")
                     AutoClearRule(r.getString("id"), r.getString("time"),
                         r.getJSONArray("days").let { d -> List(d.length()) { j -> d.getInt(j) }.toSet() },
-                        r.getString("scope"), r.optBoolean("enabled", true))
+                        if (sc == AutoClearRule.SCOPE_TAGGED) AutoClearRule.SCOPE_APPS else sc, r.optBoolean("enabled", true),
+                        if (sc == AutoClearRule.SCOPE_TAGGED) tagged else strings(r.optJSONArray("apps")).toSet())
                 },
-                tagged = strings(o.optJSONArray("tagged")).toSet(),
+                tagged = tagged,
                 keepRecent = o.optBoolean("keepRecent", true),
             )
         }.getOrDefault(AutoClearConfig())
@@ -176,9 +182,9 @@ class FeatureStore(private val context: Context) {
         val c = f(clearFrom(it))
         it[K.autoClear] = JSONObject()
             .put("rules", JSONArray().apply {
-                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled)) }
+                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled).put("apps", JSONArray(r.apps.sorted()))) }
             })
-            .put("tagged", JSONArray(c.tagged.toList())).put("keepRecent", c.keepRecent).toString()
+            .put("keepRecent", c.keepRecent).toString()
     }
 
     private fun trackFrom(p: Preferences): TrackStyle {

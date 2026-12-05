@@ -114,19 +114,20 @@ class TrackerService : Service(), SensorEventListener {
         return t
     }
 
-    private fun goForeground(text: String): Boolean {
+    private fun goForeground(text: String, ok: Boolean = true): Boolean {
         val c = cfg ?: SettingsStore.Location(enabled = hasLocation(this), steps = hasActivity(this), showMock = false, intervalMin = 1)
         val t = types(c)
         if (t == 0) return false
         return try {
-            startForeground(StatusNotification.ID, StatusNotification.tracker(this, text), t); true
+            startForeground(StatusNotification.ID, StatusNotification.tracker(this, text, ok), t); true
         } catch (e: Exception) {
             Log.w(TAG, "can't start tracker in foreground", e); false
         }
     }
 
     private fun apply(c: SettingsStore.Location) {
-        goForeground(statusText(c))
+        val problem = problemText(c)
+        goForeground(problem ?: statusText(c), problem == null)
         // Location
         val wantLoc = c.enabled && hasLocation(this)
         if (wantLoc) requestLocation() else if (locationOn) { fused.removeLocationUpdates(callback); locationOn = false }
@@ -140,6 +141,12 @@ class TrackerService : Service(), SensorEventListener {
         }
         if (types(c) == 0) stopSelf()
     }
+
+    /** Something switched on that can't run (permission taken away), or null when all is fine. */
+    private fun problemText(c: SettingsStore.Location): String? = listOfNotNull(
+        "位置記錄沒有權限".takeIf { c.enabled && !hasLocation(this) },
+        "步數記錄沒有權限".takeIf { c.steps && !hasActivity(this) },
+    ).joinToString(" · ").ifEmpty { null }
 
     private fun statusText(c: SettingsStore.Location) = when {
         c.enabled && c.steps -> "記錄位置與步數"

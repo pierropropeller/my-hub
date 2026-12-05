@@ -46,8 +46,18 @@ object AutoClear {
     /** Packages a rule covers, given the user's chat apps. */
     suspend fun matcher(context: Context, rule: AutoClearRule, cfg: AutoClearConfig): (String) -> Boolean = when (rule.scope) {
         AutoClearRule.SCOPE_ALL -> { _ -> true }
-        AutoClearRule.SCOPE_TAGGED -> { p -> p in cfg.tagged }
-        else -> chatApps(context).let { chat -> { p: String -> p in chat } }
+        AutoClearRule.SCOPE_CHAT -> chatApps(context).let { chat -> { p: String -> p in chat } }
+        else -> { p -> p in rule.apps }
+    }
+
+    /** Turns old 聊天類 times into their own app lists (the chat apps of today), once. */
+    suspend fun migrate(context: Context) {
+        val c = (context.applicationContext as MollyHubApp).container
+        if (c.features.autoClearNow().rules.none { it.scope == AutoClearRule.SCOPE_CHAT }) return
+        val chat = chatApps(context)
+        c.features.updateAutoClear { cfg ->
+            cfg.copy(rules = cfg.rules.map { if (it.scope == AutoClearRule.SCOPE_CHAT) it.copy(scope = AutoClearRule.SCOPE_APPS, apps = chat) else it })
+        }
     }
 
     /** Apps in the 聊天 notification category (or moved there by hand). */
@@ -60,6 +70,7 @@ object AutoClear {
     /** Runs the rules due now (within a minute). */
     suspend fun runDue(context: Context) {
         val c = (context.applicationContext as MollyHubApp).container
+        runCatching { migrate(context) }
         val cfg = c.features.autoClearNow()
         val now = ZonedDateTime.now(ZoneId.systemDefault())
         val due = cfg.rules.filter { r ->
