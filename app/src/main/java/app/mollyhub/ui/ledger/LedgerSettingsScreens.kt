@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Sell
@@ -82,6 +83,7 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
     var picking by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var notionMsg by remember { mutableStateOf<String?>(null) }
+    val inboxTodo by c.ledger.dao.observeInboxTodo().collectAsState(initial = emptyList())
     var backfilling by remember { mutableStateOf(false) }
     var backfillMsg by remember { mutableStateOf<String?>(null) }
     val s = cfg ?: return
@@ -89,6 +91,7 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
     val finance = cats.firstOrNull { it.systemKey == "finance" }
     val financeApps = apps.filter { (it.manualCategoryId ?: it.autoCategoryId) == finance?.id }.map { it.packageName }
     val labels = apps.associate { it.packageName to it.label }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val listed = (financeApps + s.extraApps).distinct()
     val butlerWeek = rules.count { it.createdBy == LedgerEntryEntity.BY_BUTLER && System.currentTimeMillis() - it.createdAt < 7 * 86_400_000L }
 
@@ -100,7 +103,7 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppIcon(p, 36.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(labels[p] ?: p, fontWeight = FontWeight.SemiBold)
+                    Text(labels[p] ?: app.mollyhub.ui.common.appLabel(context, p), fontWeight = FontWeight.SemiBold)
                     val n = rules.count { it.packageName == p }
                     Text((if (p in financeApps) "通知分類：${finance?.name ?: "帳單與金融"}" else "自己加入") + " · 規則 $n 條",
                         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
@@ -128,9 +131,10 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
         NavRow(Icons.Outlined.Sell, "分類", s.categories.take(6).joinToString("、") + if (s.categories.size > 6) "… ${s.categories.size} 個" else "") { editing = "cats" }
         NavRow(Icons.Outlined.AccountBalanceWallet, "我的帳戶", s.accounts.filter { it.mine }.joinToString("、") { it.name } + " · 自己帳戶之間轉帳記為內部轉帳") { editing = "accounts" }
         NavRow(Icons.Outlined.ShowChart, "行情代號", s.tickers.joinToString("、").ifEmpty { "不顯示" } + " · 顯示在流水賬上方") { editing = "tickers" }
+        NavRow(Icons.Outlined.PhotoLibrary, "截圖收件匣", (if (inboxTodo.isNotEmpty()) "${inboxTodo.size} 張等管家讀 · " else "") + "上載或開 app 截圖") { onOpen("ledger/inbox") }
         NavRow(Icons.Outlined.Inbox, "未分類收付款", "沒規則的收付款通知") { onOpen("ledger/pending") }
         NavRow(Icons.Outlined.History, "從過去的通知補記", backfillMsg ?: "把手機上已有的收付款通知跑一次規則，已記過的不會重複") { backfilling = true }
-        FootNote("非港幣支出先記為「待結算」，等銀行出港幣金額後由管家或你補上。Notion 流水賬資料庫在「設定 › 同步與備份」，只會由手機寫過去，不會讀回來。")
+        FootNote("非港幣支出先記為「待結算」，等銀行出港幣金額後由管家或你補上。Notion 流水賬資料庫在「設定 › 同步與備份」，只會由手機寫過去，不會讀回來；分類要是 Notion「Kind」已有的選項才會寫過去，Notion 新增的 Kind 會自動加進這裡的分類。")
         notionMsg?.let { FootNote(it) }
     }
 
@@ -245,6 +249,7 @@ fun LedgerRulesScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> U
     val rules by c.ledger.dao.observeRules().collectAsState(initial = emptyList())
     val apps by c.notifications.observeApps().collectAsState(initial = emptyList())
     val labels = apps.associate { it.packageName to it.label }
+    val context = androidx.compose.ui.platform.LocalContext.current
     SubPage("記賬規則", onBack, actions = { TextButton(onClick = { onOpen("ledger/rule/0") }) { Text("新增") } }) {
         if (rules.isEmpty()) FootNote("還沒有規則。管家會從「未分類收付款」學著寫，你也可以按右上角新增。")
         rules.forEachIndexed { i, r ->
@@ -257,7 +262,7 @@ fun LedgerRulesScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> U
                         Text(r.name, fontWeight = FontWeight.SemiBold, color = if (r.enabled) Molly.Text else Molly.TextDim)
                         if (r.createdBy == LedgerEntryEntity.BY_BUTLER) Badge("管家建立")
                     }
-                    Text((r.packageName?.let { labels[it] ?: it } ?: "任何來源 app") + " · 用過 ${r.hits} 次" + (r.category?.let { " · $it" } ?: ""),
+                    Text((r.packageName?.let { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) } ?: "任何來源 app") + " · 用過 ${r.hits} 次" + (r.category?.let { " · $it" } ?: ""),
                         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                 }
             }

@@ -214,6 +214,26 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
                 put("gaps.jsonl", gaps.joinToString("\n") { BackupJson.gap(it).toString() })
                 summary += "App 時間線" to "${sessions.size} 筆"
             }
+            // 流水賬 always goes in: it's small and only lives on the phone (Notion only has a copy of the entries).
+            run {
+                val dao = db.ledger()
+                val entries = dao.allEntries(); val rules = dao.rules(); val pend = dao.allPending(); val inbox = dao.allInbox()
+                put("ledger_rules.jsonl", rules.joinToString("\n") { app.mollyhub.ledger.LedgerBackup.rule(it).toString() })
+                put("ledger_pending.jsonl", pend.joinToString("\n") { app.mollyhub.ledger.LedgerBackup.pending(it).toString() })
+                put("ledger_inbox.jsonl", inbox.joinToString("\n") { app.mollyhub.ledger.LedgerBackup.inbox(it).toString() })
+                put("features.json", c.features.exportRaw().toString())
+                // Entries last: on import they point at the rules / inbox items / notifications read before them.
+                put("ledger_entries.jsonl", entries.joinToString("\n") { app.mollyhub.ledger.LedgerBackup.entry(it).toString() })
+                inbox.filter { it.status == "todo" }.forEach { i ->
+                    c.ledger.paths(i).forEachIndexed { k, path ->
+                        val f = File(path); if (!f.exists()) return@forEachIndexed
+                        zip.putNextEntry(ZipEntry("ledger_inbox/${i.id}/%02d.jpg".format(k + 1)))
+                        f.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                }
+                summary += "流水賬" to "${entries.count { !it.deleted }} 筆 · ${rules.size} 條規則" + if (inbox.isNotEmpty()) " · 收件匣 ${inbox.size} 項" else ""
+            }
             // Screenshot rows always go in (they're small); images only for the ticked groups.
             put("screenshots.jsonl", shots.joinToString("\n") { BackupJson.screenshot(it, it.id in packedIds, o.ocr).toString() })
             zip.setLevel(Deflater.NO_COMPRESSION)
@@ -243,7 +263,7 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
             j.put("hub", JSONObject().put("serverEnabled", h.serverEnabled).put("port", h.port).put("publicBaseUrl", h.publicBaseUrl))
             j.put("otherMcps", JSONArray().apply { c.config.otherMcps.first().forEach { put(JSONObject().put("name", it.name).put("url", it.url)) } })
             val n = c.config.notionNow()
-            j.put("notion", JSONObject().put("enabled", n.enabled).put("notificationsDb", n.notificationsDb).put("screenshotsDb", n.screenshotsDb))
+            j.put("notion", JSONObject().put("enabled", n.enabled).put("notificationsDb", n.notificationsDb).put("screenshotsDb", n.screenshotsDb).put("ledgerDb", n.ledgerDb))
         }
         return j
     }
@@ -340,7 +360,13 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
         if (overwrite) db.withTransaction {
             db.notifications().clearAll(); db.apps().clearAll(); db.categories().clearAll()
             db.timeline().clearSessions(); db.timeline().clearEvents(); db.timeline().clearGaps(); db.screenshots().clearAll()
+            db.ledger().clearEntries(); db.ledger().clearRules(); db.ledger().clearPending(); db.ledger().clearInbox()
         }
+        val notifMap = HashMap<Long, Long>()
+        val ruleMap = HashMap<Long, Long>()
+        val inboxMap = HashMap<Long, Long>()
+        val inboxFiles = HashMap<Long, MutableList<String>>()
+        var ledgerIn = 0
         if (overwrite) c.notifications.ensureDefaultCategories()
 
         context.contentResolver.openInputStream(uri)!!.use { raw ->
@@ -384,7 +410,7 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
                                         val n = BackupJson.notification(o)
                                         if (!overwrite && db.notifications().countSame(n.sbnKey, n.postedAt, n.contentHash) > 0) { notifSkipped++; return@forEach }
                                         val cat = catMap[n.categoryId] ?: n.categoryId.takeIf { it in known } ?: fallback
-                                        db.notifications().insert(n.copy(id = 0, categoryId = cat))
+                                        notifMap[n.id] = db.notifications().insert(n.copy(id = 0, categoryId = cat))
                                         notifIn++
                                     }
                                 }
@@ -410,6 +436,42 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
                                 if (notionShots && !o.optBoolean("packed") && o.optBoolean("onPhone") && s.notionBlockId != null) restore += id
                             }
                         }
+                        e.name == "features.json" -> c.features.importRaw(JSONObject(zip.readBytes().decodeToString()))
+                        e.name == "ledger_rules.jsonl" -> lines(zip).forEach { o ->
+                            val r = app.mollyhub.ledger.LedgerBackup.rule(o)
+                            val same = db.ledger().rules().firstOrNull { it.pattern == r.pattern && it.packageName == r.packageName }
+                            ruleMap[r.id] = same?.id ?: db.ledger().insertRule(r.copy(id = 0))
+                        }
+                        e.name == "ledger_inbox.jsonl" -> lines(zip).forEach { o ->
+                            val i = app.mollyhub.ledger.LedgerBackup.inbox(o)
+                            if (!overwrite && db.ledger().allInbox().any { it.createdAt == i.createdAt && it.title == i.title }) return@forEach
+                            inboxMap[i.id] = db.ledger().insertInbox(i.copy(id = 0, pathsJson = "[]"))
+                        }
+                        e.name.startsWith("ledger_inbox/") -> {
+                            val oldId = e.name.removePrefix("ledger_inbox/").substringBefore('/').toLongOrNull() ?: continue
+                            val id = inboxMap[oldId] ?: continue
+                            val folder = File(File(context.filesDir, "ledger_inbox"), "restored_$id").apply { mkdirs() }
+                            val f = File(folder, e.name.substringAfterLast('/'))
+                            f.outputStream().use { zip.copyTo(it) }
+                            inboxFiles.getOrPut(id) { mutableListOf() } += f.absolutePath
+                        }
+                        e.name == "ledger_pending.jsonl" -> lines(zip).forEach { o ->
+                            val p = app.mollyhub.ledger.LedgerBackup.pending(o)
+                            // Point at the imported notification; one that wasn't packed keeps a negative id so it can't clash.
+                            db.ledger().insertPending(p.copy(id = 0, notificationId = notifMap[p.notificationId] ?: -p.notificationId))
+                        }
+                        e.name == "ledger_entries.jsonl" -> lines(zip).chunked(300).forEach { chunk ->
+                            db.withTransaction {
+                                chunk.forEach { o ->
+                                    val x = app.mollyhub.ledger.LedgerBackup.entry(o)
+                                    if (!overwrite && ((x.notionPageId != null && db.ledger().byNotionPage(x.notionPageId) != null) ||
+                                            db.ledger().findSame(x.at - 60_000, x.at + 60_000, x.name, x.amount) != null)) return@forEach
+                                    db.ledger().insert(x.copy(id = 0, notificationId = x.notificationId?.let { notifMap[it] },
+                                        ruleId = x.ruleId?.let { ruleMap[it] }, inboxId = x.inboxId?.let { inboxMap[it] }))
+                                    ledgerIn++
+                                }
+                            }
+                        }
                         e.name.startsWith("shots/") -> {
                             val oldId = e.name.removePrefix("shots/").substringBefore('.').toLongOrNull() ?: continue
                             val id = shotMap[oldId] ?: continue
@@ -426,6 +488,10 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
                 }
             }
         }
+        inboxFiles.forEach { (id, files) ->
+            db.ledger().inbox(id)?.let { db.ledger().updateInbox(it.copy(pathsJson = JSONArray(files.sorted()).toString(), imageCount = files.size)) }
+        }
+        if (ledgerIn > 0 || ruleMap.isNotEmpty()) summary += "流水賬" to "$ledgerIn 筆 · ${ruleMap.size} 條規則"
         if (restore.isNotEmpty()) c.notionRestore.enqueue(restore)
         if (manifest.counts.optInt("notifications") > 0) summary += "通知記錄" to (if (notifSkipped > 0) "$notifIn 條匯入 · $notifSkipped 條重複已略過" else "$notifIn 條")
         if (manifest.counts.optInt("sessions") > 0) summary += "App 時間線" to "$sessionsIn 筆"
@@ -473,7 +539,8 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
         j.optJSONObject("notion")?.let { n ->
             val cur = c.config.notionNow()
             c.config.setNotion(cur.copy(enabled = n.optBoolean("enabled") && cur.token.isNotBlank(),
-                notificationsDb = n.optString("notificationsDb"), screenshotsDb = n.optString("screenshotsDb")))
+                notificationsDb = n.optString("notificationsDb"), screenshotsDb = n.optString("screenshotsDb"),
+                ledgerDb = n.optString("ledgerDb", cur.ledgerDb)))
         }
     }
 

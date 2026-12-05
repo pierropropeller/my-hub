@@ -43,7 +43,10 @@ private val missing = mutableSetOf<String>()
 fun AppIcon(packageName: String, size: Dp = 36.dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    // produceState keeps its last value when the key changes, so a row reused for another app (list
+    // reordered after adding / removing one) showed the previous app's icon. Start each package fresh.
     val bmp = produceState(initialValue = iconCache.get(packageName), packageName) {
+        value = iconCache.get(packageName)
         if (value != null || packageName in missing) return@produceState
         value = withContext(Dispatchers.IO) {
             try {
@@ -60,6 +63,14 @@ fun AppIcon(packageName: String, size: Dp = 36.dp, modifier: Modifier = Modifier
         if (bmp != null) Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.size(size))
     }
 }
+
+private val labelCache = android.util.LruCache<String, String>(300)
+
+/** The app's name as the system shows it; the package name only for apps that are gone. */
+fun appLabel(context: android.content.Context, packageName: String): String = labelCache.get(packageName) ?: runCatching {
+    val pm = context.packageManager
+    pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+}.getOrNull()?.also { labelCache.put(packageName, it) } ?: packageName
 
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier) {

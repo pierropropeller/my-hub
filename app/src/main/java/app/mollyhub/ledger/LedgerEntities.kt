@@ -188,4 +188,14 @@ interface LedgerDao {
     @Query("SELECT * FROM ledger_inbox WHERE status = 'done' AND processedAt < :before AND pathsJson != '[]'") suspend fun inboxToPurge(before: Long): List<LedgerInboxEntity>
     @Query("DELETE FROM ledger_inbox WHERE id = :id") suspend fun deleteInbox(id: Long)
     @Query("SELECT * FROM ledger_inbox ORDER BY id") suspend fun allInbox(): List<LedgerInboxEntity>
+
+    // ---- backup / restore ----
+    @Query("SELECT * FROM ledger_entries WHERE notionPageId = :pageId LIMIT 1") suspend fun byNotionPage(pageId: String): LedgerEntryEntity?
+    @Query("SELECT * FROM ledger_entries WHERE deleted = 0 AND at >= :from AND at < :to AND name = :name AND ABS(amount - :amount) < 0.005 LIMIT 1")
+    suspend fun findSame(from: Long, to: Long, name: String, amount: Double): LedgerEntryEntity?
+    @Query("DELETE FROM ledger_entries") suspend fun clearEntries()
+    @Query("DELETE FROM ledger_rules") suspend fun clearRules()
+    @Query("DELETE FROM ledger_pending") suspend fun clearPending()
+    @Query("DELETE FROM ledger_inbox") suspend fun clearInbox()
+    @Query("SELECT * FROM ledger_entries ORDER BY id") suspend fun allEntries(): List<LedgerEntryEntity>
 }

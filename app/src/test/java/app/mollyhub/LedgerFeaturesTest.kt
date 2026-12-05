@@ -104,6 +104,46 @@ class LedgerFeaturesTest {
         assertEquals("1 小時 59 分", app.mollyhub.ui.timeline.formatDurationChip(119 * 60_000L))
     }
 
+    @Test fun inboxPiecesEndOnce() {
+        // A stitched 4096 px piece of a 1080 px wide screen: two pieces, the second ending at the bottom, no repeated tail.
+        val r = app.mollyhub.ledger.LedgerTools.pieceRanges(1080, 4096)
+        assertEquals(2, r.size)
+        assertEquals(0, r[0].first); assertEquals(4096, r.last().second)
+        assertEquals(r.size, r.distinct().size)
+        // Any height: covers everything, each range taller than a sliver.
+        for (h in listOf(2900, 5000, 7777, 12000)) {
+            val x = app.mollyhub.ledger.LedgerTools.pieceRanges(1080, h)
+            assertEquals(h, x.last().second)
+            assertTrue(x.all { it.second - it.first > 600 })
+            for (i in 1 until x.size) assertTrue(x[i].first < x[i - 1].second)
+        }
+    }
+
+    @Test fun ledgerBackupRoundTrips() {
+        val e = app.mollyhub.ledger.LedgerEntryEntity(id = 3, at = 1000, name = "7-Eleven", amount = 12.5, category = "Snacks", account = "Mox",
+            notificationId = 9, notionPageId = "p1", createdAt = 1, updatedAt = 2)
+        assertEquals(e, app.mollyhub.ledger.LedgerBackup.entry(app.mollyhub.ledger.LedgerBackup.entry(e)))
+        assertEquals(mox, app.mollyhub.ledger.LedgerBackup.rule(app.mollyhub.ledger.LedgerBackup.rule(mox)))
+    }
+
+    @Test fun notionRowReadsBack() {
+        fun props(title: String, hkd: Double?) = org.json.JSONObject("""{
+            "Name":{"type":"title","title":[{"plain_text":"$title"}]},
+            "Date":{"type":"date","date":{"start":"2026-12-03"}},
+            "HKD":{"type":"number","number":${hkd ?: "null"}},
+            "RMB":{"type":"number","number":null},
+            "Kind":{"type":"multi_select","multi_select":[{"name":"課金"}]},
+            "Payment Method":{"type":"select","select":{"name":"Mox"}}}""")
+        val zone = ZoneId.of("Asia/Hong_Kong")
+        val spend = app.mollyhub.ledger.LedgerBackup.fromNotion("pg", props("Google 課金（ARS29,900 ≈）", 260.5), zone, 0)!!
+        assertEquals("Google 課金", spend.name); assertEquals("ARS", spend.currency); assertEquals(29900.0, spend.amount, 0.0)
+        assertEquals(260.5, spend.hkd!!, 0.0); assertEquals("out", spend.direction); assertEquals("課金", spend.category); assertEquals("Mox", spend.account)
+        assertEquals(12, java.time.Instant.ofEpochMilli(spend.at).atZone(zone).hour)
+        val income = app.mollyhub.ledger.LedgerBackup.fromNotion("pg2", props("Salary", -30000.0), zone, 0)!!
+        assertEquals("in", income.direction); assertEquals(30000.0, income.amount, 0.0); assertEquals("HKD", income.currency)
+        assertNull(app.mollyhub.ledger.LedgerBackup.fromNotion("pg3", props("x", null), zone, 0))
+    }
+
     // ---- long screenshot stitching ----
 
     private val b = Stitch.BANDS

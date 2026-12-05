@@ -35,7 +35,10 @@ data class LedgerConfig(
 
     companion object {
         /** Same as the Kind options of 老大's Notion Expense/Log database. */
-        val DEFAULT_CATEGORIES = listOf("Breakfast", "Lunch", "Tea", "Dinner", "Snacks", "課金", "生存成本", "裝修", "淘寶", "Topup", "Income")
+        val DEFAULT_CATEGORIES = listOf("Breakfast", "Lunch", "Tea", "Dinner", "Snacks", "課金", "生存成本", "裝修", "淘寶", "Topup", "Income") + EXTRA_CATEGORIES
+        /** Everyday kinds the first list had no place for (外賣平台, 交通, 轉數快…); added once to existing lists too. */
+        val EXTRA_CATEGORIES get() = listOf("外賣", "交通", "購物", "飾物", "日用", "轉賬", "雜項")
+        const val CATEGORIES_VERSION = 2
         /** Same as its Payment Method options. */
         val DEFAULT_ACCOUNTS = listOf(
             LedgerAccount("Mox", true), LedgerAccount("citic debit", true, listOf("中信", "CNCBI")), LedgerAccount("Ant Bank", true, listOf("螞蟻銀行")),
@@ -116,7 +119,9 @@ class FeatureStore(private val context: Context) {
                 extraApps = strings(o.optJSONArray("extraApps")).toSet(),
                 offApps = strings(o.optJSONArray("offApps")).toSet(),
                 takeoverPay = o.optBoolean("takeoverPay", true),
-                categories = o.optJSONArray("categories")?.let(::strings) ?: LedgerConfig.DEFAULT_CATEGORIES,
+                categories = o.optJSONArray("categories")?.let(::strings)?.let { saved ->
+                    if (o.optInt("catsV", 1) < LedgerConfig.CATEGORIES_VERSION) (saved + LedgerConfig.EXTRA_CATEGORIES).distinct() else saved
+                } ?: LedgerConfig.DEFAULT_CATEGORIES,
                 accounts = o.optJSONArray("accounts")?.let { a ->
                     List(a.length()) { i -> a.getJSONObject(i).let { x -> LedgerAccount(x.getString("name"), x.optBoolean("mine"), strings(x.optJSONArray("aliases"))) } }
                 } ?: LedgerConfig.DEFAULT_ACCOUNTS,
@@ -128,10 +133,20 @@ class FeatureStore(private val context: Context) {
 
     private fun ledgerJson(c: LedgerConfig) = JSONObject()
         .put("extraApps", JSONArray(c.extraApps.toList())).put("offApps", JSONArray(c.offApps.toList()))
-        .put("takeoverPay", c.takeoverPay).put("categories", JSONArray(c.categories))
+        .put("takeoverPay", c.takeoverPay).put("categories", JSONArray(c.categories)).put("catsV", LedgerConfig.CATEGORIES_VERSION)
         .put("accounts", JSONArray().apply { c.accounts.forEach { put(JSONObject().put("name", it.name).put("mine", it.mine).put("aliases", JSONArray(it.aliases))) } })
         .put("appAccounts", JSONObject().apply { c.appAccounts.forEach { (k, v) -> put(k, v) } })
         .put("tickers", JSONArray(c.tickers)).toString()
+
+    /** 流水賬 / 定時清除 / 軌跡樣式 settings as stored, for the .mhub backup. */
+    suspend fun exportRaw(): JSONObject {
+        val p = context.featureStore.data.first()
+        return JSONObject().apply { listOf(K.ledger, K.autoClear, K.track).forEach { k -> p[k]?.let { put(k.name, it) } } }
+    }
+
+    suspend fun importRaw(o: JSONObject) = context.featureStore.edit { p ->
+        listOf(K.ledger, K.autoClear, K.track).forEach { k -> o.optString(k.name).takeIf { it.isNotBlank() }?.let { p[k] = it } }
+    }
 
     val ledger: Flow<LedgerConfig> = context.featureStore.data.map(::ledgerFrom)
     suspend fun ledgerNow() = ledger.first()
