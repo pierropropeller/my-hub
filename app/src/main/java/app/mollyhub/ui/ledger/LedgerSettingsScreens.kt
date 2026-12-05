@@ -91,6 +91,7 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
     val finance = cats.firstOrNull { it.systemKey == "finance" }
     val financeApps = apps.filter { (it.manualCategoryId ?: it.autoCategoryId) == finance?.id }.map { it.packageName }
     val labels = apps.associate { it.packageName to it.label }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val listed = (financeApps + s.extraApps).distinct()
     val butlerWeek = rules.count { it.createdBy == LedgerEntryEntity.BY_BUTLER && System.currentTimeMillis() - it.createdAt < 7 * 86_400_000L }
 
@@ -102,7 +103,7 @@ fun LedgerSettingsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppIcon(p, 36.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(labels[p] ?: p, fontWeight = FontWeight.SemiBold)
+                    Text(labels[p] ?: app.mollyhub.ui.common.appLabel(context, p), fontWeight = FontWeight.SemiBold)
                     val n = rules.count { it.packageName == p }
                     Text((if (p in financeApps) "通知分類：${finance?.name ?: "帳單與金融"}" else "自己加入") + " · 規則 $n 條",
                         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
@@ -248,6 +249,7 @@ fun LedgerRulesScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> U
     val rules by c.ledger.dao.observeRules().collectAsState(initial = emptyList())
     val apps by c.notifications.observeApps().collectAsState(initial = emptyList())
     val labels = apps.associate { it.packageName to it.label }
+    val context = androidx.compose.ui.platform.LocalContext.current
     SubPage("記賬規則", onBack, actions = { TextButton(onClick = { onOpen("ledger/rule/0") }) { Text("新增") } }) {
         if (rules.isEmpty()) FootNote("還沒有規則。管家會從「未分類收付款」學著寫，你也可以按右上角新增。")
         rules.forEachIndexed { i, r ->
@@ -260,7 +262,7 @@ fun LedgerRulesScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> U
                         Text(r.name, fontWeight = FontWeight.SemiBold, color = if (r.enabled) Molly.Text else Molly.TextDim)
                         if (r.createdBy == LedgerEntryEntity.BY_BUTLER) Badge("管家建立")
                     }
-                    Text((r.packageName?.let { labels[it] ?: it } ?: "任何來源 app") + " · 用過 ${r.hits} 次" + (r.category?.let { " · $it" } ?: ""),
+                    Text((r.packageName?.let { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) } ?: "任何來源 app") + " · 用過 ${r.hits} 次" + (r.category?.let { " · $it" } ?: ""),
                         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                 }
             }

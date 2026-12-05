@@ -169,11 +169,11 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                 }
                 val list = when (sel.scope) { AutoClearRule.SCOPE_CHAT -> chat; AutoClearRule.SCOPE_TAGGED -> s.tagged; else -> emptySet() }
                 if (sel.scope != AutoClearRule.SCOPE_ALL) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    list.sortedBy { labels[it] ?: it }.forEach { p ->
+                    list.sortedBy { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) }.forEach { p ->
                         Row(Modifier.clip(RoundedCornerShape(16.dp)).background(Molly.SurfaceHigh).padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AppIcon(p, 20.dp)
-                            Text(labels[p] ?: p, style = MaterialTheme.typography.bodySmall)
+                            Text(labels[p] ?: app.mollyhub.ui.common.appLabel(context, p), style = MaterialTheme.typography.bodySmall)
                             if (sel.scope == AutoClearRule.SCOPE_TAGGED) Icon(Icons.Outlined.Close, "移除", tint = Molly.TextDim,
                                 modifier = Modifier.size(16.dp).clickable { update { it.copy(tagged = it.tagged - p) } })
                         }
