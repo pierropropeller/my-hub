@@ -57,6 +57,10 @@ class ActivityTransitionReceiver : android.content.BroadcastReceiver() {
     }
 }
 
+class TrackerWatchdogReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) { TrackerService.instance?.onWatchdog() }
+}
+
 class TrackerService : Service(), SensorEventListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
@@ -91,6 +95,9 @@ class TrackerService : Service(), SensorEventListener {
         StatusNotification.ensureChannel(this)
         if (!goForeground("記錄啟動中…")) { stopSelf(); return }
         instance = this
+        log("start")
+        watchWifi()
+        armWatchdog()
         scope.launch {
             app.container.settings.location.distinctUntilChanged().collect { c ->
                 cfg = c
@@ -190,7 +197,7 @@ class TrackerService : Service(), SensorEventListener {
             fused.requestLocationUpdates(req, callback, Looper.getMainLooper())
             locationOn = true
         } catch (e: Exception) {
-            Log.w(TAG, "location request failed", e)
+            log("location request failed: ${e.message}")
         }
     }
 
@@ -218,7 +225,9 @@ class TrackerService : Service(), SensorEventListener {
         if (list.size < 2 || list.last().time - list.first().time < 4 * 60_000L) return
         val spread = list.maxOf { a -> list.maxOf { b -> a.distanceTo(b) } }
         val noSteps = !stepListening || now - lastStepChangeAt > 5 * 60_000L
-        if (spread < 60f && noSteps) {
+        // Only rest on Wi-Fi: on a bus or train there are no steps either, but we still want the route.
+        if (spread < 60f && noSteps && onWifi()) {
+            log("still (Wi-Fi)")
             still = true
             stillAnchor = list.last()
             scopeMain { requestLocation() }
@@ -227,6 +236,7 @@ class TrackerService : Service(), SensorEventListener {
 
     private fun goMoving() {
         if (!still) return
+        log("moving")
         still = false
         stillAnchor = null
         recent.clear()
@@ -244,6 +254,7 @@ class TrackerService : Service(), SensorEventListener {
         val due = maxOf(3 * c.intervalMin * 60_000L, 3 * 60_000L)
         if (now - lastFixAt < due || now - lastNudgeAt < 2 * 60_000L) return
         lastNudgeAt = now
+        log("no fix for ${(now - lastFixAt) / 60_000} min, asking again")
         scopeMain {
             requestLocation()
             runCatching {
@@ -277,10 +288,48 @@ class TrackerService : Service(), SensorEventListener {
     /** Called from [ActivityTransitionReceiver]. */
     fun onActivity(type: Int) {
         val now = System.currentTimeMillis()
-        Log.i(TAG, "activity enter $type")
+        log("activity $type")
         if (type == DetectedActivity.STILL) return
         lastStepChangeAt = now
         if (still) goMoving() else nudge(now)
+    }
+
+    private fun onWifi(): Boolean = runCatching {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+    }.getOrDefault(false)
+
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** Leaving the Wi-Fi you were resting on means you're out: back to the moving gear. */
+    private fun watchWifi() {
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                if (still && !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) scopeMain { log("left Wi-Fi"); goMoving() }
+            }
+            override fun onLost(network: android.net.Network) { if (still) scopeMain { if (!onWifi()) { log("left Wi-Fi"); goMoving() } } }
+        }
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(cb); netCallback = cb }
+    }
+
+    /** A 3-minute alarm that fires through Doze: asks for a fix when none came while moving. */
+    private fun armWatchdog() {
+        val am = getSystemService(android.app.AlarmManager::class.java)
+        val at = System.currentTimeMillis() + 3 * 60_000L
+        val pi = watchdogIntent(this)
+        runCatching {
+            if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    /** Called from [TrackerWatchdogReceiver]. */
+    fun onWatchdog() {
+        val now = System.currentTimeMillis()
+        if (!still) nudge(now)
+        else if (!onWifi()) scopeMain { log("still but off Wi-Fi"); goMoving() }
+        if (stepListening) runCatching { sensors.flush(this) }
+        armWatchdog()
     }
 
     private fun scopeMain(block: () -> Unit) = scope.launch(Dispatchers.Main) { block() }
@@ -338,6 +387,8 @@ class TrackerService : Service(), SensorEventListener {
     override fun onDestroy() {
         if (instance === this) instance = null
         stopTransitions()
+        netCallback?.let { runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        runCatching { getSystemService(android.app.AlarmManager::class.java).cancel(watchdogIntent(this)) }
         if (locationOn) runCatching { fused.removeLocationUpdates(callback) }
         if (stepListening) runCatching { sensors.unregisterListener(this) }
         // Keep the last reading so the next start counts from it.
@@ -353,6 +404,20 @@ class TrackerService : Service(), SensorEventListener {
     companion object {
         private const val TAG = "MollyTracker"
         @Volatile var instance: TrackerService? = null
+
+        /** Last tracker events (gear changes, retries, activity), for hub_status. */
+        private val events = ArrayDeque<String>()
+        fun log(msg: String) {
+            Log.i(TAG, msg)
+            val line = java.time.LocalTime.now().withNano(0).toString() + " " + msg
+            synchronized(events) { events.addLast(line); while (events.size > 40) events.removeFirst() }
+        }
+        fun recentEvents(): List<String> = synchronized(events) { events.toList() }
+        fun gear(): String = instance?.let { if (it.still) "still" else "moving" } ?: "off"
+        fun lastFixAt(): Long = instance?.lastFixAt ?: 0L
+
+        private fun watchdogIntent(c: Context): PendingIntent = PendingIntent.getBroadcast(c, 52,
+            Intent(c, TrackerWatchdogReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         private fun transitionIntent(c: Context): PendingIntent = PendingIntent.getBroadcast(c, 51,
             Intent(c, ActivityTransitionReceiver::class.java), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

@@ -175,5 +175,6 @@
         <receiver android:name=".quotes.QuoteReceiver" android:exported="false" />
         <receiver android:name=".notifications.AutoClearReceiver" android:exported="false" />
         <receiver android:name=".location.ActivityTransitionReceiver" android:exported="false" />
+        <receiver android:name=".location.TrackerWatchdogReceiver" android:exported="false" />
     </application>
 </manifest>

@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -242,8 +243,18 @@ fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
     val pts = loc?.day?.realPoints.orEmpty()
     val highlight = if (scrub >= 0 && pts.isNotEmpty()) pts[(scrub * (pts.size - 1)).toInt().coerceIn(0, pts.size - 1)] else null
 
-    Box(Modifier.fillMaxSize().background(Molly.Bg)) {
-        if (loc != null) DayMap(loc, interactive = true, labels = true, highlight = highlight, modifier = Modifier.fillMaxWidth().height(440.dp), paddingDp = 48f)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Molly.Bg)) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val minSheet = 72.dp
+        val maxSheet = (maxHeight - 96.dp).coerceAtLeast(minSheet)
+        // The sheet starts at 400 dp (or a bit over half the screen in split screen) and can be dragged by its top.
+        var sheet by androidx.compose.runtime.saveable.rememberSaveable { mutableFloatStateOf(-1f) }
+        val sheetDp = if (sheet < 0) minOf(400.dp, maxHeight * 0.55f).coerceIn(minSheet, maxSheet) else sheet.dp.coerceIn(minSheet, maxSheet)
+        val drag = androidx.compose.foundation.gestures.rememberDraggableState { dy ->
+            sheet = (sheetDp - with(density) { dy.toDp() }).coerceIn(minSheet, maxSheet).value
+        }
+        if (loc != null) DayMap(loc, interactive = true, labels = true, highlight = highlight,
+            modifier = Modifier.fillMaxWidth().height((maxHeight - sheetDp + 28.dp).coerceAtLeast(160.dp)), paddingDp = 48f)
         Row(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(chipBg)) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = Molly.Text) }
@@ -258,12 +269,14 @@ fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
             Spacer(Modifier.width(44.dp))
         }
         LazyColumn(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(400.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheetDp)
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Molly.Surface)
                 .padding(horizontal = 16.dp),
         ) {
             item {
-                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth()
+                    .draggable(drag, androidx.compose.foundation.gestures.Orientation.Vertical)
+                    .padding(top = 10.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Molly.Outline))
                 }
                 if (loc == null) return@item
