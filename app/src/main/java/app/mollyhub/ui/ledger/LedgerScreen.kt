@@ -146,7 +146,8 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 MonthGrid(month, date, monthRows, onShift = { monthShown = month.plusMonths(it).toEpochDay() }) { d -> day = d.toEpochDay(); monthMode = false }
                 return@Column
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
+            // Same metrics as 時間線: full-width week strip, everything else 16 dp from the edges.
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                 item {
                     Banner(p, view, periodRows, cfg, quotes, tickerIdx,
                         onView = { view = if (view == "net") "cat" else "net" },
@@ -154,10 +155,16 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
                         onTicker = { tickerIdx++ })
                 }
                 item {
-                    LedgerWeek(date, week, weekRows, onPick = { day = it.toEpochDay() }, onShift = { day = date.plusWeeks(it).let { d -> minOf(d, today) }.toEpochDay() })
+                    val byDay = weekRows.groupBy { timeOf(it.at).toLocalDate() }
+                    app.mollyhub.ui.common.WeekStrip(date, week, emptyMap(), onPick = { day = it.toEpochDay() },
+                        onShift = { day = date.plusWeeks(it).let { d -> minOf(d, today) }.toEpochDay() }) { d, sel ->
+                        val amt = shortNet(byDay[d].orEmpty())
+                        Text(amt.ifEmpty { " " }, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                            color = if (amt.startsWith("+")) LedgerColors.Green else if (sel) Color(0xFFFFB0D0) else LedgerColors.Muted)
+                    }
                 }
                 if (todo.isNotEmpty()) item {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2E2410))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2E2410))
                         .clickable { onOpen("ledger/pending") }.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(LedgerColors.Yellow))
@@ -167,11 +174,13 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 }
                 if (dayRows.isEmpty()) item {
                     Text(if (date == today) "今日還沒有記錄。收付款通知會自動記進來，也可以按右下角手動記。" else "這天沒有記錄。",
-                        color = Molly.TextDim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp))
+                        color = Molly.TextDim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 24.dp, horizontal = 24.dp))
                 }
                 itemsIndexed(dayRows, key = { _, e -> e.id }) { i, e ->
-                    if (i > 0) HorizontalDivider(color = LedgerColors.Line)
-                    EntryRow(e) { onOpen("ledger/entry/${e.id}") }
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        if (i > 0) HorizontalDivider(color = LedgerColors.Line)
+                        EntryRow(e) { onOpen("ledger/entry/${e.id}") }
+                    }
                 }
             }
         }
@@ -305,7 +314,7 @@ private fun Banner(
     val inn = vals.filter { it.second > 0 }.sumOf { it.second }
     val net = inn - out
     val netColor = if (net > 0) LedgerColors.Green else Molly.OnPinkContainer
-    Column(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(20.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(132.dp).clip(RoundedCornerShape(20.dp))
         .background(Brush.linearGradient(listOf(Color(0xFF3B1027), Color(0xFF1A1218)), start = Offset(0f, 0f), end = Offset(900f, 700f)))
         .padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

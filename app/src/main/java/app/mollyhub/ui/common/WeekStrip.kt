@@ -36,6 +36,8 @@ fun WeekStrip(
     counts: Map<LocalDate, Int>,
     onPick: (LocalDate) -> Unit,
     onShift: (Long) -> Unit,
+    /** What goes under each date instead of the activity dot (the 流水賬 puts the day's net there). */
+    below: (@Composable (day: LocalDate, selected: Boolean) -> Unit)? = null,
 ) {
     val today = LocalDate.now()
     Column(Modifier.padding(horizontal = 8.dp)) {
@@ -70,7 +72,8 @@ fun WeekStrip(
                         style = MaterialTheme.typography.titleMedium,
                         color = when { isSel -> Molly.OnPinkContainer; future -> Molly.Outline; d == today -> Molly.Pink; else -> Molly.Text },
                     )
-                    Box(
+                    if (below != null) below(d, isSel)
+                    else Box(
                         Modifier.padding(top = 3.dp).size(5.dp).clip(CircleShape)
                             .background(if ((counts[d] ?: 0) > 0) Molly.Pink else Molly.Bg)
                     )
