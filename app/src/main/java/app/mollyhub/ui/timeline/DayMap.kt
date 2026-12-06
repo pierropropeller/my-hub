@@ -53,9 +53,16 @@ private fun configure(context: Context) {
     Configuration.getInstance().apply {
         // OSM's tile policy asks for a user agent that names the app.
         userAgentValue = "MollyHub/" + context.packageName
-        osmdroidBasePath = File(context.cacheDir, "osmdroid")
-        osmdroidTileCache = File(context.cacheDir, "osmdroid/tiles")
+        // Kept in files/ (not cache/, which Android may empty) and treated as fresh for 90 days: streets
+        // don't change daily, so an area seen once (say on a Hong Kong network) still shows where OSM is blocked.
+        osmdroidBasePath = File(context.filesDir, "osmdroid")
+        osmdroidTileCache = File(context.filesDir, "osmdroid/tiles")
+        tileFileSystemCacheMaxBytes = 500L * 1024 * 1024
+        tileFileSystemCacheTrimBytes = 400L * 1024 * 1024
+        expirationOverrideDuration = 90L * 24 * 3_600_000L
     }
+    // The old cache/ copy can't be moved cheaply; drop it once.
+    runCatching { File(context.cacheDir, "osmdroid").takeIf { it.exists() }?.deleteRecursively() }
     configured = true
 }
 

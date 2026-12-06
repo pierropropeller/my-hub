@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Button
@@ -115,6 +117,7 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
         if (granted.containsAll(c.stepsImport.permissions)) runImport() else importNote = "沒有授權讀取步數，未補入。"
     }
     var renaming by remember { mutableStateOf<SavedPlaceEntity?>(null) }
+    var othersOpen by remember { mutableStateOf(false) }
     renaming?.let { p ->
         RenamePlaceDialog(p.name, onDismiss = { renaming = null }) { n -> scope.launch { c.location.renamePlace(p, n) }; renaming = null }
     }
@@ -214,29 +217,33 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
             Text("常去地點", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
             Card {
                 if (places.isEmpty()) {
-                    Text("還沒有。家和公司會在記錄 3–5 天後自動判斷；時間線上長按任何地點都可以命名。",
+                    Text("還沒有。在時間線上長按任何地點都可以命名。",
                         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(16.dp))
                 }
-                places.forEachIndexed { i, p ->
-                    if (i > 0) Divider()
-                    Row(Modifier.fillMaxWidth().clickable { renaming = p }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                when {
-                                    p.auto && p.autoKind == "home" -> "自動判斷 · 夜間最常停留"
-                                    p.auto && p.autoKind == "work" -> "自動判斷 · 平日日間"
-                                    else -> "你命名的地點"
-                                } + " · ${p.radiusM} m 範圍",
-                                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
-                            )
-                        }
+                // 家 and 公司 stay on top; everything else (malls, border crossings…) folds away.
+                val pinned = places.filter { it.name == "家" || it.name == "公司" }.sortedBy { if (it.name == "家") 0 else 1 }
+                val others = places.filter { it !in pinned }.sortedBy { it.name }
+                @Composable fun PlaceRow(p: SavedPlaceEntity) {
+                    Row(Modifier.fillMaxWidth().clickable { renaming = p }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         IconButton(onClick = { scope.launch { c.location.deletePlace(p) } }) { Icon(Icons.Outlined.DeleteOutline, "刪除", tint = Molly.TextDim) }
                     }
                 }
+                pinned.forEachIndexed { i, p -> if (i > 0) Divider(); PlaceRow(p) }
+                if (others.isNotEmpty()) {
+                    if (pinned.isNotEmpty()) Divider()
+                    Row(Modifier.fillMaxWidth().clickable { othersOpen = !othersOpen }.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("其他地點", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("${others.size} 個", color = Molly.TextDim, style = MaterialTheme.typography.bodySmall)
+                        Icon(if (othersOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (othersOpen) "收起" else "展開",
+                            tint = Molly.TextDim, modifier = Modifier.padding(start = 6.dp))
+                    }
+                    if (othersOpen) others.forEach { p -> Divider(); PlaceRow(p) }
+                }
             }
             Text(
-                "停留 10 分鐘以上的地方會自動成為「地點」，預設顯示街道地址。家和公司按停留時段自動猜（約需 3–5 天），猜錯可改。任何地點都可長按命名，之後再到附近會自動套用。點這裡的地點可以改名。",
+                "停留 10 分鐘以上的地方會自動成為「地點」，預設顯示街道地址。在時間線上長按地點可以命名，之後再到附近 150 m 內會自動套用。點這裡的地點可以改名。",
                 style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
