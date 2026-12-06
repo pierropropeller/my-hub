@@ -116,13 +116,6 @@ class TrackerService : Service(), SensorEventListener {
                 }
             }
         }
-        // Re-guess 家 / 公司 now and then.
-        scope.launch {
-            while (true) {
-                runCatching { app.container.location.guessHomeWork() }.onFailure { Log.w(TAG, "guess places", it) }
-                delay(6 * 3_600_000L)
-            }
-        }
         // Step counter: flush the sensor's batch every few minutes so hours get their own counts.
         scope.launch {
             while (true) {
