@@ -62,7 +62,7 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Always light status-bar icons: the app is dark even when the phone is in light mode.
+        // Bar icon colour follows 設定 › 外觀 (set below once the theme is known).
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -73,7 +73,20 @@ class MainActivity : ComponentActivity() {
             if (container.config.hubNow().serverEnabled && !app.mollyhub.mcp.HubService.status.value.running) app.mollyhub.mcp.HubService.start(this@MainActivity)
             app.mollyhub.location.TrackerService.sync(this@MainActivity)
         }
-        setContent { MollyHubTheme { Root(container) } }
+        app.mollyhub.ui.theme.Appearance.load(this)
+        setContent {
+            MollyHubTheme {
+                val light = Molly.light
+                val view = androidx.compose.ui.platform.LocalView.current
+                androidx.compose.runtime.SideEffect {
+                    androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = light
+                        isAppearanceLightNavigationBars = light
+                    }
+                }
+                Root(container)
+            }
+        }
     }
 }
 
@@ -185,6 +198,10 @@ private fun Root(container: AppContainer) {
                     app.mollyhub.ui.ledger.LedgerEntryScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0L,
                         e.arguments?.getString("pending")?.toLongOrNull(), onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
                 }
+                composable("ledger/full/{mode}?day={day}") { e ->
+                    val d = e.arguments?.getString("day")?.toLongOrNull()?.let { java.time.LocalDate.ofEpochDay(it) } ?: java.time.LocalDate.now()
+                    app.mollyhub.ui.ledger.LedgerFullScreen(container, e.arguments?.getString("mode") ?: "cat", d, onBack = { nav.popBackStack() })
+                }
                 composable("ledger/pending") { app.mollyhub.ui.ledger.LedgerPendingScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                 composable("ledger/inbox") { app.mollyhub.ui.ledger.LedgerInboxScreen(container, onBack = { nav.popBackStack() }) }
                 composable("ledger/settings") { app.mollyhub.ui.ledger.LedgerSettingsScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
@@ -207,6 +224,7 @@ private fun Root(container: AppContainer) {
             composable("notion-restore") { app.mollyhub.ui.backup.NotionRestoreScreen(container, onBack = { nav.popBackStack() }) }
             composable("recipients") { app.mollyhub.ui.settings.RecipientsScreen(container, onBack = { nav.popBackStack() }) }
             composable("accounts") { app.mollyhub.ui.settings.AccountsScreen(container, onBack = { nav.popBackStack() }) }
+            composable("appearance") { app.mollyhub.ui.settings.AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }
             composable("export") { app.mollyhub.ui.backup.ExportScreen(container, onBack = { nav.popBackStack() }) }

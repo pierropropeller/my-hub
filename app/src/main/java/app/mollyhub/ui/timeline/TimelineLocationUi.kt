@@ -1,5 +1,6 @@
 package app.mollyhub.ui.timeline
 
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -66,7 +67,7 @@ import java.time.format.DateTimeFormatter
 
 private val hm = DateTimeFormatter.ofPattern("HH:mm")
 private fun t(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(hm)
-private val chipBg = Color(0xD90D0B0E)
+private val chipBg get() = Molly.Glass
 
 fun km(m: Double) = if (m < 1000) "${m.toInt()} m" else "%.1f km".format(m / 1000)
 
@@ -113,7 +114,7 @@ fun MapBanner(loc: DayLocation?, onOpen: () -> Unit, onSetup: () -> Unit) {
     }
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(132.dp)
-            .clip(RoundedCornerShape(20.dp)).background(Color(0xFF17141A)),
+            .clip(RoundedCornerShape(20.dp)).background(Molly.MapBg),
     ) {
         DayMap(loc, interactive = false, modifier = Modifier.fillMaxSize(), paddingDp = 22f)
         Box(Modifier.fillMaxSize().clickable(onClick = onOpen))
@@ -143,61 +144,50 @@ private fun Chip(text: String, color: Color, icon: androidx.compose.ui.graphics.
 @Composable
 fun PlaceRow(r: TimelineRow.Place, onRename: () -> Unit) {
     val st = r.p.stay
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF2A1220)).border(1.dp, Molly.PinkContainer, RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = {}, onLongClick = onRename)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(t(st.start), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
-        Box(Modifier.size(32.dp).clip(CircleShape).background(Molly.PinkContainer), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Place, null, tint = Molly.OnPinkContainer, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(r.p.name, style = MaterialTheme.typography.bodyLarge, color = Molly.OnPinkContainer, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(
-                if (r.stillThere) "${t(st.start)} 起 · 仍在此" + (if (r.p.place == null) " · 長按命名" else "")
-                else "${t(st.start)} – ${t(st.end)}" + (if (r.p.place == null) " · 長按命名" else ""),
-                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
-            )
-        }
-        Text(formatDuration(maxOf(st.end, if (r.stillThere) System.currentTimeMillis() else st.end) - st.start), style = MaterialTheme.typography.labelLarge, color = Molly.Pink)
-        Spacer(Modifier.width(10.dp))
-    }
+    val end = if (r.stillThere) System.currentTimeMillis() else st.end
+    RangeRow(
+        icon = {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Molly.PinkContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Place, null, tint = Molly.OnPinkContainer, modifier = Modifier.size(18.dp))
+            }
+        },
+        title = r.p.name,
+        range = "${t(st.start)} – ${if (r.stillThere) "現在" else t(st.end)}" + (if (r.p.place == null) " · 長按命名" else ""),
+        right = formatDuration(maxOf(st.end, end) - st.start),
+        rail = Molly.Pink,
+        modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onRename),
+    )
 }
 
 @Composable
 fun MoveRow(r: TimelineRow.Move) {
     val m = r.m
     val walk = m.mode == "walk"
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(t(m.start), style = MaterialTheme.typography.labelSmall, color = Molly.TextDim, modifier = Modifier.width(48.dp))
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Rail(Molly.Pink)
+        Spacer(Modifier.width(8.dp))
         Icon(if (walk) Icons.AutoMirrored.Outlined.DirectionsWalk else Icons.Outlined.DirectionsBus, null, tint = Molly.Pink, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         val parts = buildList {
             add("${if (walk) "步行" else "乘車"} ${km(m.distanceM)}")
             if (m.steps > 0) add("%,d 步".format(m.steps))
-            add(formatDuration(m.end - m.start))
+            add("${t(m.start)} – ${t(m.end)}")
         }
-        Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFB0D0))
+        Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Molly.PinkText, modifier = Modifier.weight(1f).padding(vertical = 6.dp), maxLines = 1)
+        Text(formatDuration(m.end - m.start), style = MaterialTheme.typography.labelMedium, color = Molly.Pink)
     }
 }
 
 @Composable
 fun MockRow(r: TimelineRow.Mock) {
     val m = r.m
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-            .border(1.dp, Color(0xFF605B66), RoundedCornerShape(16.dp)).padding(horizontal = 4.dp, vertical = 8.dp),
-    ) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(t(m.start), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
-            Icon(Icons.Outlined.LocationOff, null, tint = Color(0xFF938F99), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(28.dp))
+            Icon(Icons.Outlined.LocationOff, null, tint = Molly.Muted, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text(if (m.suspicious) "可疑定位（瞬移）" else "模擬定位", color = Color(0xFFCAC4D0), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(formatDuration(m.end - m.start), style = MaterialTheme.typography.labelMedium, color = Color(0xFF938F99))
+            Text(if (m.suspicious) "可疑定位（瞬移）" else "模擬定位", color = Molly.TextSoft, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(formatDuration(m.end - m.start), style = MaterialTheme.typography.labelMedium, color = Molly.Muted)
             Spacer(Modifier.width(10.dp))
         }
         val lines = buildList {
@@ -206,9 +196,9 @@ fun MockRow(r: TimelineRow.Mock) {
             add("期間" to "已從軌跡剔除 · 不計距離 · 步數照計真實")
         }
         lines.forEach { (k, v) ->
-            Row(Modifier.padding(start = 48.dp, top = 4.dp, end = 10.dp)) {
-                Text(k, style = MaterialTheme.typography.bodySmall, color = Color(0xFF938F99), modifier = Modifier.width(56.dp))
-                Text(v, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCAC4D0))
+            Row(Modifier.padding(start = 52.dp, top = 4.dp, end = 10.dp)) {
+                Text(k, style = MaterialTheme.typography.bodySmall, color = Molly.Muted, modifier = Modifier.width(56.dp))
+                Text(v, style = MaterialTheme.typography.bodySmall, color = Molly.TextSoft)
             }
         }
     }
@@ -327,7 +317,7 @@ private fun StepBars(hours: LongArray, highlightHour: Int?) {
             val color = when {
                 h == highlightHour -> Molly.OnPinkContainer
                 v > 0 -> Molly.Pink
-                else -> Color(0xFF3A3640)
+                else -> Molly.ChipLine
             }
             drawRoundRect(color, Offset(h * (w + gap), size.height - bh), Size(w, bh), CornerRadius(2.dp.toPx()))
         }
@@ -342,14 +332,14 @@ private fun StopRow(n: Int, st: NamedStay, still: Boolean, onRename: () -> Unit)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(if (still) Molly.Pink else Molly.PinkContainer), contentAlignment = Alignment.Center) {
-            Text("$n", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (still) Molly.Bg else Molly.OnPinkContainer)
+            Text("$n", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (still) Molly.OnPink else Molly.OnPinkContainer)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(st.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(if (still) "${t(st.stay.start)} 起 · 仍在此" else "${t(st.stay.start)} – ${t(st.stay.end)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
         }
-        Text(formatDuration((if (still) System.currentTimeMillis() else st.stay.end) - st.stay.start), color = Color(0xFFFFB0D0), style = MaterialTheme.typography.labelLarge)
+        Text(formatDuration((if (still) System.currentTimeMillis() else st.stay.end) - st.stay.start), color = Molly.PinkText, style = MaterialTheme.typography.labelLarge)
     }
 }
 

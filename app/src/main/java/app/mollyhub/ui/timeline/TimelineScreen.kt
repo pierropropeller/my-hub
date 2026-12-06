@@ -1,5 +1,6 @@
 package app.mollyhub.ui.timeline
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Tune
 import android.content.Intent
 import android.provider.Settings
@@ -152,7 +153,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(s.topApps, key = { it.packageName }) { a ->
                     Row(
-                        Modifier.clip(RoundedCornerShape(10.dp)).background(Molly.Surface).padding(horizontal = 10.dp, vertical = 6.dp),
+                        Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, Molly.Line, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AppIcon(a.packageName, size = 20.dp)
@@ -199,29 +200,44 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Molly.Surface).padding(12.dp)) {
+    Column(modifier.padding(vertical = 4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = Molly.TextDim)
         Text(value, style = MaterialTheme.typography.titleLarge, color = Molly.Pink)
+    }
+}
+
+/** Left rail of the light timeline (board 44a): a thin line with a dot; times live in the row, never in a column. */
+@Composable
+internal fun Rail(color: androidx.compose.ui.graphics.Color = Molly.Faint, big: Boolean = false) {
+    val line = Molly.Line
+    androidx.compose.foundation.Canvas(Modifier.width(20.dp).fillMaxHeight()) {
+        drawLine(line, androidx.compose.ui.geometry.Offset(size.width / 2, 0f), androidx.compose.ui.geometry.Offset(size.width / 2, size.height), 1.5f)
+        drawCircle(color, (if (big) 5f else 3.5f).dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2))
+    }
+}
+
+/** Icon · name / "13:02 – 13:15" · duration on the right. */
+@Composable
+internal fun RangeRow(icon: @Composable () -> Unit, title: String, range: String, right: String, rail: androidx.compose.ui.graphics.Color = Molly.Faint,
+                      titleColor: androidx.compose.ui.graphics.Color = Molly.Text, indent: Boolean = false, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(start = if (indent) 28.dp else 12.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Rail(rail)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.padding(vertical = 8.dp)) { icon() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor, maxLines = 1)
+            Text(range, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, maxLines = 1)
+        }
+        Text(right, style = MaterialTheme.typography.labelLarge, color = Molly.Pink)
     }
 }
 
 @Composable
 private fun SessionRow(r: TimelineRow.Session, indent: Boolean = false) {
     val x = r.s
-    Row(
-        Modifier.fillMaxWidth().background(if (indent) Molly.Surface else Molly.Bg)
-            .padding(start = if (indent) 32.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(t(x.startAt), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
-        AppIcon(x.packageName, size = 32.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(x.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-            Text("${t(x.startAt)} – ${t(x.endAt)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
-        }
-        Text(formatDuration(x.endAt - x.startAt), style = MaterialTheme.typography.labelLarge, color = Molly.Pink)
-    }
+    RangeRow({ AppIcon(x.packageName, size = 32.dp) }, x.label, "${t(x.startAt)} – ${t(x.endAt)}", formatDuration(x.endAt - x.startAt), indent = indent)
 }
 
 @Composable
@@ -229,23 +245,12 @@ private fun ClusterRow(r: TimelineRow.Cluster) {
     var open by remember { mutableStateOf(false) }
     val apps = r.items.distinctBy { it.packageName }
     Column {
-        Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(t(r.start), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.width(48.dp))
-            Box(Modifier.width(44.dp)) {
-                apps.take(2).forEachIndexed { i, a ->
-                    AppIcon(a.packageName, size = 26.dp, modifier = Modifier.padding(start = (i * 14).dp, top = (i * 8).dp))
-                }
+        RangeRow({
+            Box(Modifier.width(36.dp)) {
+                apps.take(2).forEachIndexed { i, a -> AppIcon(a.packageName, size = 24.dp, modifier = Modifier.padding(start = (i * 12).dp, top = (i * 8).dp)) }
             }
-            Spacer(Modifier.width(6.dp))
-            Column(Modifier.weight(1f)) {
-                Text(apps.take(3).joinToString(" ⇄ ") { it.label }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                Text("${t(r.start)} – ${t(r.end)} · 來回切換 ${r.items.size} 次", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
-            }
-            Text(formatDuration(r.totalMs), style = MaterialTheme.typography.labelLarge, color = Molly.Pink)
-        }
+        }, apps.take(3).joinToString(" ⇄ ") { it.label }, "${t(r.start)} – ${t(r.end)} · 來回切換 ${r.items.size} 次", formatDuration(r.totalMs),
+            modifier = Modifier.clickable { open = !open })
         if (open) r.items.forEach { SessionRow(TimelineRow.Session(it), indent = true) }
     }
 }
@@ -265,7 +270,7 @@ private fun DeviceRow(r: TimelineRow.Device) {
 private fun GapRow(r: TimelineRow.Gap) {
     val g = r.g
     Card(
-        colors = CardDefaults.cardColors(containerColor = Molly.SurfaceHigh),
+        colors = CardDefaults.cardColors(containerColor = Molly.WarnBg),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
@@ -281,11 +286,13 @@ private fun GapRow(r: TimelineRow.Gap) {
 
 @Composable
 private fun SmallLine(time: String, icon: ImageVector, label: String, color: androidx.compose.ui.graphics.Color) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(time, style = MaterialTheme.typography.labelSmall, color = Molly.TextDim, modifier = Modifier.width(48.dp))
+    Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Rail()
+        Spacer(Modifier.width(8.dp))
         Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = color, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+        Text(time, style = MaterialTheme.typography.labelMedium, color = Molly.TextDim)
     }
 }
 

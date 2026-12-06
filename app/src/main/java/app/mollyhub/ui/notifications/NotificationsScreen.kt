@@ -1,5 +1,6 @@
 package app.mollyhub.ui.notifications
 
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -267,21 +268,22 @@ private fun NotificationRow(
     ) {
         AppIcon(n.packageName)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Board 44c: title + time on the right / body / tag + app on the last line.
+            val heading = (n.conversationTitle ?: n.title)?.takeIf { it.isNotBlank() } ?: n.appLabel
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(n.appLabel, style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.weight(1f), maxLines = 1)
-                Text(if (withDate) Instant.ofEpochMilli(n.postedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M/d HH:mm")) else n.time(), style = MaterialTheme.typography.labelMedium, color = Molly.TextDim)
-            }
-            val heading = n.conversationTitle ?: n.title
-            if (!heading.isNullOrBlank()) {
-                Text(heading, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(heading, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(if (withDate) Instant.ofEpochMilli(n.postedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M/d HH:mm")) else n.time(),
+                    style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.padding(start = 8.dp))
             }
             val body = n.text ?: n.bigText
             if (!body.isNullOrBlank()) {
                 Text(body, style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (categoryName != null) {
-                Text(categoryName, style = MaterialTheme.typography.labelSmall, color = Molly.Pink, modifier = Modifier.padding(top = 2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
+                if (categoryName != null) Text(categoryName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Molly.OnPinkContainer,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Molly.PinkContainer).padding(horizontal = 6.dp, vertical = 1.dp))
+                Text(n.appLabel, fontSize = 12.sp, color = Molly.Muted, maxLines = 1)
             }
         }
     }

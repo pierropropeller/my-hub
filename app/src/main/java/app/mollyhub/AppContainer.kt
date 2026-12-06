@@ -31,5 +31,6 @@ class AppContainer(context: Context) {
     val features = app.mollyhub.data.FeatureStore(context)
     val notion = app.mollyhub.notion.NotionSync(context, db, config, features)
     val ledger = app.mollyhub.ledger.LedgerRepository(context, db, features)
-    val ticker = app.mollyhub.ledger.Ticker(features)
+    val ticker = app.mollyhub.ledger.Ticker(context, features)
+    val food = app.mollyhub.food.FoodRepository(context, db, config)
 }

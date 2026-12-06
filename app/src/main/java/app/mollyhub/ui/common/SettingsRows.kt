@@ -42,9 +42,9 @@ import app.mollyhub.ui.theme.Molly
 
 /** Settings pages: plain rows with dividers, no card backgrounds (老大's call on the mockup). */
 object Rows {
-    val Line = Color(0xFF2A2730)
-    val IconBg = Color(0xFF2A1621)
-    val IconFg = Color(0xFFFFB0D0)
+    val Line get() = Molly.Line
+    val IconBg get() = Molly.PinkTint
+    val IconFg get() = Molly.PinkText
 }
 
 /** A sub-page: back arrow + title, scrolling body. */

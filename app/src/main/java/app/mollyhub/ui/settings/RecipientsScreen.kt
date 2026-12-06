@@ -111,7 +111,7 @@ fun RecipientsScreen(c: AppContainer, onBack: () -> Unit) {
     deleting?.let { r ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("刪除「${r.name}」？") },
             text = { Text("網址和密鑰會從手機刪除，傳話記錄保留。") },
-            confirmButton = { TextButton(onClick = { b.delete(r.id); deleting = null; tick++ }) { Text("刪除", color = Color(0xFFFF8A80)) } },
+            confirmButton = { TextButton(onClick = { b.delete(r.id); deleting = null; tick++ }) { Text("刪除", color = Molly.Error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
     }
 }

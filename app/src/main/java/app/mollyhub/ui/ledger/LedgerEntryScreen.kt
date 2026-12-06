@@ -103,7 +103,7 @@ fun LedgerEntryScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () ->
 
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("刪除這筆？") },
         text = { Text("Notion 上對應的一行也會在下次同步時刪除。") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { c.ledger.delete(id); onBack() } }) { Text("刪除", color = Color(0xFFFFB4AB)) } },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { c.ledger.delete(id); onBack() } }) { Text("刪除", color = Molly.Error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } })
 }
 
@@ -137,7 +137,7 @@ private fun View(c: AppContainer, e: LedgerEntryEntity, onOpen: (String) -> Unit
     }
     InfoRow("備註") { Text(e.note ?: "無", color = if (e.note == null) LedgerColors.Muted else Molly.Text, fontWeight = FontWeight.SemiBold) }
 
-    Text("來源", color = Color(0xFFFFB0D0), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
+    Text("來源", color = Molly.PinkText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
     val notif by produceState<app.mollyhub.data.NotificationEntity?>(null, e.notificationId) {
         value = e.notificationId?.let { c.db.notifications().byIds(listOf(it)).firstOrNull() }
     }
@@ -151,7 +151,7 @@ private fun View(c: AppContainer, e: LedgerEntryEntity, onOpen: (String) -> Unit
         inbox != null -> Row(Modifier.fillMaxWidth().clickable { onOpen("ledger/inbox") }.padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val i = inbox!!
-            Box(Modifier.size(44.dp, 64.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF16201A)).border(1.dp, Color(0xFF3A3540), RoundedCornerShape(6.dp)))
+            Box(Modifier.size(44.dp, 64.dp).clip(RoundedCornerShape(6.dp)).background(Molly.Placeholder).border(1.dp, Molly.ChipLine, RoundedCornerShape(6.dp)))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("截圖：${i.title}", fontWeight = FontWeight.Bold)
                 Text(timeOf(i.createdAt).format(DateTimeFormatter.ofPattern("M/d HH:mm")) + " " + kindLabel(i.kind) + (i.result?.let { "\n$it" } ?: ""),
@@ -171,10 +171,10 @@ private fun View(c: AppContainer, e: LedgerEntryEntity, onOpen: (String) -> Unit
             e.notionSyncedAt != null && e.updatedAt <= e.notionSyncedAt -> "已同步 " + timeOf(e.notionSyncedAt).format(at)
             e.notionSyncedAt != null -> "有改動，等下次同步"
             else -> "等同步"
-        }, color = if (e.notionSyncedAt != null && e.updatedAt <= e.notionSyncedAt) Color(0xFF9FE3B4) else Molly.TextDim, fontWeight = FontWeight.SemiBold)
+        }, color = if (e.notionSyncedAt != null && e.updatedAt <= e.notionSyncedAt) Molly.OkText else Molly.TextDim, fontWeight = FontWeight.SemiBold)
     }
     OutlinedButton(onClick = onDelete, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).height(48.dp)) {
-        Text("刪除這筆", color = Color(0xFFFFB4AB), fontWeight = FontWeight.Bold)
+        Text("刪除這筆", color = Molly.Error, fontWeight = FontWeight.Bold)
     }
 }
 

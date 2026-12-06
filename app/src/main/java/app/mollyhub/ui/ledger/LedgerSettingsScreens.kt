@@ -278,7 +278,7 @@ private fun Badge(text: String) {
 
 private fun highlight(text: String, ranges: List<IntRange>): AnnotatedString = buildAnnotatedString {
     append(text)
-    ranges.forEach { r -> addStyle(SpanStyle(background = Color(0xFF5E1F3F), color = Color(0xFFFFD9E8), fontWeight = FontWeight.Bold), r.first, r.last + 1) }
+    ranges.forEach { r -> addStyle(SpanStyle(background = Molly.PinkContainer, color = Molly.OnPinkContainer, fontWeight = FontWeight.Bold), r.first, r.last + 1) }
 }
 
 /** 記賬規則詳情: pattern with live test against a recent notification, what to write, exceptions. */
@@ -333,7 +333,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
                 Text("更改", color = Molly.Pink, fontWeight = FontWeight.Bold)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("測試通知", color = Color(0xFFFFB0D0), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("測試通知", color = Molly.PinkText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text(if (sampleLabel.isNotBlank()) "用 $sampleLabel" else "貼一條通知來試", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
             }
             Text(highlight(sample.ifBlank { "（這個 app 還沒有通知）" }, x?.ranges ?: emptyList()), style = MaterialTheme.typography.bodyMedium,
@@ -342,7 +342,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
             OutlinedTextField(rule.pattern, { r = rule.copy(pattern = it) }, label = { Text("Regex") }, isError = err != null,
                 supportingText = { Text(err ?: "命名群組：(?<對手>…) (?<幣種>…) (?<金額>…)，可選 (?<方向>…)") },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth())
-            Text("擷取結果", color = Color(0xFFFFB0D0), fontWeight = FontWeight.Bold)
+            Text("擷取結果", color = Molly.PinkText, fontWeight = FontWeight.Bold)
             if (x == null) Text(if (rule.pattern.isBlank()) "先寫 regex" else "這條通知對不上", color = Molly.TextDim, style = MaterialTheme.typography.bodySmall)
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("方向" to if (x.direction == "in") "收入" else "支出", "對手" to (x.party ?: "—"), "幣種" to x.currency, "金額" to LedgerParse.fmtAmount(x.amount),
@@ -350,7 +350,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
                     Text("$k $v", style = MaterialTheme.typography.bodySmall, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Molly.SurfaceHigh).padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
-            Text("寫入流水賬", color = Color(0xFFFFB0D0), fontWeight = FontWeight.Bold)
+            Text("寫入流水賬", color = Molly.PinkText, fontWeight = FontWeight.Bold)
             Text("方向", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
             PickChips(listOf("out" to "支出", "in" to "收入", "auto" to "看 方向 群組"), rule.direction) { r = rule.copy(direction = it) }
             OutlinedTextField(rule.nameTemplate ?: "", { r = rule.copy(nameTemplate = it.ifBlank { null }) }, label = { Text("名稱") },
@@ -362,7 +362,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
             Text("沒有 幣種 群組時", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
             PickChips(listOf("HKD" to "HKD", "CNY" to "RMB", "JPY" to "JPY", "USD" to "USD"), rule.currency) { r = rule.copy(currency = it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("例外", color = Color(0xFFFFB0D0), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("例外", color = Molly.PinkText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text("由上往下，第一個符合的生效", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
             }
         }
@@ -385,7 +385,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { r = rule.copy(enabled = !rule.enabled) }, modifier = Modifier.weight(1f)) { Text(if (rule.enabled) "停用" else "啟用") }
             if (rule.id != 0L) OutlinedButton(onClick = { scope.launch { c.ledger.dao.deleteRule(rule.id); onBack() } }, modifier = Modifier.weight(1f)) {
-                Text("刪除規則", color = Color(0xFFFFB4AB))
+                Text("刪除規則", color = Molly.Error)
             }
         }
         if (!rule.enabled) FootNote("已停用：儲存後這條規則不會再用。")

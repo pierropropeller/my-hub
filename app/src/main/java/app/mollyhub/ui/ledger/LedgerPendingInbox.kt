@@ -118,7 +118,7 @@ private fun PendingItem(p: LedgerPendingEntity, onRule: () -> Unit, onRecord: ()
             SmallButton("建立規則", filled = true, onClick = onRule)
             SmallButton("只記這一筆", onClick = onRecord)
             SmallButton("不是收付款", dim = true, onClick = onNotPayment)
-        } else p.result?.let { Text(it, color = Color(0xFF9FE3B4), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 42.dp)) }
+        } else p.result?.let { Text(it, color = Molly.OkText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 42.dp)) }
     }
 }
 
@@ -152,7 +152,7 @@ fun LedgerInboxScreen(c: AppContainer, onBack: () -> Unit) {
                 Icon(Icons.Outlined.FileUpload, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("上載圖片", fontWeight = FontWeight.Bold)
             }
             Button(onClick = { if (ScreenshotService.instance == null) needService = true else picking = true }, modifier = Modifier.weight(1f).height(44.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Color(0xFF2A0A1A))) {
+                colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Molly.OnPink)) {
                 Icon(Icons.Outlined.CenterFocusWeak, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("開 app 截圖", fontWeight = FontWeight.ExtraBold)
             }
         }
@@ -173,7 +173,7 @@ fun LedgerInboxScreen(c: AppContainer, onBack: () -> Unit) {
             val paths = remember(item) { c.ledger.paths(item) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(item.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { scope.launch { c.ledger.deleteInbox(item.id); viewing = null } }) { Text("刪除", color = Color(0xFFFFB4AB)) }
+                TextButton(onClick = { scope.launch { c.ledger.deleteInbox(item.id); viewing = null } }) { Text("刪除", color = Molly.Error) }
             }
             if (paths.isEmpty()) Text("圖已刪除。", color = Molly.TextDim, modifier = Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.85f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,15 +214,15 @@ private fun InboxRow(c: AppContainer, i: LedgerInboxEntity, onClick: () -> Unit)
         value = withContext(Dispatchers.IO) { c.ledger.paths(i).firstOrNull()?.let { BitmapFactory.decodeFile(it, BitmapFactory.Options().apply { inSampleSize = 8 }) } }
     }
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(52.dp, 76.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF16201A)).border(1.dp, Color(0xFF3A3540), RoundedCornerShape(8.dp))) {
+        Box(Modifier.size(52.dp, 76.dp).clip(RoundedCornerShape(8.dp)).background(Molly.Placeholder).border(1.dp, Molly.ChipLine, RoundedCornerShape(8.dp))) {
             thumb?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(i.title, fontWeight = FontWeight.Bold)
             Text("${kindLabel(i.kind)} ${i.imageCount} 張 · ${whenText(i.createdAt)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
-            if (i.status == "todo") Text("等管家讀取", color = Color(0xFFF7D08A), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            if (i.status == "todo") Text("等管家讀取", color = Molly.WarnText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             else {
-                Text(i.result ?: "已處理", color = if (i.added > 0) Color(0xFF9FE3B4) else Molly.TextDim, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                Text(i.result ?: "已處理", color = if (i.added > 0) Molly.OkText else Molly.TextDim, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                 val left = i.processedAt?.let { ((it + app.mollyhub.ledger.LedgerRepository.PURGE_AFTER_MS - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0) }
                 Text(if (i.pathsJson == "[]") "圖已刪除" else "$left 天後刪除", fontSize = 11.sp, color = LedgerColors.Muted)
             }

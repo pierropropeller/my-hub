@@ -25,10 +25,11 @@ import app.mollyhub.timeline.TimelineDao
         app.mollyhub.location.ImportedStepsEntity::class,
         app.mollyhub.ledger.LedgerEntryEntity::class, app.mollyhub.ledger.LedgerRuleEntity::class,
         app.mollyhub.ledger.LedgerPendingEntity::class, app.mollyhub.ledger.LedgerInboxEntity::class,
+        app.mollyhub.food.FoodMealEntity::class, app.mollyhub.food.FoodItemEntity::class, app.mollyhub.food.FoodContactEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
 )
 abstract class MollyDb : RoomDatabase() {
     abstract fun notifications(): NotificationDao
@@ -41,6 +42,7 @@ abstract class MollyDb : RoomDatabase() {
     abstract fun takeover(): app.mollyhub.takeover.TakeoverDao
     abstract fun location(): app.mollyhub.location.LocationDao
     abstract fun ledger(): app.mollyhub.ledger.LedgerDao
+    abstract fun food(): app.mollyhub.food.FoodDao
 
     companion object {
         fun build(context: Context): MollyDb =

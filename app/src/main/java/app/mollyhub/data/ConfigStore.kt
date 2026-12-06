@@ -39,6 +39,8 @@ data class NotionConfig(
     val screenshotsDb: String = "",
     /** 流水賬: one row per entry, phone → Notion only. */
     val ledgerDb: String = "",
+    /** 飲食: the Notion Food Log (pulled; relations to Food List / Food Contact). */
+    val foodDb: String = "",
 )
 
 data class ScreenshotConfig(
@@ -80,6 +82,7 @@ class ConfigStore(private val context: Context) {
         val notionNotifDb = stringPreferencesKey("notion_notif_db")
         val notionShotDb = stringPreferencesKey("notion_shot_db")
         val notionLedgerDb = stringPreferencesKey("notion_ledger_db")
+        val notionFoodDb = stringPreferencesKey("notion_food_db")
         val shotEnabled = booleanPreferencesKey("shot_enabled")
         val shotOnOpen = stringSetPreferencesKey("shot_on_open")
         val shotInterval = intPreferencesKey("shot_interval")
@@ -138,7 +141,7 @@ class ConfigStore(private val context: Context) {
     }
 
     val notion: Flow<NotionConfig> = context.configStore.data.map {
-        NotionConfig(it[K.notionEnabled] ?: false, it[K.notionToken] ?: "", it[K.notionNotifDb] ?: "", it[K.notionShotDb] ?: "", it[K.notionLedgerDb] ?: "")
+        NotionConfig(it[K.notionEnabled] ?: false, it[K.notionToken] ?: "", it[K.notionNotifDb] ?: "", it[K.notionShotDb] ?: "", it[K.notionLedgerDb] ?: "", it[K.notionFoodDb] ?: "")
     }
     suspend fun notionNow() = notion.first()
     suspend fun setNotion(c: NotionConfig) = context.configStore.edit {
@@ -147,6 +150,7 @@ class ConfigStore(private val context: Context) {
         it[K.notionNotifDb] = c.notificationsDb.trim()
         it[K.notionShotDb] = c.screenshotsDb.trim()
         it[K.notionLedgerDb] = c.ledgerDb.trim()
+        it[K.notionFoodDb] = c.foodDb.trim()
     }
 
     val screenshots: Flow<ScreenshotConfig> = context.configStore.data.map {

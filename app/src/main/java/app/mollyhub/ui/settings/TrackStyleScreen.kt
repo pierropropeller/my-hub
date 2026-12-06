@@ -80,7 +80,7 @@ fun TrackStyleScreen(c: AppContainer, onBack: () -> Unit) {
     val s = st ?: return
 
     SubPage("軌跡樣式", onBack) {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF17141A))) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(20.dp)).background(Molly.MapBg)) {
             Canvas(Modifier.fillMaxSize()) {
                 val k = minOf(size.width / 360f, size.height / 270f)
                 val ox = (size.width - 360f * k) / 2; val oy = (size.height - 270f * k) / 2
@@ -108,7 +108,7 @@ fun TrackStyleScreen(c: AppContainer, onBack: () -> Unit) {
             COLORS.forEach { (v, name) ->
                 val on = s.color == v
                 Box(Modifier.size(36.dp).clip(CircleShape).background(Color(v))
-                    .border(if (on) 3.dp else 1.dp, if (on) Molly.OnPinkContainer else Color(0xFF4A4550), CircleShape)
+                    .border(if (on) 3.dp else 1.dp, if (on) Molly.OnPinkContainer else Molly.ChipLine, CircleShape)
                     .clickable(onClickLabel = name) { set { it.copy(color = v) } })
             }
         }
@@ -124,7 +124,7 @@ private fun <T> Chips(options: List<Pair<T, String>>, selected: T, onPick: (T) -
         options.forEach { (v, n) ->
             val on = v == selected
             Row(Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Molly.PinkContainer else Color.Transparent)
-                .border(1.dp, if (on) Color.Transparent else Color(0xFF4A4550), RoundedCornerShape(16.dp))
+                .border(1.dp, if (on) Color.Transparent else Molly.ChipLine, RoundedCornerShape(16.dp))
                 .clickable { onPick(v) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(n, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, color = if (on) Molly.OnPinkContainer else Molly.TextDim)
             }

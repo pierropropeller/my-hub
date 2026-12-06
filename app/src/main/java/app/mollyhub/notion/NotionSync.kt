@@ -69,8 +69,8 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
         val client = NotionClient(c.token.trim())
         val lines = mutableListOf<String>()
         runCatching { client.call("GET", "/users/me") }.onFailure { return@withContext "金鑰無效：${it.message}" }
-        listOf("通知資料庫" to c.notificationsDb, "截圖資料庫" to c.screenshotsDb, "流水賬資料庫" to c.ledgerDb).forEach { (label, link) ->
-            if (label == "流水賬資料庫" && link.isBlank()) return@forEach
+        listOf("通知資料庫" to c.notificationsDb, "截圖資料庫" to c.screenshotsDb, "流水賬資料庫" to c.ledgerDb, "飲食資料庫" to c.foodDb).forEach { (label, link) ->
+            if ((label == "流水賬資料庫" || label == "飲食資料庫") && link.isBlank()) return@forEach
             if (link.isBlank()) { lines += "$label：未填"; return@forEach }
             val id = NotionClient.parseId(link)
             if (id == null) { lines += "$label：連結看不懂"; return@forEach }

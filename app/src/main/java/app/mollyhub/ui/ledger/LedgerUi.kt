@@ -29,20 +29,47 @@ import java.time.Instant
 import java.time.ZoneId
 
 internal object LedgerColors {
-    val Green = Color(0xFF6DD58C)
-    val Muted = Color(0xFF938F99)
-    val Yellow = Color(0xFFF2C94C)
-    val Line = Color(0xFF2A2730)
-    val Chip = Color(0xFF4A4550)
-    val ChipBorder = Color(0xFF6E5263)
+    val Green get() = Molly.Green
+    val Muted get() = Molly.Muted
+    val Yellow get() = Molly.Yellow
+    val Line get() = Molly.Line
+    val Chip get() = Molly.ChipLine
+    val ChipBorder get() = Molly.ChipBorder
     private val avatars = listOf(0xFFFF8A80, 0xFF6DD58C, 0xFFB6CCFF, 0xFFF2C94C, 0xFFCDB8FF, 0xFF7FC8FF, 0xFFFF9A5C, 0xFFFFB0D0)
     private val cats = listOf(
         0xFF1F3A2A to 0xFF9FE3B4, 0xFF3D2A12 to 0xFFF7D08A, 0xFF232B3D to 0xFFB6CCFF, 0xFF2A2140 to 0xFFCDB8FF,
         0xFF3A1E2C to 0xFFFFB0D0, 0xFF1E3238 to 0xFF9FDCEB, 0xFF3A2418 to 0xFFFFC39A,
     )
 
+    /** Light theme chips (board 44b): named ones first, the rest by hash. */
+    private val lightNamed = mapOf(
+        "餐飲" to (0xFFFFEBC7 to 0xFF8A5A00), "外賣" to (0xFFFFE4D6 to 0xFF8A3A00), "交通" to (0xFFECE5FF to 0xFF5B3FB0),
+        "訂閱" to (0xFFE3EAFB to 0xFF2F4FA0), "轉帳收入" to (0xFFDDF3E5 to 0xFF1E6B40), "收入" to (0xFFDDF3E5 to 0xFF1E6B40),
+        "內部轉帳" to (0xFFEFE9EC to 0xFF6B5F67), "購物" to (0xFFFFE6D6 to 0xFFA04A12), "買菜" to (0xFFE1F2D6 to 0xFF3B6B12),
+    )
+    private val lightCats = listOf(
+        0xFFDDF3E5 to 0xFF1E6B40, 0xFFFFEBC7 to 0xFF8A5A00, 0xFFE3EAFB to 0xFF2F4FA0, 0xFFECE5FF to 0xFF5B3FB0,
+        0xFFFFE0EE to 0xFFB0306A, 0xFFDDF0F4 to 0xFF1E6B7A, 0xFFFFE6D6 to 0xFFA04A12,
+    )
+
     fun avatar(key: String) = Color(avatars[Math.floorMod(key.hashCode(), avatars.size)])
-    fun category(name: String): Pair<Color, Color> = cats[Math.floorMod(name.hashCode(), cats.size)].let { Color(it.first) to Color(it.second) }
+    fun category(name: String): Pair<Color, Color> =
+        if (Molly.light) (lightNamed[name] ?: lightCats[Math.floorMod(name.hashCode(), lightCats.size)]).let { Color(it.first) to Color(it.second) }
+        else cats[Math.floorMod(name.hashCode(), cats.size)].let { Color(it.first) to Color(it.second) }
+
+    /** Food 類型 chips (board 45c). Dark theme: the light text colour as a soft fill, light fill as text. */
+    private val foodTypes = mapOf(
+        "肉食" to (0xFFFFE4D6 to 0xFF8A3A00), "膳食纖維" to (0xFFE1F2D6 to 0xFF3B6B12), "點心" to (0xFFFFEBC7 to 0xFF8A5A00),
+        "甜品" to (0xFFF1E2FA to 0xFF7A2FA0), "糖水" to (0xFFF1E2FA to 0xFF7A2FA0), "蛋白質" to (0xFFFFE0E6 to 0xFFA0304A),
+        "健康碳水" to (0xFFEFEACD to 0xFF6B5A12), "主食" to (0xFFF3E6D8 to 0xFF7A4A1E), "0卡小透明" to (0xFFE3F3F6 to 0xFF1E6B7A),
+        "飲料" to (0xFFE3EAFB to 0xFF2F4FA0), "醬料" to (0xFFEFE9EC to 0xFF6B5F67),
+    )
+    fun foodType(name: String): Pair<Color, Color> {
+        val (bg, fg) = foodTypes[name] ?: lightCats[Math.floorMod(name.hashCode(), lightCats.size)]
+        return if (Molly.light) Color(bg) to Color(fg) else Color(fg).copy(alpha = 0.45f) to Color(bg)
+    }
+    val Healthy get() = Molly.Green
+    val Junk get() = Molly.Red
 }
 
 internal fun money(v: Double, currency: String = "HKD") = LedgerParse.symbol(currency) + "%,.2f".format(v)
@@ -70,7 +97,7 @@ internal fun timeOf(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDef
 @Composable
 internal fun LetterAvatar(text: String, key: String, size: Dp = 36.dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size / 2)).background(LedgerColors.avatar(key)), contentAlignment = Alignment.Center) {
-        Text(text.take(1).uppercase(), color = Molly.Bg, fontWeight = FontWeight.ExtraBold, fontSize = (size.value * 0.4f).sp)
+        Text(text.take(1).uppercase(), color = Color(0xFF1F1A1D), fontWeight = FontWeight.ExtraBold, fontSize = (size.value * 0.4f).sp)
     }
 }
 
