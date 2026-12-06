@@ -114,7 +114,7 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
     val sel = s.rules.firstOrNull { it.id == selId } ?: s.rules.firstOrNull()
 
     SubPage("定時清除", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF2A1621)).padding(14.dp),
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Molly.PinkTint).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(autoClearSummary(s, chat.size), fontWeight = FontWeight.Bold, color = Molly.OnPinkContainer)
             Text("只清走通知欄，記錄仍留在通知頁和 Notion", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
@@ -151,9 +151,9 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (1..7).forEach { d ->
                         val on = d in sel.days
-                        Text(DAY_NAMES[d - 1].toString(), fontWeight = FontWeight.Bold, color = if (on) Molly.OnPinkContainer else Color(0xFF7A7480),
+                        Text(DAY_NAMES[d - 1].toString(), fontWeight = FontWeight.Bold, color = if (on) Molly.OnPinkContainer else Molly.Muted,
                             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) Molly.PinkContainer else Color.Transparent)
-                                .border(1.dp, if (on) Color.Transparent else Color(0xFF4A4550), RoundedCornerShape(18.dp))
+                                .border(1.dp, if (on) Color.Transparent else Molly.ChipLine, RoundedCornerShape(18.dp))
                                 .clickable { updateRule(sel.id) { it.copy(days = if (on) it.days - d else it.days + d) } }
                                 .padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
@@ -162,9 +162,9 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                     listOf(AutoClearRule.SCOPE_ALL, AutoClearRule.SCOPE_APPS).forEach { sc ->
                         val on = sc == sel.scope || (sc == AutoClearRule.SCOPE_APPS && sel.scope == AutoClearRule.SCOPE_CHAT)
                         Text(scopeLabel(sc), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
-                            color = if (on) Color(0xFF2A0A1A) else Molly.TextDim,
+                            color = if (on) Molly.OnPink else Molly.TextDim,
                             modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Molly.Pink else Color.Transparent)
-                                .border(1.dp, if (on) Color.Transparent else Color(0xFF4A4550), RoundedCornerShape(16.dp))
+                                .border(1.dp, if (on) Color.Transparent else Molly.ChipLine, RoundedCornerShape(16.dp))
                                 .clickable { updateRule(sel.id) { it.copy(scope = sc) } }.padding(horizontal = 14.dp, vertical = 8.dp))
                     }
                 }
@@ -180,7 +180,7 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                         }
                     }
                     if (sel.scope == AutoClearRule.SCOPE_APPS) Text("＋ 加 app", color = Molly.Pink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF6E5263), RoundedCornerShape(16.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, Molly.ChipBorder, RoundedCornerShape(16.dp))
                             .clickable { picking = true }.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
                 Text(when (sel.scope) {
@@ -190,7 +190,7 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                 }, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { timeFor = sel.id }) { Text("改時間") }
-                    TextButton(onClick = { update { cur -> cur.copy(rules = cur.rules.filter { it.id != sel.id }) }; selId = null }) { Text("刪除這個時間", color = Color(0xFFFFB4AB)) }
+                    TextButton(onClick = { update { cur -> cur.copy(rules = cur.rules.filter { it.id != sel.id }) }; selId = null }) { Text("刪除這個時間", color = Molly.Error) }
                 }
             }
         }

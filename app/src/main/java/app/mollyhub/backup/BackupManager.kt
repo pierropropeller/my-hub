@@ -263,7 +263,7 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
             j.put("hub", JSONObject().put("serverEnabled", h.serverEnabled).put("port", h.port).put("publicBaseUrl", h.publicBaseUrl))
             j.put("otherMcps", JSONArray().apply { c.config.otherMcps.first().forEach { put(JSONObject().put("name", it.name).put("url", it.url)) } })
             val n = c.config.notionNow()
-            j.put("notion", JSONObject().put("enabled", n.enabled).put("notificationsDb", n.notificationsDb).put("screenshotsDb", n.screenshotsDb).put("ledgerDb", n.ledgerDb))
+            j.put("notion", JSONObject().put("enabled", n.enabled).put("notificationsDb", n.notificationsDb).put("screenshotsDb", n.screenshotsDb).put("ledgerDb", n.ledgerDb).put("foodDb", n.foodDb))
         }
         return j
     }
@@ -540,7 +540,7 @@ class BackupManager(private val context: Context, private val c: AppContainer) {
             val cur = c.config.notionNow()
             c.config.setNotion(cur.copy(enabled = n.optBoolean("enabled") && cur.token.isNotBlank(),
                 notificationsDb = n.optString("notificationsDb"), screenshotsDb = n.optString("screenshotsDb"),
-                ledgerDb = n.optString("ledgerDb", cur.ledgerDb)))
+                ledgerDb = n.optString("ledgerDb", cur.ledgerDb), foodDb = n.optString("foodDb", cur.foodDb)))
         }
     }
 

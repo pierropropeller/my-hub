@@ -47,6 +47,12 @@ private val darkTiles = ColorMatrixColorFilter(ColorMatrix(
     channel(0.55f, 12f) + channel(0.52f, 11f) + channel(0.58f, 14f) + floatArrayOf(0f, 0f, 0f, 1f, 0f)
 ))
 
+/** Light theme: grey, washed-out tiles (Positron-like) so the pink track stands out. */
+private fun lightChannel(k: Float, offset: Float) = floatArrayOf(0.3f * k, 0.59f * k, 0.11f * k, 0f, offset)
+private val lightTiles = ColorMatrixColorFilter(ColorMatrix(
+    lightChannel(0.34f, 168f) + lightChannel(0.34f, 166f) + lightChannel(0.34f, 168f) + floatArrayOf(0f, 0f, 0f, 1f, 0f)
+))
+
 private var configured = false
 private fun configure(context: Context) {
     if (configured) return
@@ -153,19 +159,24 @@ fun DayMap(
         configure(context)
         MapView(context).apply {
             setTileSource(osmTiles)
-            overlayManager.tilesOverlay.setColorFilter(darkTiles)
             isTilesScaledToDpi = true
             setMultiTouchControls(interactive)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 3.0
             maxZoomLevel = 19.0
-            overlayManager.tilesOverlay.loadingBackgroundColor = 0xFF17141A.toInt()
-            overlayManager.tilesOverlay.loadingLineColor = 0xFF17141A.toInt()
-            setBackgroundColor(0xFF17141A.toInt())
             if (!interactive) setOnTouchListener { _, _: MotionEvent -> true }
         }
     }
     DisposableEffect(Unit) { onDispose { map.onDetach() } }
+    val lightMap = app.mollyhub.ui.theme.Molly.light && app.mollyhub.ui.theme.Molly.mapFollowsTheme
+    androidx.compose.runtime.LaunchedEffect(lightMap) {
+        val bg = if (lightMap) 0xFFF2EEF0.toInt() else 0xFF17141A.toInt()
+        map.overlayManager.tilesOverlay.setColorFilter(if (lightMap) lightTiles else darkTiles)
+        map.overlayManager.tilesOverlay.loadingBackgroundColor = bg
+        map.overlayManager.tilesOverlay.loadingLineColor = bg
+        map.setBackgroundColor(bg)
+        map.invalidate()
+    }
     val state = remember { MapState() }
     val features = (context.applicationContext as app.mollyhub.MollyHubApp).container.features
     val style by features.trackStyle.collectAsState(initial = app.mollyhub.data.TrackStyle())

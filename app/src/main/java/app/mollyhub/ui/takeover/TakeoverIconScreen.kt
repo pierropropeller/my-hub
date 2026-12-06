@@ -63,7 +63,7 @@ fun TakeoverIconScreen(c: AppContainer, onBack: () -> Unit) {
     }
 
     SubPage("代發通知的樣子", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1A1F)).padding(12.dp),
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Molly.Card).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("通知欄預覽", style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.padding(start = 4.dp))
             samples.forEach { FakeNotification(it, kind, side) }
@@ -82,8 +82,8 @@ fun TakeoverIconScreen(c: AppContainer, onBack: () -> Unit) {
                         val on = k == kind && s == side
                         Row(
                             Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                                .background(if (on) Color(0xFF2A1621) else Color(0xFF1C1A1F))
-                                .border(2.dp, if (on) Molly.Pink else Color(0xFF2A2730), RoundedCornerShape(16.dp))
+                                .background(if (on) Molly.PinkTint else Molly.Card)
+                                .border(2.dp, if (on) Molly.Pink else Molly.Line, RoundedCornerShape(16.dp))
                                 .clickable { scope.launch { c.settings.setIconKind(k); c.settings.setIconSide(s) } }
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -115,7 +115,7 @@ private fun BigIcon(s: Sample, kind: String, size: Dp) {
 
 @Composable
 private fun FakeNotification(s: Sample, kind: String, side: String) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF2B2830)).padding(12.dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Molly.Card).padding(12.dp), verticalAlignment = Alignment.Top) {
         if (side == SettingsStore.SIDE_LEFT) {
             Box {
                 BigIcon(s, kind, 40.dp)
@@ -146,8 +146,8 @@ private fun MiniLayout(kind: String, side: String, s: Sample) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (side == SettingsStore.SIDE_LEFT) BigIcon(s, kind, 22.dp)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Box(Modifier.size(22.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF938F99)))
-            Box(Modifier.size(14.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF605B66)))
+            Box(Modifier.size(22.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Molly.Muted))
+            Box(Modifier.size(14.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Molly.Faint))
         }
         if (side == SettingsStore.SIDE_RIGHT) BigIcon(s, kind, 22.dp)
     }

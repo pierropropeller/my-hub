@@ -1,5 +1,7 @@
 package app.mollyhub.ui.settings
 
+import app.mollyhub.ui.theme.dl
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Tune
@@ -64,8 +67,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val WarnBg = Color(0xFF2E2410)
-private val WarnLine = Color(0xFF4A3B1A)
+private val WarnBg get() = Molly.WarnBg
+private val WarnLine get() = dl(0xFF4A3B1A, 0xFFF2DDB0)
 
 /** A permission that is off although a feature the user turned on needs it. */
 private data class Missing(val name: String, val sub: String, val fix: () -> Unit)
@@ -118,6 +121,9 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 if (q?.walkSteps == true) append("走路時顯示步數，")
                 append(if (q?.on == true) "其他時候輪換摘錄" else "其他時候顯示運作狀態")
             }) { onOpen("quotes") }
+            NavRow(Icons.Outlined.Palette, "外觀", when (app.mollyhub.ui.theme.Appearance.mode) {
+                app.mollyhub.ui.theme.Appearance.LIGHT -> "淺色"; app.mollyhub.ui.theme.Appearance.DARK -> "深色"; else -> "跟隨系統"
+            }) { onOpen("appearance") }
             NavRow(Icons.Outlined.Info, "關於", "MollyHub ${BuildConfigInfo.versionName(context)} · 下載新版") {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pierropropeller/my-hub/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -128,7 +134,7 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
             }
         }
         Text("MollyHub ${BuildConfigInfo.versionName(context)} · ${context.packageName}", style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF605B66), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
+            color = Molly.Faint, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
     }
 }
 
@@ -136,19 +142,19 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
 private fun PermissionCard(missing: List<Missing>) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(WarnBg).padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-            Icon(Icons.Outlined.WarningAmber, null, tint = Color(0xFFF2C94C), modifier = Modifier.size(18.dp))
-            Text("${missing.size} 項權限被關閉，相關記錄已暫停", fontWeight = FontWeight.Bold, color = Color(0xFFF7D08A), style = MaterialTheme.typography.bodyMedium)
+            Icon(Icons.Outlined.WarningAmber, null, tint = Molly.Yellow, modifier = Modifier.size(18.dp))
+            Text("${missing.size} 項權限被關閉，相關記錄已暫停", fontWeight = FontWeight.Bold, color = Molly.WarnText, style = MaterialTheme.typography.bodyMedium)
         }
         missing.forEachIndexed { i, m ->
             if (i > 0) HorizontalDivider(color = WarnLine)
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(m.name, fontWeight = FontWeight.SemiBold, color = Color(0xFFFBE9C4), style = MaterialTheme.typography.bodyMedium)
-                    Text(m.sub, color = Color(0xFFD9C59A), style = MaterialTheme.typography.bodySmall)
+                    Text(m.name, fontWeight = FontWeight.SemiBold, color = dl(0xFFFBE9C4, 0xFF5A3A00), style = MaterialTheme.typography.bodyMedium)
+                    Text(m.sub, color = dl(0xFFD9C59A, 0xFF7A5A20), style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.size(8.dp))
                 Button(onClick = m.fix, modifier = Modifier.height(32.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2C94C), contentColor = Color(0xFF2A2000)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Molly.Yellow, contentColor = dl(0xFF2A2000, 0xFFFFFFFF)),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) { Text("開啟", fontWeight = FontWeight.ExtraBold) }
             }
         }

@@ -75,11 +75,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Card = Color(0xFF1C1A1F)
-private val Line = Color(0xFF2A2730)
-private val ProgressBg = Color(0xFF2A1621)
-private val OkBg = Color(0xFF13251A)
-private val WarnBg = Color(0xFF2E2410)
+private val Card get() = Molly.Card
+private val Line get() = Molly.Line
+private val ProgressBg get() = Molly.PinkTint
+private val OkBg get() = Molly.OkBg
+private val WarnBg get() = Molly.WarnBg
 
 private fun mb(bytes: Long): String = when {
     bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0).replace(".0 ", " ")
@@ -208,9 +208,9 @@ fun ExportScreen(c: AppContainer, onBack: () -> Unit) {
             when {
                 state.running -> ProgressCard(state)
                 state.result != null -> {
-                    Note("已匯出到 ${state.result!!.where}（花了 ${state.result!!.seconds} 秒）。要還原時在「設定 › 同步與備份 › 從備份檔匯入」選這個檔案。", OkBg, Color(0xFFCFF5D9))
+                    Note("已匯出到 ${state.result!!.where}（花了 ${state.result!!.seconds} 秒）。要還原時在「設定 › 同步與備份 › 從備份檔匯入」選這個檔案。", OkBg, Molly.OkOnBg)
                 }
-                state.error != null -> Note(state.error!!, WarnBg, Color(0xFFF7D08A))
+                state.error != null -> Note(state.error!!, WarnBg, Molly.WarnText)
             }
         }
         Column(Modifier.padding(16.dp)) {
@@ -271,11 +271,11 @@ fun ImportScreen(c: AppContainer, onBack: () -> Unit) {
             val m = manifest
             if (m == null) {
                 Text("選之前在「設定 › 同步與備份 › 匯出資料」做好的 .mhub 檔。", style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim, modifier = Modifier.padding(4.dp))
-                readError?.let { Note(it, WarnBg, Color(0xFFF7D08A)) }
+                readError?.let { Note(it, WarnBg, Molly.WarnText) }
             } else {
                 val fmt = SimpleDateFormat("M/d HH:mm", Locale.getDefault())
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2E1E27)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Molly.PinkTint), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Description, null, tint = Molly.Pink)
                     }
                     Spacer(Modifier.width(12.dp))
@@ -334,7 +334,7 @@ fun ImportScreen(c: AppContainer, onBack: () -> Unit) {
                     }
                 }
                 if (state.running) ProgressCard(state)
-                state.error?.let { Note(it, WarnBg, Color(0xFFF7D08A)) }
+                state.error?.let { Note(it, WarnBg, Molly.WarnText) }
             }
         }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -379,7 +379,7 @@ private fun ImportDone(c: AppContainer, state: BackupProgress, restorePending: I
             r.lines.forEachIndexed { i, (k, v) ->
                 val shown = if (k == "截圖" && restoreTotal > 0) v + (if (restorePending > 0) " ${(restoreTotal - restorePending) * 100 / restoreTotal}%" else "（已完成）") else v
                 Row2(i == 0) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(if ("略過" in v || "下載" in v || "重新" in v) Color(0xFFF2C94C) else Molly.Ok))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if ("略過" in v || "下載" in v || "重新" in v) Molly.Yellow else Molly.Ok))
                     Spacer(Modifier.width(10.dp))
                     Text(k, modifier = Modifier.weight(1f))
                     Text(shown, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
@@ -394,7 +394,7 @@ private fun ImportDone(c: AppContainer, state: BackupProgress, restorePending: I
         CardBox {
             perms.forEachIndexed { i, (name, ok, intent) ->
                 Row2(i == 0) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (ok) Molly.Ok else Color(0xFFF2C94C)))
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (ok) Molly.Ok else Molly.Yellow))
                     Spacer(Modifier.width(10.dp))
                     Text(name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     if (ok) Text("已授權", color = Molly.Ok, style = MaterialTheme.typography.labelMedium)
@@ -403,8 +403,8 @@ private fun ImportDone(c: AppContainer, state: BackupProgress, restorePending: I
             }
         }
         if (r.lines.any { it.first == "密碼與 token" && it.second == "已還原" })
-            Note("claude.ai / Grok 連接沿用原本的網址和密碼，不用重新設定。到「設定 › MCP 伺服器」打開伺服器就好。", OkBg, Color(0xFFCFF5D9))
-        Note("確認新版記錄正常後，再卸載舊版 MollyHub，避免兩個版本同時截圖、記錄和連 Cloudflare 通道。", WarnBg, Color(0xFFF7D08A))
+            Note("claude.ai / Grok 連接沿用原本的網址和密碼，不用重新設定。到「設定 › MCP 伺服器」打開伺服器就好。", OkBg, Molly.OkOnBg)
+        Note("確認新版記錄正常後，再卸載舊版 MollyHub，避免兩個版本同時截圖、記錄和連 Cloudflare 通道。", WarnBg, Molly.WarnText)
         Spacer(Modifier.height(8.dp))
         Button(onClick = { c.backup.resetImport(); onDone() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("完成", fontWeight = FontWeight.ExtraBold) }
     }

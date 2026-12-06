@@ -320,9 +320,9 @@ fun LocationPermissionsScreen(c: AppContainer, onDone: () -> Unit) {
                 verticalAlignment = Alignment.Top,
             ) {
                 Box(
-                    Modifier.size(28.dp).clip(CircleShape).background(when { done -> Color(0xFF2F4A36); i == next -> Molly.Pink; else -> Color(0xFF3A3640) }),
+                    Modifier.size(28.dp).clip(CircleShape).background(when { done -> Molly.OkBg; i == next -> Molly.Pink; else -> Molly.ChipLine }),
                     contentAlignment = Alignment.Center,
-                ) { Text("${i + 1}", fontWeight = FontWeight.Bold, color = when { done -> Color(0xFFB6F2C4); i == next -> Molly.Bg; else -> Molly.TextDim }) }
+                ) { Text("${i + 1}", fontWeight = FontWeight.Bold, color = when { done -> Molly.OkOnBg; i == next -> Molly.OnPink; else -> Molly.TextDim }) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, fontWeight = FontWeight.SemiBold)
@@ -339,7 +339,7 @@ fun LocationPermissionsScreen(c: AppContainer, onDone: () -> Unit) {
             2 -> "允許體能活動（步數）" to { actLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }
             else -> "完成" to onDone
         }
-        Button(onClick = action, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Molly.Bg)) {
+        Button(onClick = action, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Molly.OnPink)) {
             Text(label, fontWeight = FontWeight.Bold)
         }
         if (next in 0..1) TextButton(onClick = {
