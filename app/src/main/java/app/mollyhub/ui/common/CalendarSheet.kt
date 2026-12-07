@@ -48,8 +48,18 @@ data class CalExtreme(val label: String, val day: LocalDate, val value: String, 
 
 fun calWeekday(d: LocalDate) = "一二三四五六日"[d.dayOfWeek.value - 1]
 
-/** Share of [max] as a pink tint (0 = none). */
-fun pinkTint(v: Float, max: Float): Color? = if (v <= 0f || max <= 0f) null else Molly.Pink.copy(alpha = 0.10f + 0.45f * (v / max).coerceIn(0f, 1f))
+/** Board 45f: only three background steps (none / light pink / pink). */
+fun tier(level: Int): Color? = when (level) {
+    1 -> app.mollyhub.ui.theme.dl(0xFF2A1621, 0xFFFFEAF2)
+    2 -> app.mollyhub.ui.theme.dl(0xFF5E1F3F, 0xFFFFD9E8)
+    else -> null
+}
+
+/** Steps: 7k+ light pink, 10k+ pink. */
+fun stepTier(steps: Long): Color? = tier(if (steps >= 10_000) 2 else if (steps >= 7_000) 1 else 0)
+
+/** Anything else: top third of the month pink, middle third light pink. */
+fun pinkTint(v: Float, max: Float): Color? = if (v <= 0f || max <= 0f) null else tier(if (v >= max * 2 / 3) 2 else if (v >= max / 3) 1 else 0)
 
 /** Two extremes of a value per day; today is unfinished so it never counts. */
 fun <T : Comparable<T>> extremes(values: Map<LocalDate, T>, maxLabel: String, minLabel: String, fmt: (T) -> String): List<CalExtreme> {
@@ -113,17 +123,21 @@ fun CalendarSheet(
                                     val future = d > today
                                     val sel = d == selected
                                     val c = if (future) CalCell() else cell(d)
+                                    // Selected = pink ring, no fill; today = thin light-pink ring (board 45f).
                                     Column(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-                                        .background(if (sel) Molly.PinkContainer else c.tint ?: Color.Transparent)
-                                        .then(if (d == today && !sel) Modifier.border(1.dp, Molly.Pink, RoundedCornerShape(12.dp)) else Modifier)
+                                        .background(c.tint ?: Color.Transparent)
+                                        .then(when {
+                                            sel -> Modifier.border(2.dp, Molly.Pink, RoundedCornerShape(12.dp))
+                                            d == today -> Modifier.border(1.dp, app.mollyhub.ui.theme.dl(0xFF8A4A68, 0xFFE8A6C3), RoundedCornerShape(12.dp))
+                                            else -> Modifier
+                                        })
                                         .clickable(enabled = !future) { onPick(d) },
                                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        Text("${d.dayOfMonth}", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                            color = when { future -> Molly.Faint; sel -> Molly.OnPinkContainer; else -> Molly.Text })
-                                        Text(c.sub, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                            color = if (sel) Molly.PinkText else Molly.Muted)
+                                        Text("${d.dayOfMonth}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (future) Molly.Faint else Molly.Text)
+                                        if (c.sub.isNotEmpty() || c.dot == null)
+                                            Text(c.sub, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = Molly.PinkText)
+                                        c.dot?.let { Box(Modifier.padding(top = 2.dp).size(5.dp).clip(CircleShape).background(it)) }
                                     }
-                                    c.dot?.let { Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(6.dp).clip(CircleShape).background(it)) }
                                 }
                             }
                         }

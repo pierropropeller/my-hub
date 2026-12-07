@@ -182,8 +182,7 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
             }
             if (foodOn || dayMeals.isNotEmpty()) {
                 item { FoodHead(dayMeals) }
-                val slots = FoodSlots.ALWAYS + dayMeals.mapNotNull { it.meal.slot }.filter { it !in FoodSlots.ALWAYS }.distinct()
-                    .sortedBy { FoodSlots.rank(it) }
+                val slots = FoodSlots.visible(dayMeals.mapNotNull { it.meal.slot })
                 val bySlot = dayMeals.groupBy { it.meal.slot?.takeIf { s -> s in FoodSlots.ORDER } ?: "其他" }
                 val shown = (slots + (if (bySlot.containsKey("其他")) listOf("其他") else emptyList()))
                 itemsIndexed(shown, key = { _, s -> "meal-$s" }) { i, slot ->

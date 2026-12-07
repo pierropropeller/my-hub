@@ -79,6 +79,8 @@ object FoodSlots {
     /** 下午茶 and 宵夜 only show when something was eaten. */
     val ALWAYS = listOf("早餐", "午餐", "晚餐")
     fun rank(slot: String?) = ORDER.indexOf(slot).let { if (it < 0) ORDER.size else it }
+    /** Slots to show for a day, always in meal order: 早餐 → 午餐 → 下午茶 → 晚餐 → 宵夜. */
+    fun visible(eaten: List<String>): List<String> = (ALWAYS + eaten.filter { it in ORDER }).distinct().sortedBy(::rank)
 }
 
 /** A meal ready for display: foods and people resolved to names. */

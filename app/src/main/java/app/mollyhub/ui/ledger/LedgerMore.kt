@@ -115,24 +115,24 @@ fun LedgerMonthSheet(c: AppContainer, selected: LocalDate, onDismiss: () -> Unit
                                 if (d != null) {
                                     val future = d > today
                                     val sel = d == selected
-                                    val bg = when {
-                                        sel -> Molly.PinkContainer
-                                        mode == "food" -> share[d]?.let(::tint) ?: Color.Transparent
-                                        else -> Color.Transparent
-                                    }
+                                    val bg = if (mode == "food") share[d]?.let(::tint) ?: Color.Transparent else Color.Transparent
                                     val sub = when {
                                         future -> ""
                                         mode == "money" -> spend[d]?.takeIf { it > 0 }?.let { "%,.0f".format(it) } ?: ""
                                         else -> if (health[d] == null) "—" else "${(share[d]!! * 100).toInt()}%"
                                     }
                                     Column(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(bg)
-                                        .then(if (d == today && !sel) Modifier.border(1.dp, Molly.Pink, RoundedCornerShape(12.dp)) else Modifier)
+                                        .then(when {
+                                            sel -> Modifier.border(2.dp, Molly.Pink, RoundedCornerShape(12.dp))
+                                            d == today -> Modifier.border(1.dp, app.mollyhub.ui.theme.dl(0xFF8A4A68, 0xFFE8A6C3), RoundedCornerShape(12.dp))
+                                            else -> Modifier
+                                        })
                                         .clickable(enabled = !future) { onPick(d) },
                                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                         Text("${d.dayOfMonth}", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                            color = when { future -> Molly.Faint; sel -> Molly.OnPinkContainer; else -> Molly.Text })
+                                            color = if (future) Molly.Faint else Molly.Text)
                                         Text(sub, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                            color = if (sel) Molly.PinkText else Molly.Muted)
+                                            color = Molly.PinkText)
                                     }
                                 }
                             }
