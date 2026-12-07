@@ -121,10 +121,10 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
     var day by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val date = LocalDate.ofEpochDay(day)
     val monthStart = today.withDayOfMonth(1)
-    val week = remember(day) { date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).let { m -> (0L..6L).map { m.plusDays(it) } } }
     val monthRows by remember(monthStart) { c.ledger.observeRange(ms(monthStart), ms(monthStart.plusMonths(1))) }.collectAsState(initial = emptyList())
-    val weekRows by remember(week) { c.ledger.observeRange(ms(week.first()), ms(week.last().plusDays(1))) }.collectAsState(initial = emptyList())
-    val dayRows = weekRows.filter { timeOf(it.at).toLocalDate() == date }
+    var span by remember { mutableStateOf(app.mollyhub.ui.common.StripSpan.around(date)) }
+    val weekRows by remember(span) { c.ledger.observeRange(ms(span.from), ms(span.to)) }.collectAsState(initial = emptyList())
+    val dayRows by remember(day) { c.ledger.observeRange(ms(date), ms(date.plusDays(1))) }.collectAsState(initial = emptyList())
     val meals by remember(day) { c.food.observeDays(date, date.plusDays(1)) }.collectAsState(initial = emptyMap())
     val dayMeals = meals[date].orEmpty()
     val todo by c.ledger.dao.observeTodo().collectAsState(initial = emptyList())
@@ -153,8 +153,8 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
             }
             item {
                 val byDay = weekRows.groupBy { timeOf(it.at).toLocalDate() }
-                app.mollyhub.ui.common.WeekStrip(date, week, emptyMap(), onPick = { day = it.toEpochDay() },
-                    onShift = { day = date.plusWeeks(it).let { d -> minOf(d, today) }.toEpochDay() }) { d, sel ->
+                app.mollyhub.ui.common.WeekStrip(date, emptyMap(), onPick = { day = it.toEpochDay() },
+                    onVisible = { f, t -> span = app.mollyhub.ui.common.StripSpan.next(span, f, t) }) { d, sel ->
                     val amt = shortNet(byDay[d].orEmpty())
                     Text(amt.ifEmpty { " " }, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
                         color = if (amt.startsWith("+")) LedgerColors.Green else if (sel) Molly.PinkText else LedgerColors.Muted)

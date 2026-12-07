@@ -137,7 +137,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
 
         MapBanner(s.location, onOpenMap, onOpenLocationSettings)
 
-        WeekStrip(s.date, s.week, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onShift = vm::shiftWeek) { d, sel ->
+        WeekStrip(s.date, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onVisible = vm::stripVisible) { d, sel ->
             val st = s.weekSteps[d]
             Text(st?.let(::kSteps) ?: " ", fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
                 color = if (sel) Molly.PinkText else Molly.Muted)

@@ -186,7 +186,7 @@ fun NotificationsScreen(
             }
         }
 
-        WeekStrip(s.date, s.week, s.dayCounts, onPick = vm::selectDate, onShift = vm::shiftWeek)
+        WeekStrip(s.date, s.dayCounts, onPick = vm::selectDate, onVisible = vm::stripVisible)
 
         val total = s.categoryCounts.values.sum()
         LazyRow(

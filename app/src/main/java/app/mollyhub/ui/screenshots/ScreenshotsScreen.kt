@@ -156,7 +156,7 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
                 onPick = { d -> vm.selectDate(d); monthMode = false }, onDismiss = { monthMode = false },
             )
         }
-        WeekStrip(s.date, s.week, s.dayCounts, onPick = vm::selectDate, onShift = vm::shiftWeek)
+        WeekStrip(s.date, s.dayCounts, onPick = vm::selectDate, onVisible = vm::stripVisible)
         if (s.apps.size > 1) {
             androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {

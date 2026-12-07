@@ -103,10 +103,8 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
             Triple(Triple(s, e, g), from, to)
         }
     }
-    private val week = date.flatMapLatest { d ->
-        val w = weekOf(d)
-        repo.observeDayUsage(startOf(w.first()), startOf(w.last().plusDays(1)), offset(w.first()))
-    }
+    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(LocalDate.now()))
+    private val week = span.flatMapLatest { sp -> repo.observeDayUsage(startOf(sp.from), startOf(sp.to), offset(sp.from)) }
     private val locDay = date.flatMapLatest { d -> loc.observeDay(startOf(d), startOf(d.plusDays(1))) }
     private val monthData = month.flatMapLatest { m ->
         val first = m.atDay(1); val end = m.plusMonths(1).atDay(1)
@@ -116,7 +114,7 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
         ) { u, g -> u to g }
     }
 
-    private val weekSteps = date.mapLatest { d -> runCatching { loc.stepsByDay(weekOf(d)) }.getOrDefault(emptyMap()) }
+    private val weekSteps = span.mapLatest { sp -> runCatching { loc.stepsByDay(sp.days) }.getOrDefault(emptyMap()) }
     private val monthSteps = month.mapLatest { m -> runCatching { loc.stepsByDay((1..m.lengthOfMonth()).map { m.atDay(it) }) }.getOrDefault(emptyMap()) }
 
     val state: StateFlow<TimelineUiState> = combine(
@@ -160,7 +158,7 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
     fun nameStay(stay: app.mollyhub.location.DayAnalysis.Stay, name: String) = viewModelScope.launch { loc.nameStay(stay, name) }
     fun refresh() = viewModelScope.launch { runCatching { repo.sync(force = true) } }
     fun selectDate(d: LocalDate) { date.value = d; month.value = YearMonth.from(d); monthMode.value = false }
-    fun shiftWeek(w: Long) { date.value = date.value.plusWeeks(w); month.value = YearMonth.from(date.value) }
+    fun stripVisible(from: LocalDate, to: LocalDate) { span.value = app.mollyhub.ui.common.StripSpan.next(span.value, from, to) }
     fun toggleMonth() { monthMode.value = !monthMode.value; month.value = YearMonth.from(date.value) }
     fun shiftMonth(n: Long) { month.value = month.value.plusMonths(n) }
 }
