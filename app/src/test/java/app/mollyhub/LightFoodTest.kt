@@ -72,5 +72,7 @@ class LightFoodTest {
         assertEquals(2 to 1, healthCounts(listOf(v)))
         assertTrue(FoodSlots.rank("早餐") < FoodSlots.rank("宵夜"))
         assertFalse("宵夜" in FoodSlots.ALWAYS)
+        assertEquals(listOf("早餐", "午餐", "下午茶", "晚餐"), FoodSlots.visible(listOf("晚餐", "下午茶")))
+        assertEquals(listOf("早餐", "午餐", "晚餐", "宵夜"), FoodSlots.visible(listOf("宵夜")))
     }
 }
