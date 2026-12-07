@@ -33,6 +33,7 @@ class MollyHubApp : Application() {
             container.screenshots.ocrBacklog()
             runCatching { container.ledger.ensureSeeded(); container.ledger.purgeOldImages() }
             runCatching { app.mollyhub.notifications.AutoClear.schedule(this@MollyHubApp) }
+            container.unreplied.schedule()
         }
     }
 }

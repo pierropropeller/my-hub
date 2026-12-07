@@ -89,6 +89,31 @@ data class AutoClearConfig(
     }
 }
 
+/** 未回覆訊息: which chats count, and when to pass them to a bot (傳話對象, by recipient id). */
+data class UnrepliedConfig(
+    val idleOn: Boolean = false,
+    val idleHours: Int = 3,
+    val idleTo: String? = null,
+    val dailyOn: Boolean = false,
+    val dailyTime: String = "21:00",
+    val dailyTo: String? = null,
+    /** Daily digest leaves out chats already dealt with. */
+    val dailyWaitingOnly: Boolean = false,
+    /** Apps added on top of the 聊天 category. */
+    val extraApps: Set<String> = emptySet(),
+    /** Chat-category apps switched off. */
+    val offApps: Set<String> = emptySet(),
+    /** "package|chat" pairs never counted. */
+    val muted: Set<String> = DEFAULT_MUTED,
+) {
+    fun isMuted(pkg: String, chat: String) = "$pkg|$chat" in muted
+
+    companion object {
+        val DEFAULT_MUTED = setOf("com.tencent.mm|服务号", "com.tencent.mm|服務號", "com.tencent.mm|订阅号消息", "com.tencent.mm|訂閱號消息",
+            "com.tencent.mm|微信支付", "com.tencent.mm|微信团队", "com.tencent.mm|微信團隊", "com.tencent.mm|WeChat Pay")
+    }
+}
+
 /** How the day's track is drawn on the map. */
 data class TrackStyle(
     /** line, feet, dot, heart, img */
@@ -110,6 +135,7 @@ class FeatureStore(private val context: Context) {
         val autoClear = stringPreferencesKey("auto_clear")
         val track = stringPreferencesKey("track_style")
         val tickerCache = stringPreferencesKey("ticker_cache")
+        val unreplied = stringPreferencesKey("unreplied")
     }
 
     private fun strings(a: JSONArray?): List<String> = a?.let { List(it.length()) { i -> it.getString(i) } } ?: emptyList()
@@ -144,11 +170,11 @@ class FeatureStore(private val context: Context) {
     /** 流水賬 / 定時清除 / 軌跡樣式 settings as stored, for the .mhub backup. */
     suspend fun exportRaw(): JSONObject {
         val p = context.featureStore.data.first()
-        return JSONObject().apply { listOf(K.ledger, K.autoClear, K.track).forEach { k -> p[k]?.let { put(k.name, it) } } }
+        return JSONObject().apply { listOf(K.ledger, K.autoClear, K.track, K.unreplied).forEach { k -> p[k]?.let { put(k.name, it) } } }
     }
 
     suspend fun importRaw(o: JSONObject) = context.featureStore.edit { p ->
-        listOf(K.ledger, K.autoClear, K.track).forEach { k -> o.optString(k.name).takeIf { it.isNotBlank() }?.let { p[k] = it } }
+        listOf(K.ledger, K.autoClear, K.track, K.unreplied).forEach { k -> o.optString(k.name).takeIf { it.isNotBlank() }?.let { p[k] = it } }
     }
 
     val ledger: Flow<LedgerConfig> = context.featureStore.data.map(::ledgerFrom)
@@ -201,6 +227,31 @@ class FeatureStore(private val context: Context) {
         val s = f(trackFrom(it))
         it[K.track] = JSONObject().put("kind", s.kind).put("density", s.density).put("smooth", s.smooth).put("color", s.color)
             .put("fade", s.fade).put("imagePath", s.imagePath ?: "").toString()
+    }
+
+    private fun unrepliedFrom(p: Preferences): UnrepliedConfig {
+        val raw = p[K.unreplied] ?: return UnrepliedConfig()
+        return runCatching {
+            val o = JSONObject(raw)
+            UnrepliedConfig(
+                idleOn = o.optBoolean("idleOn"), idleHours = o.optInt("idleHours", 3).coerceIn(1, 72),
+                idleTo = o.optString("idleTo").ifBlank { null },
+                dailyOn = o.optBoolean("dailyOn"), dailyTime = o.optString("dailyTime", "21:00").ifBlank { "21:00" },
+                dailyTo = o.optString("dailyTo").ifBlank { null }, dailyWaitingOnly = o.optBoolean("dailyWaitingOnly"),
+                extraApps = strings(o.optJSONArray("extraApps")).toSet(), offApps = strings(o.optJSONArray("offApps")).toSet(),
+                muted = o.optJSONArray("muted")?.let(::strings)?.toSet() ?: UnrepliedConfig.DEFAULT_MUTED,
+            )
+        }.getOrDefault(UnrepliedConfig())
+    }
+
+    val unreplied: Flow<UnrepliedConfig> = context.featureStore.data.map(::unrepliedFrom)
+    suspend fun unrepliedNow() = unreplied.first()
+    suspend fun updateUnreplied(f: (UnrepliedConfig) -> UnrepliedConfig) = context.featureStore.edit {
+        val c = f(unrepliedFrom(it))
+        it[K.unreplied] = JSONObject().put("idleOn", c.idleOn).put("idleHours", c.idleHours).put("idleTo", c.idleTo ?: "")
+            .put("dailyOn", c.dailyOn).put("dailyTime", c.dailyTime).put("dailyTo", c.dailyTo ?: "").put("dailyWaitingOnly", c.dailyWaitingOnly)
+            .put("extraApps", JSONArray(c.extraApps.sorted())).put("offApps", JSONArray(c.offApps.sorted()))
+            .put("muted", JSONArray(c.muted.sorted())).toString()
     }
 
     val tickerCache: Flow<String?> = context.featureStore.data.map { it[K.tickerCache] }

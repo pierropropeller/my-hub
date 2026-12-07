@@ -37,6 +37,7 @@ class NotificationLogService : NotificationListenerService() {
                         container.takeover.apply(this@NotificationLogService, sbn, decision)
                     }
                     row?.let { r -> runCatching { container.ledger.onNotification(r) }.onFailure { Log.w("MollyHub", "ledger failed", it) } }
+                    row?.let { r -> runCatching { container.unreplied.onRecorded(r) }.onFailure { Log.w("MollyHub", "unreplied failed", it) } }
                 }
                 // Piggy-back the timeline sync on notification traffic (throttled inside).
                 container.timeline.sync()
@@ -47,9 +48,16 @@ class NotificationLogService : NotificationListenerService() {
         }
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        scope.launch { runCatching { container.unreplied.onRemoved(sbn, reason) }.onFailure { Log.w("MollyHub", "unreplied remove failed", it) } }
+    }
+
     override fun onListenerConnected() {
         instance = this
         scope.launch { runCatching { container.timeline.listenerConnected(); container.timeline.sync() } }
+        scope.launch {
+            runCatching { container.unreplied.reconcile(activeNotifications?.toList().orEmpty()) }.onFailure { Log.w("MollyHub", "unreplied reconcile failed", it) }
+        }
     }
 
     override fun onListenerDisconnected() {
