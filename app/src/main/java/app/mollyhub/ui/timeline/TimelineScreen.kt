@@ -310,12 +310,12 @@ private fun TimelineCalendar(s: TimelineUiState, vm: TimelineViewModel) {
         month = s.month, selected = s.date, onMonth = { vm.shiftMonth(it.monthValue.toLong() - s.month.monthValue + 12L * (it.year - s.month.year)) },
         cell = { d ->
             val gap = if (d in s.monthGapDays) Molly.Warn else null
-            if (steps) s.monthSteps[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let(::kSteps) ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0L).toFloat(), maxSteps), gap) }
+            if (steps) s.monthSteps[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let(::kSteps) ?: "", app.mollyhub.ui.common.stepTier(v ?: 0L), gap) }
             else s.monthUsage[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let { "%.1fh".format(it / 3_600_000.0) } ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0L).toFloat(), maxUse), gap) }
         },
         extremes = if (steps) app.mollyhub.ui.common.extremes(s.monthSteps, "最多", "最少") { "%,d 步".format(it) }
             else app.mollyhub.ui.common.extremes(s.monthUsage.filterValues { it > 0 }, "最多", "最少") { formatDuration(it) },
-        note = if (steps) "格子越粉步數越多；橘點是 MollyHub 那天曾停止運作。今日未完不計。" else "格子越粉螢幕用得越久；橘點是 MollyHub 那天曾停止運作。今日未完不計。",
+        note = if (steps) "滿 7 千步淺粉、1 萬步粉色；橘點是 MollyHub 那天曾停止運作。今日未完不計。" else "格子越粉螢幕用得越久；橘點是 MollyHub 那天曾停止運作。今日未完不計。",
         onPick = vm::selectDate, onDismiss = vm::toggleMonth,
         tabs = listOf("steps" to "步數", "screen" to "螢幕使用"), tab = tab, onTab = { tab = it },
     )
