@@ -33,4 +33,5 @@ class AppContainer(context: Context) {
     val ledger = app.mollyhub.ledger.LedgerRepository(context, db, features)
     val ticker = app.mollyhub.ledger.Ticker(context, features)
     val food = app.mollyhub.food.FoodRepository(context, db, config)
+    val unreplied = app.mollyhub.unreplied.Unreplied(context, db, features, butler)
 }

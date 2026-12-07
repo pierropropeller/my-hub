@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PersonOutline
@@ -116,6 +117,11 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
             val recipients = remember(tick) { c.butler.recipients() }
             NavRow(Icons.Outlined.Forum, "傳話對象", if (recipients.isEmpty()) "讓 Grok 經 MollyHub 傳話給你的 bot"
                 else recipients.joinToString("、") { it.name }) { onOpen("recipients") }
+            val unreplied by c.features.unreplied.collectAsState(initial = null)
+            NavRow(Icons.Outlined.MarkChatUnread, "未回覆訊息", unreplied?.let { u ->
+                listOfNotNull(if (u.idleOn) "等 ${u.idleHours} 小時交俾 bot" else null, if (u.dailyOn) "每日 ${u.dailyTime} 摘要" else null)
+                    .joinToString(" · ").ifEmpty { "睇邊啲聊天未回，叫 bot 幫你 draft" }
+            }) { onOpen("unreplied") }
             NavRow(Icons.Outlined.NotificationsActive, "常駐通知", buildString {
                 val q = quotes
                 if (q?.walkSteps == true) append("走路時顯示步數，")
