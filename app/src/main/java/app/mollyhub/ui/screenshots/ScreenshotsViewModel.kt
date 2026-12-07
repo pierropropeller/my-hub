@@ -1,5 +1,6 @@
 package app.mollyhub.ui.screenshots
 
+import app.mollyhub.ui.common.StripSpan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mollyhub.AppContainer
@@ -44,11 +45,14 @@ class ScreenshotsViewModel(private val c: AppContainer) : ViewModel() {
         c.screenshots.dao.observeDayCounts(startOf(m.atDay(1)), startOf(m.atEndOfMonth().plusDays(1)), offset)
     }
 
+    private val span = MutableStateFlow(StripSpan.around(LocalDate.now()))
+    private val stripCounts = span.flatMapLatest { sp -> c.screenshots.dao.observeDayCounts(startOf(sp.from), startOf(sp.to), offset) }
+
     val state = combine(date, month) { d, m -> d to m }.flatMapLatest { (d, m) ->
         val week = weekOf(d)
         combine(
             c.screenshots.dao.observeRange(startOf(d), startOf(d.plusDays(1))),
-            c.screenshots.dao.observeDayCounts(startOf(week.first()), startOf(week.last().plusDays(1)), offset),
+            stripCounts,
             selection, app, monthCounts,
         ) { items, counts, sel, a, mc ->
             val apps = items.filter { it.packageName != null }.groupBy { it.packageName!! }
@@ -61,7 +65,7 @@ class ScreenshotsViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ShotsState(week = weekOf(LocalDate.now())))
 
     fun selectDate(d: LocalDate) { date.value = d; selection.value = emptySet() }
-    fun shiftWeek(w: Long) = selectDate(date.value.plusWeeks(w))
+    fun stripVisible(from: LocalDate, to: LocalDate) { span.value = StripSpan.next(span.value, from, to) }
     fun pickApp(p: String?) { app.value = if (app.value == p) null else p; selection.value = emptySet() }
     fun showMonth(m: java.time.YearMonth) { month.value = m }
     fun toggle(id: Long) = selection.update { if (id in it) it - id else it + id }

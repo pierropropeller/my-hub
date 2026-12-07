@@ -56,10 +56,10 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
 
     private val dayItems = date.flatMapLatest { d -> repo.observeRange(startOf(d), startOf(d.plusDays(1))) }
     private val dayCatCounts = date.flatMapLatest { d -> repo.observeCategoryCounts(startOf(d), startOf(d.plusDays(1))) }
-    private val weekCounts = date.flatMapLatest { d ->
-        val w = weekOf(d)
-        val offset = zone.rules.getOffset(w.first().atStartOfDay()).totalSeconds * 1000L
-        repo.observeDayCounts(startOf(w.first()), startOf(w.last().plusDays(1)), offset)
+    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(LocalDate.now()))
+    private val weekCounts = span.flatMapLatest { sp ->
+        val offset = zone.rules.getOffset(sp.from.atStartOfDay()).totalSeconds * 1000L
+        repo.observeDayCounts(startOf(sp.from), startOf(sp.to), offset)
     }
 
     private val month = MutableStateFlow(java.time.YearMonth.now())
@@ -105,7 +105,7 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
 
     fun showMonth(m: java.time.YearMonth) { month.value = m }
     fun selectDate(d: LocalDate) { date.value = d; selection.value = emptySet() }
-    fun shiftWeek(weeks: Long) = selectDate(date.value.plusWeeks(weeks))
+    fun stripVisible(from: LocalDate, to: LocalDate) { span.value = app.mollyhub.ui.common.StripSpan.next(span.value, from, to) }
     fun selectCategory(id: Long?) { category.value = id }
 
     fun toggle(id: Long) = selection.update { if (id in it) it - id else it + id }

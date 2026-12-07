@@ -95,48 +95,27 @@ fun LedgerMonthSheet(c: AppContainer, selected: LocalDate, onDismiss: () -> Unit
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Molly.Surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { month = m.minusMonths(1).toEpochDay() }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "上個月") }
-                Text("${m.year} 年 ${m.monthValue} 月", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                IconButton(onClick = { month = m.plusMonths(1).toEpochDay() }, enabled = m.plusMonths(1) <= today) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "下個月") }
-            }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Segmented(listOf("money" to "收支", "food" to "飲食"), mode) { mode = it }
-            }
-            Row(Modifier.fillMaxWidth()) { weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp, color = Molly.TextDim) } }
-            val lead = m.dayOfWeek.value - 1
-            val cells = List(lead) { null } + (1..m.lengthOfMonth()).map { m.withDayOfMonth(it) }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                cells.chunked(7).forEach { wk ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        (0 until 7).forEach { i ->
-                            val d = wk.getOrNull(i)
-                            Box(Modifier.weight(1f).height(48.dp)) {
-                                if (d != null) {
-                                    val future = d > today
-                                    val sel = d == selected
-                                    val bg = if (mode == "food") share[d]?.let(::tint) ?: Color.Transparent else Color.Transparent
-                                    val sub = when {
-                                        future -> ""
-                                        mode == "money" -> spend[d]?.takeIf { it > 0 }?.let { "%,.0f".format(it) } ?: ""
-                                        else -> if (health[d] == null) "—" else "${(share[d]!! * 100).toInt()}%"
-                                    }
-                                    Column(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(bg)
-                                        .then(when {
-                                            sel -> Modifier.border(2.dp, Molly.Pink, RoundedCornerShape(12.dp))
-                                            d == today -> Modifier.border(1.dp, app.mollyhub.ui.theme.dl(0xFF8A4A68, 0xFFE8A6C3), RoundedCornerShape(12.dp))
-                                            else -> Modifier
-                                        })
-                                        .clickable(enabled = !future) { onPick(d) },
-                                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        Text("${d.dayOfMonth}", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                            color = if (future) Molly.Faint else Molly.Text)
-                                        Text(sub, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                            color = Molly.PinkText)
-                                    }
-                                }
-                            }
-                        }
+            app.mollyhub.ui.common.MonthSwipe(java.time.YearMonth.from(m), { month = it.atDay(1).toEpochDay() }, between = {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Segmented(listOf("money" to "收支", "food" to "飲食"), mode) { mode = it }
+                }
+            }) { ym ->
+                app.mollyhub.ui.common.MonthGrid(ym) { d ->
+                    val future = d > today
+                    val bg = if (mode == "food") share[d]?.let(::tint) ?: Color.Transparent else Color.Transparent
+                    val sub = when {
+                        future -> ""
+                        mode == "money" -> spend[d]?.takeIf { it > 0 }?.let { "%,.0f".format(it) } ?: ""
+                        else -> if (health[d] == null) (if (ym.atDay(1) == m) "—" else "") else "${(share[d]!! * 100).toInt()}%"
+                    }
+                    Column(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(bg)
+                        .then(app.mollyhub.ui.common.dayRing(d, selected))
+                        .clickable(enabled = !future) { onPick(d) },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text("${d.dayOfMonth}", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            color = if (future) Molly.Faint else Molly.Text)
+                        Text(sub, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            color = Molly.PinkText)
                     }
                 }
             }
