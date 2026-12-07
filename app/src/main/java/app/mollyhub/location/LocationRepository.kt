@@ -53,6 +53,25 @@ class LocationRepository(private val context: Context, private val db: MollyDb, 
     suspend fun day(from: Long, to: Long): DayLocation =
         build(from, to, dao.points(from, to), dao.steps(from, to), dao.places(), settings.locationNow(), dao.importedSteps(from, to))
 
+    /** Steps per day (same hour merge as the day view, without the location analysis), for week strips and calendars. */
+    suspend fun stepsByDay(days: List<java.time.LocalDate>): Map<java.time.LocalDate, Long> = withContext(Dispatchers.Default) {
+        if (days.isEmpty()) return@withContext emptyMap()
+        val from = days.min().atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = days.max().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val samples = dao.steps(from, to).map { it.at to it.total }
+        val imported = dao.importedSteps(from, to)
+        days.associateWith { d ->
+            val a = d.atStartOfDay(zone).toInstant().toEpochMilli()
+            val b = d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val byHour = DayAnalysis.stepsByHour(samples.filter { it.first in a until b }, a) { Instant.ofEpochMilli(it).atZone(zone).hour }
+            imported.filter { it.hourStart in a until b }.forEach { r ->
+                val h = Instant.ofEpochMilli(r.hourStart).atZone(zone).hour
+                byHour[h] = maxOf(byHour[h], r.count)
+            }
+            byHour.sum()
+        }.filterValues { it > 0 }
+    }
+
     private data class Inputs(
         val points: List<LocationPointEntity>, val steps: List<StepSampleEntity>, val places: List<SavedPlaceEntity>,
         val cfg: SettingsStore.Location, val imported: List<ImportedStepsEntity>,

@@ -1,5 +1,13 @@
 package app.mollyhub.ui.common
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +61,38 @@ fun WeekStrip(
             }
             IconButton(onClick = { onShift(1) }, enabled = week.last() < today) { Icon(Icons.Outlined.ChevronRight, "下一週") }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        // Swipe the days left/right to page by week; a short drag springs back.
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val dx = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+        var widthPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(1) }
+        val canNext by androidx.compose.runtime.rememberUpdatedState(week.last() < today)
+        val shift by androidx.compose.runtime.rememberUpdatedState(onShift)
+        Row(Modifier.fillMaxWidth()
+            .onSizeChanged { widthPx = maxOf(1, it.width) }
+            .graphicsLayer { translationX = dx.value; alpha = 1f - (kotlin.math.abs(dx.value) / widthPx).coerceIn(0f, 1f) * 0.6f }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            val w = widthPx.toFloat()
+                            val v = dx.value
+                            when {
+                                v > w * 0.25f -> { dx.animateTo(w, tween(120)); shift(-1); dx.snapTo(-w * 0.35f); dx.animateTo(0f, tween(160)) }
+                                v < -w * 0.25f && canNext -> { dx.animateTo(-w, tween(120)); shift(1); dx.snapTo(w * 0.35f); dx.animateTo(0f, tween(160)) }
+                                else -> dx.animateTo(0f, tween(160))
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { dx.animateTo(0f) } },
+                ) { change, amount ->
+                    change.consume()
+                    scope.launch {
+                        val n = dx.value + amount
+                        // No next week to go to: resist instead of following the finger.
+                        dx.snapTo(if (n < 0 && !canNext) maxOf(n, -widthPx * 0.08f) else n)
+                    }
+                }
+            }, horizontalArrangement = Arrangement.SpaceBetween) {
             week.forEachIndexed { i, d ->
                 val isSel = d == selected
                 val future = d > today

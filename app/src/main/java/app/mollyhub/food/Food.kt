@@ -76,8 +76,8 @@ interface FoodDao {
 
 object FoodSlots {
     val ORDER = listOf("早餐", "午餐", "下午茶", "晚餐", "宵夜")
-    /** 宵夜 only shows when something was eaten. */
-    val ALWAYS = ORDER.dropLast(1)
+    /** 下午茶 and 宵夜 only show when something was eaten. */
+    val ALWAYS = listOf("早餐", "午餐", "晚餐")
     fun rank(slot: String?) = ORDER.indexOf(slot).let { if (it < 0) ORDER.size else it }
 }
 

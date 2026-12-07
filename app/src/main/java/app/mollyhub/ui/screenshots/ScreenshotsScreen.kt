@@ -139,17 +139,22 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
             TopAppBar(
                 title = { Text("截圖", fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); monthMode = !monthMode }) {
-                        Icon(if (monthMode) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarMonth, if (monthMode) "週檢視" else "選日期")
+                    IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); monthMode = true }) {
+                        Icon(Icons.Outlined.CalendarMonth, "月曆")
                     }
                     IconButton(onClick = onOpenRules) { Icon(Icons.Outlined.Tune, "截圖規則") }
                 },
             )
         }
         if (monthMode && !selecting) {
-            app.mollyhub.ui.common.MonthPicker(s.month, s.date, s.monthCounts.mapValues { it.value.toFloat() },
-                onShift = { vm.showMonth(s.month.plusMonths(it)) }) { d -> vm.selectDate(d); monthMode = false }
-            return@Column
+            val max = (s.monthCounts.values.maxOrNull() ?: 0).toFloat()
+            app.mollyhub.ui.common.CalendarSheet(
+                month = s.month, selected = s.date, onMonth = vm::showMonth,
+                cell = { d -> s.monthCounts[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let { "$it 張" } ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0).toFloat(), max)) } },
+                extremes = app.mollyhub.ui.common.extremes(s.monthCounts, "最多", "最少") { "$it 張" },
+                note = "格子越粉當日截圖越多，今日未完不計。",
+                onPick = { d -> vm.selectDate(d); monthMode = false }, onDismiss = { monthMode = false },
+            )
         }
         WeekStrip(s.date, s.week, s.dayCounts, onPick = vm::selectDate, onShift = vm::shiftWeek)
         if (s.apps.size > 1) {

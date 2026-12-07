@@ -92,6 +92,8 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
                 NotionClient.parseId(c.screenshotsDb)?.let { pushed += pushScreenshots(client, it) }
                 NotionClient.parseId(c.ledgerDb)?.let { pushed += pushLedger(client, it) }
             }.exceptionOrNull()
+            // 飲食 goes the other way: pick up what 管家 added to the Food Log (every run, about every 15 minutes).
+            if (NotionClient.parseId(c.foodDb) != null) (context.applicationContext as app.mollyhub.MollyHubApp).container.food.pullIfStale(10 * 60_000L)
             if (err != null) Log.w("MollyHub", "Notion sync failed", err)
             NotionStatus(System.currentTimeMillis(), err?.message, pushed).also { _status.value = it }
         }

@@ -205,7 +205,8 @@ fun DayMap(
             // Frame the day once per day; while scrubbing keep the user's zoom.
             if (!sameDay || highlight == null) {
                 state.framed = dayKey
-                val pts = loc.day.realPoints.map { GeoPoint(it.lat, it.lng) } +
+                // Every place dot counts too, so a day across the border (Shenzhen + HK) shows all of it.
+                val pts = loc.day.realPoints.map { GeoPoint(it.lat, it.lng) } + loc.stays.map { GeoPoint(it.stay.lat, it.stay.lng) } +
                     (if (loc.settings.showMock) loc.day.mockSegments.flatten().map { GeoPoint(it.lat, it.lng) } else emptyList())
                 val frame = {
                     when {
@@ -213,7 +214,15 @@ fun DayMap(
                         pts.size == 1 || BoundingBox.fromGeoPointsSafe(pts).let { it.latitudeSpan < 0.002 && it.longitudeSpanWithDateLine < 0.002 } -> {
                             mv.controller.setZoom(16.0); mv.controller.setCenter(pts.last())
                         }
-                        else -> mv.zoomToBoundingBox(BoundingBox.fromGeoPointsSafe(pts), false, dp(ctx, paddingDp).toInt())
+                        else -> {
+                            val bb = BoundingBox.fromGeoPointsSafe(pts)
+                            // Work the zoom out ourselves (zoomToBoundingBox could land too close on the short banner),
+                            // leaving the padding on every side plus a little room for the chips over the map.
+                            val pad = dp(ctx, paddingDp).toInt()
+                            val z = MapView.getTileSystem().getBoundingBoxZoom(bb, (mv.width - 2 * pad).coerceAtLeast(1), (mv.height - 2 * pad).coerceAtLeast(1))
+                            mv.controller.setZoom((if (z.isFinite()) z - 0.25 else 12.0).coerceIn(3.0, 17.0))
+                            mv.controller.setCenter(bb.centerWithDateLine)
+                        }
                     }
                 }
                 if (mv.width > 0 && mv.height > 0) frame() else mv.addOnFirstLayoutListener { _, _, _, _, _ -> frame() }

@@ -53,7 +53,7 @@ internal object LedgerColors {
     )
 
     fun avatar(key: String) = Color(avatars[Math.floorMod(key.hashCode(), avatars.size)])
-    fun category(name: String): Pair<Color, Color> =
+    fun category(name: String): Pair<Color, Color> = app.mollyhub.ui.theme.TagColors.of(name)?.let { it.bg to it.fg } ?:
         if (Molly.light) (lightNamed[name] ?: lightCats[Math.floorMod(name.hashCode(), lightCats.size)]).let { Color(it.first) to Color(it.second) }
         else cats[Math.floorMod(name.hashCode(), cats.size)].let { Color(it.first) to Color(it.second) }
 
@@ -65,11 +65,12 @@ internal object LedgerColors {
         "飲料" to (0xFFE3EAFB to 0xFF2F4FA0), "醬料" to (0xFFEFE9EC to 0xFF6B5F67),
     )
     fun foodType(name: String): Pair<Color, Color> {
+        app.mollyhub.ui.theme.TagColors.of("食:$name")?.let { return it.bg to it.fg }
         val (bg, fg) = foodTypes[name] ?: lightCats[Math.floorMod(name.hashCode(), lightCats.size)]
         return if (Molly.light) Color(bg) to Color(fg) else Color(fg).copy(alpha = 0.45f) to Color(bg)
     }
-    val Healthy get() = Molly.Green
-    val Junk get() = Molly.Red
+    val Healthy get() = app.mollyhub.ui.theme.TagColors.of("健:健康")?.fg ?: Molly.Green
+    val Junk get() = app.mollyhub.ui.theme.TagColors.of("健:垃圾")?.fg ?: Molly.Red
 }
 
 internal fun money(v: Double, currency: String = "HKD") = LedgerParse.symbol(currency) + "%,.2f".format(v)
