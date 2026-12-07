@@ -202,6 +202,7 @@ private fun Root(container: AppContainer) {
                     val d = e.arguments?.getString("day")?.toLongOrNull()?.let { java.time.LocalDate.ofEpochDay(it) } ?: java.time.LocalDate.now()
                     app.mollyhub.ui.ledger.LedgerFullScreen(container, e.arguments?.getString("mode") ?: "cat", d, onBack = { nav.popBackStack() })
                 }
+                composable("ledger/categories") { app.mollyhub.ui.ledger.LedgerCategoriesScreen(container, onBack = { nav.popBackStack() }) }
                 composable("ledger/pending") { app.mollyhub.ui.ledger.LedgerPendingScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                 composable("ledger/inbox") { app.mollyhub.ui.ledger.LedgerInboxScreen(container, onBack = { nav.popBackStack() }) }
                 composable("ledger/settings") { app.mollyhub.ui.ledger.LedgerSettingsScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }

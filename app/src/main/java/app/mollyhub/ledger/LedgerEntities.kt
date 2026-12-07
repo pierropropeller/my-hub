@@ -142,6 +142,8 @@ interface LedgerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<LedgerEntryEntity>)
     @Query("SELECT * FROM ledger_entries WHERE id = :id") suspend fun get(id: Long): LedgerEntryEntity?
     @Query("SELECT * FROM ledger_entries WHERE id = :id") fun observe(id: Long): Flow<LedgerEntryEntity?>
+    @Query("SELECT category AS name, COUNT(*) AS n FROM ledger_entries WHERE deleted = 0 AND category IS NOT NULL GROUP BY category")
+    suspend fun categoryUse(): List<NameCount>
     @Query("SELECT * FROM ledger_entries WHERE deleted = 0 AND at >= :from AND at < :to ORDER BY at DESC")
     fun observeRange(from: Long, to: Long): Flow<List<LedgerEntryEntity>>
     @Query("SELECT * FROM ledger_entries WHERE deleted = 0 AND at >= :from AND at < :to ORDER BY at DESC LIMIT :limit")
@@ -199,3 +201,5 @@ interface LedgerDao {
     @Query("DELETE FROM ledger_inbox") suspend fun clearInbox()
     @Query("SELECT * FROM ledger_entries ORDER BY id") suspend fun allEntries(): List<LedgerEntryEntity>
 }
+
+data class NameCount(val name: String, val n: Int)

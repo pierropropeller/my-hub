@@ -6,6 +6,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.CalendarMonth
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -105,6 +106,17 @@ fun NotificationsScreen(
         onPauseOrDispose { }
     }
     var detail by remember { mutableStateOf<NotificationEntity?>(null) }
+    var calendar by remember { mutableStateOf(false) }
+    if (calendar) {
+        val max = (s.monthCounts.values.maxOrNull() ?: 0).toFloat()
+        app.mollyhub.ui.common.CalendarSheet(
+            month = s.month, selected = s.date, onMonth = vm::showMonth,
+            cell = { d -> s.monthCounts[d].let { v -> app.mollyhub.ui.common.CalCell(v?.toString() ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0).toFloat(), max)) } },
+            extremes = app.mollyhub.ui.common.extremes(s.monthCounts, "最多", "最少") { "$it 條" },
+            note = "格子越粉當日通知越多，今日未完不計。",
+            onPick = { vm.selectDate(it); calendar = false }, onDismiss = { calendar = false },
+        )
+    }
     val selecting = s.selection.isNotEmpty()
     val catName = s.categories.associate { it.id to it.name }
 
@@ -148,6 +160,7 @@ fun NotificationsScreen(
                 title = { Text("通知記錄", fontWeight = FontWeight.SemiBold) },
                 actions = {
                     IconButton(onClick = vm::openSearch) { Icon(Icons.Outlined.Search, "搜尋") }
+                    IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); calendar = true }) { Icon(Icons.Outlined.CalendarMonth, "月曆") }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Tune, "通知設定") }
                 },
             )

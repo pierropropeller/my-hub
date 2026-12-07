@@ -1,5 +1,6 @@
 package app.mollyhub.ui.timeline
 
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Tune
 import android.content.Intent
@@ -109,9 +110,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
         TopAppBar(
             title = { Text("時間線", fontWeight = FontWeight.SemiBold) },
             actions = {
-                IconButton(onClick = vm::toggleMonth) {
-                    Icon(if (s.monthMode) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarMonth, if (s.monthMode) "週檢視" else "選日期")
-                }
+                IconButton(onClick = vm::toggleMonth) { Icon(Icons.Outlined.CalendarMonth, "月曆") }
                 IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Tune, "時間線設定") }
             },
         )
@@ -134,14 +133,15 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
             }
         }
 
-        if (s.monthMode) {
-            MonthGrid(s, onPick = vm::selectDate, onShift = vm::shiftMonth)
-            return@Column
-        }
+        if (s.monthMode) TimelineCalendar(s, vm)
 
         MapBanner(s.location, onOpenMap, onOpenLocationSettings)
 
-        WeekStrip(s.date, s.week, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onShift = vm::shiftWeek)
+        WeekStrip(s.date, s.week, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onShift = vm::shiftWeek) { d, sel ->
+            val st = s.weekSteps[d]
+            Text(st?.let(::kSteps) ?: " ", fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                color = if (sel) Molly.PinkText else Molly.Muted)
+        }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Stat("螢幕使用", formatDuration(s.screenMs), Modifier.weight(1f))
@@ -296,49 +296,27 @@ private fun SmallLine(time: String, icon: ImageVector, label: String, color: and
     }
 }
 
-/** Month calendar: cell colour = screen time that day, orange dot = MollyHub had a gap that day. */
+/** 7.6k / 820 */
+internal fun kSteps(v: Long) = if (v >= 1000) "%.1fk".format(v / 1000.0) else "$v"
+
+/** 45f: 步數｜螢幕使用 calendar sheet; orange dot = MollyHub had a gap that day. */
 @Composable
-private fun MonthGrid(s: TimelineUiState, onPick: (LocalDate) -> Unit, onShift: (Long) -> Unit) {
-    val today = LocalDate.now()
-    val max = (s.monthUsage.values.maxOrNull() ?: 0L).coerceAtLeast(1L)
-    Column(Modifier.padding(horizontal = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onShift(-1) }) { Icon(Icons.Outlined.ChevronLeft, "上個月") }
-            Text("${s.month.year} 年 ${s.month.monthValue} 月", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-            IconButton(onClick = { onShift(1) }, enabled = s.month.atEndOfMonth() < today) { Icon(Icons.Outlined.ChevronRight, "下個月") }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = Molly.TextDim) }
-        }
-        val first = s.month.atDay(1)
-        val lead = first.dayOfWeek.value - 1
-        val cells = (0 until lead).map { null } + (1..s.month.lengthOfMonth()).map { s.month.atDay(it) }
-        cells.chunked(7).forEach { week ->
-            Row(Modifier.fillMaxWidth()) {
-                (0 until 7).forEach { i ->
-                    val d = week.getOrNull(i)
-                    Box(Modifier.weight(1f).aspectRatio(1f).padding(3.dp)) {
-                        if (d != null) {
-                            val ms = s.monthUsage[d] ?: 0L
-                            val alpha = if (ms == 0L) 0f else 0.25f + 0.75f * (ms.toFloat() / max)
-                            Box(
-                                Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
-                                    .background(Molly.Pink.copy(alpha = alpha * 0.85f))
-                                    .then(if (d == s.date) Modifier.border(2.dp, Molly.Pink, RoundedCornerShape(10.dp)) else Modifier)
-                                    .clickable(enabled = d <= today) { onPick(d) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("${d.dayOfMonth}", color = if (d > today) Molly.Outline else Molly.Text, style = MaterialTheme.typography.labelLarge)
-                                if (d in s.monthGapDays) {
-                                    Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(6.dp).clip(CircleShape).background(Molly.Warn))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text("顏色越深代表當天螢幕使用越久；橘點代表 MollyHub 當天曾停止運作。", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 4.dp))
-    }
+private fun TimelineCalendar(s: TimelineUiState, vm: TimelineViewModel) {
+    var tab by remember { mutableStateOf("steps") }
+    val steps = tab == "steps"
+    val maxSteps = (s.monthSteps.values.maxOrNull() ?: 0L).toFloat()
+    val maxUse = (s.monthUsage.values.maxOrNull() ?: 0L).toFloat()
+    app.mollyhub.ui.common.CalendarSheet(
+        month = s.month, selected = s.date, onMonth = { vm.shiftMonth(it.monthValue.toLong() - s.month.monthValue + 12L * (it.year - s.month.year)) },
+        cell = { d ->
+            val gap = if (d in s.monthGapDays) Molly.Warn else null
+            if (steps) s.monthSteps[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let(::kSteps) ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0L).toFloat(), maxSteps), gap) }
+            else s.monthUsage[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let { "%.1fh".format(it / 3_600_000.0) } ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0L).toFloat(), maxUse), gap) }
+        },
+        extremes = if (steps) app.mollyhub.ui.common.extremes(s.monthSteps, "最多", "最少") { "%,d 步".format(it) }
+            else app.mollyhub.ui.common.extremes(s.monthUsage.filterValues { it > 0 }, "最多", "最少") { formatDuration(it) },
+        note = if (steps) "格子越粉步數越多；橘點是 MollyHub 那天曾停止運作。今日未完不計。" else "格子越粉螢幕用得越久；橘點是 MollyHub 那天曾停止運作。今日未完不計。",
+        onPick = vm::selectDate, onDismiss = vm::toggleMonth,
+        tabs = listOf("steps" to "步數", "screen" to "螢幕使用"), tab = tab, onTab = { tab = it },
+    )
 }

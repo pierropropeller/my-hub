@@ -131,7 +131,7 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
     val inbox by c.ledger.dao.observeInboxTodo().collectAsState(initial = emptyList())
     val cfg by c.features.ledger.collectAsState(initial = LedgerConfig())
     val foodOn by produceState(false) { value = c.food.configured() }
-    LaunchedEffect(Unit) { c.ledger.ensureSeeded(); c.ledger.purgeOldImages(); c.food.pullIfStale() }
+    LaunchedEffect(Unit) { c.ledger.ensureSeeded(); c.ledger.purgeOldImages(); c.food.pullIfStale(3 * 60_000L) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(

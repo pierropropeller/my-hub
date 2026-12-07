@@ -32,6 +32,8 @@ data class NotificationsUiState(
     /** Non-null while the search box is open. */
     val query: String? = null,
     val results: List<NotificationEntity> = emptyList(),
+    val month: java.time.YearMonth = java.time.YearMonth.now(),
+    val monthCounts: Map<LocalDate, Int> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,10 +62,27 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
         repo.observeDayCounts(startOf(w.first()), startOf(w.last().plusDays(1)), offset)
     }
 
+    private val month = MutableStateFlow(java.time.YearMonth.now())
+    private val monthCounts = month.flatMapLatest { m ->
+        val first = m.atDay(1)
+        val offset = zone.rules.getOffset(first.atStartOfDay()).totalSeconds * 1000L
+        repo.observeDayCounts(startOf(first), startOf(m.plusMonths(1).atDay(1)), offset)
+    }
+    private val monthPart = combine(month, monthCounts) { m, c -> m to c.associate { LocalDate.ofEpochDay(it.day) to it.count } }
+
     val state: StateFlow<NotificationsUiState> = combine(
         combine(date, category, selection, ::Triple),
         dayItems, dayCatCounts, weekCounts, combine(repo.observeCategories(), query, results, ::Triple),
     ) { (d, cat, sel), items, catCounts, wCounts, (cats, q, found) ->
+        Triple(d, cat, sel) to listOf(items, catCounts, wCounts, cats, q, found)
+    }.combine(monthPart) { (tri, rest), (m, mc) ->
+        val (d, cat, sel) = tri
+        @Suppress("UNCHECKED_CAST") val items = rest[0] as List<NotificationEntity>
+        @Suppress("UNCHECKED_CAST") val catCounts = rest[1] as List<app.mollyhub.data.CategoryCount>
+        @Suppress("UNCHECKED_CAST") val wCounts = rest[2] as List<app.mollyhub.data.DayCount>
+        @Suppress("UNCHECKED_CAST") val cats = rest[3] as List<CategoryEntity>
+        val q = rest[4] as String?
+        @Suppress("UNCHECKED_CAST") val found = rest[5] as List<NotificationEntity>
         NotificationsUiState(
             date = d,
             week = weekOf(d),
@@ -75,6 +94,8 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
             selection = sel,
             query = q,
             results = found,
+            month = m,
+            monthCounts = mc,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NotificationsUiState(week = weekOf(LocalDate.now())))
 
@@ -82,6 +103,7 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
     fun setQuery(q: String) { query.value = q }
     fun closeSearch() { query.value = null }
 
+    fun showMonth(m: java.time.YearMonth) { month.value = m }
     fun selectDate(d: LocalDate) { date.value = d; selection.value = emptySet() }
     fun shiftWeek(weeks: Long) = selectDate(date.value.plusWeeks(weeks))
     fun selectCategory(id: Long?) { category.value = id }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,6 +79,8 @@ data class TimelineUiState(
     val monthUsage: Map<LocalDate, Long> = emptyMap(),
     val monthGapDays: Set<LocalDate> = emptySet(),
     val location: app.mollyhub.location.DayLocation? = null,
+    val weekSteps: Map<LocalDate, Long> = emptyMap(),
+    val monthSteps: Map<LocalDate, Long> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -113,9 +116,16 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
         ) { u, g -> u to g }
     }
 
+    private val weekSteps = date.mapLatest { d -> runCatching { loc.stepsByDay(weekOf(d)) }.getOrDefault(emptyMap()) }
+    private val monthSteps = month.mapLatest { m -> runCatching { loc.stepsByDay((1..m.lengthOfMonth()).map { m.atDay(it) }) }.getOrDefault(emptyMap()) }
+
     val state: StateFlow<TimelineUiState> = combine(
-        combine(date, monthMode, month, ::Triple), day, week, monthData, locDay,
-    ) { (d, mm, m), (lists, from, to), wk, (mu, mg), ld ->
+        combine(date, monthMode, month, ::Triple), day, week, combine(monthData, weekSteps, monthSteps, ::Triple), locDay,
+    ) { (d, mm, m), (lists, from, to), wk, (md, ws, ms), ld ->
+        val (mu, mg) = md
+        val today = LocalDate.now()
+        // Today's count comes from the live day view so the strip matches the banner.
+        fun live(map: Map<LocalDate, Long>) = if (d == today && ld.day.totalSteps > 0) map + (today to ld.day.totalSteps) else map
         val (sessions, events, gaps) = lists
         val rows = buildList<TimelineRow> {
             sessions.forEach { add(TimelineRow.Session(it)) }
@@ -142,6 +152,8 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
             monthUsage = mu.associate { LocalDate.ofEpochDay(it.day) to it.ms },
             monthGapDays = mg.map { LocalDate.ofEpochDay(it) }.toSet(),
             location = ld,
+            weekSteps = live(ws),
+            monthSteps = live(ms),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimelineUiState(week = weekOf(LocalDate.now())))
 

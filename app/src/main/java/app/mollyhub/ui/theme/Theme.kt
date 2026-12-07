@@ -79,6 +79,7 @@ object Appearance {
         Molly.mapFollowsTheme = p.getBoolean("map_follows", true)
         val sysDark = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         Molly.light = isLight(sysDark)
+        TagColors.load(c)
     }
 
     fun isLight(systemDark: Boolean) = when (mode) { LIGHT -> true; DARK -> false; else -> !systemDark }
