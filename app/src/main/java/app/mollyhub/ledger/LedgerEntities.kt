@@ -1,5 +1,6 @@
 package app.mollyhub.ledger
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
@@ -91,7 +92,30 @@ data class LedgerRuleEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val hits: Int = 0,
     val lastHitAt: Long? = null,
+    /** record = 記一筆 (tier ①); skip = 不是收付款, nothing is recorded and it never reaches 未分類 (tier ②). */
+    @ColumnInfo(defaultValue = "record") val action: String = RECORD,
+    /** Only notifications posted to this Android channel. Null = any channel. */
+    val channel: String? = null,
+) {
+    val isSkip get() = action == SKIP
+
+    companion object {
+        const val RECORD = "record"
+        const val SKIP = "skip"
+        /** Made from a 未分類 item by tapping (誤判修正). */
+        const val BY_FIX = "fix"
+    }
+}
+
+/** One time a rule matched; used for the 7 日 counts. Rows older than 30 days are pruned. */
+@Entity(tableName = "ledger_rule_hits", indices = [Index("ruleId"), Index("at")])
+data class LedgerRuleHitEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val ruleId: Long,
+    val at: Long,
 )
+
+data class RuleHitCount(val ruleId: Long, val n: Int)
 
 /** A payment-looking notification from a source app that no rule could read. 管家 handles these via MCP. */
 @Entity(tableName = "ledger_pending", indices = [Index(value = ["notificationId"], unique = true), Index("status")])
@@ -102,7 +126,9 @@ data class LedgerPendingEntity(
     val packageName: String,
     val appLabel: String,
     val text: String,
-    /** todo, recorded, rule, not_payment */
+    /** The Android channel the notification came in on (grouping, skip rules). */
+    val channel: String? = null,
+    /** todo, recorded, rule, not_payment, skipped */
     val status: String = TODO,
     val result: String? = null,
     val resolvedBy: String? = null,
@@ -171,6 +197,9 @@ interface LedgerDao {
     @Query("SELECT * FROM ledger_rules ORDER BY id") fun observeRules(): Flow<List<LedgerRuleEntity>>
     @Query("SELECT * FROM ledger_rules WHERE id = :id") suspend fun rule(id: Long): LedgerRuleEntity?
     @Query("UPDATE ledger_rules SET hits = hits + 1, lastHitAt = :at WHERE id = :id") suspend fun hit(id: Long, at: Long)
+    @Insert suspend fun insertHit(h: LedgerRuleHitEntity)
+    @Query("DELETE FROM ledger_rule_hits WHERE at < :before") suspend fun pruneHits(before: Long)
+    @Query("SELECT ruleId, COUNT(*) AS n FROM ledger_rule_hits WHERE at >= :since GROUP BY ruleId") fun observeHitsSince(since: Long): Flow<List<RuleHitCount>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPending(p: LedgerPendingEntity): Long
     @Update suspend fun updatePending(p: LedgerPendingEntity)

@@ -82,43 +82,95 @@ private fun whenText(ms: Long): String {
     return if (z.toLocalDate() == java.time.LocalDate.now()) z.format(hm) else z.format(mdhm)
 }
 
-/** 未分類收付款: payment notifications no rule could read. */
+/** 未分類收付款 (board 47): payment-looking notifications no rule could read, grouped by app + channel. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LedgerPendingScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf("todo") }
     val todo by c.ledger.dao.observeTodo().collectAsState(initial = emptyList())
     val done by c.ledger.dao.observeDone().collectAsState(initial = emptyList())
-    SubPage("未分類收付款", onBack) {
-        Tabs(listOf("todo" to "待處理 ${todo.size}", "done" to "已處理"), tab) { tab = it }
-        val list = if (tab == "todo") todo else done
-        if (tab == "todo") Text(if (todo.isEmpty()) "沒有待處理的。" else "這些通知像是收付款，但沒有規則對得上。管家每晚用 MCP 處理，你也可以自己來。",
-            style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-        list.forEachIndexed { i, p ->
-            if (i > 0) HorizontalDivider(color = LedgerColors.Line, modifier = Modifier.padding(horizontal = 16.dp))
-            PendingItem(p,
-                onRule = { onOpen("ledger/rule/0?pending=${p.id}") },
-                onRecord = { onOpen("ledger/entry/0?pending=${p.id}") },
-                onNotPayment = { scope.launch { c.ledger.resolvePending(p.id, "not_payment", "你：不是收付款", LedgerEntryEntity.BY_ME) } })
+    val channels by c.db.takeover().observeChannels().collectAsState(initial = emptyList())
+    var offer by remember { mutableStateOf<app.mollyhub.ui.common.UndoOffer?>(null) }
+    var other by remember { mutableStateOf<LedgerPendingEntity?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { c.ledger.fillPendingChannels() }
+
+    fun notPayment(p: LedgerPendingEntity) {
+        scope.launch {
+            c.ledger.resolvePending(p.id, "not_payment", "你：不是收付款", LedgerEntryEntity.BY_ME)
+            val what = p.appLabel + (p.channel?.let { " · $it" } ?: "")
+            offer = app.mollyhub.ui.common.UndoOffer("已略過。以後「$what」都不記賬？",
+                onRule = { scope.launch { c.ledger.addSkipRule(p) } },
+                onUndo = { scope.launch { c.ledger.reopenPending(p.id) } })
         }
     }
-}
 
-@Composable
-private fun PendingItem(p: LedgerPendingEntity, onRule: () -> Unit, onRecord: () -> Unit, onNotPayment: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppIcon(p.packageName, 32.dp)
-            Column(Modifier.weight(1f)) {
-                Text("${p.appLabel} · ${whenText(p.at)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
-                Text(p.text, style = MaterialTheme.typography.bodyMedium)
+    Box(Modifier.fillMaxSize()) {
+        SubPage("未分類收付款", onBack) {
+            Tabs(listOf("todo" to "待處理 ${todo.size}", "done" to "管家已處理"), tab) { tab = it }
+            val isTodo = tab == "todo"
+            if (isTodo) Text(if (todo.isEmpty()) "沒有待處理的。" else "這些通知被送來記賬，但沒有規則對得上。管家每晚會先處理一輪；你點過的會當作「誤判修正」樣本。",
+                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            val groups = (if (isTodo) todo else done).groupBy { it.packageName to it.channel }
+            groups.forEach { (key, items) ->
+                val first = items.first()
+                HorizontalDivider(color = LedgerColors.Line, modifier = Modifier.padding(horizontal = 16.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppIcon(key.first, 24.dp)
+                    Text(first.appLabel, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                    Text(key.second?.let { "channel: $it" } ?: "", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 11.sp,
+                        color = Molly.Muted, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+                }
+                items.forEach { p ->
+                    Column(Modifier.fillMaxWidth().padding(start = 54.dp, end = 20.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(p.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(whenText(p.at), style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                        }
+                        if (p.status == LedgerPendingEntity.TODO) androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            app.mollyhub.ui.common.PillButton("記一筆＋規則", filled = true) { onOpen("ledger/rule/0?pending=${p.id}") }
+                            app.mollyhub.ui.common.PillButton("→ 不是收付款") { notPayment(p) }
+                            app.mollyhub.ui.common.PillButton("其他…", accent = true) { other = p }
+                        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(p.result ?: "", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
+                                color = if (p.status == "recorded" || p.status == "rule") Molly.OkText else Molly.TextDim)
+                            Text("復原", color = Molly.Pink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.clickable { scope.launch { c.ledger.reopenPending(p.id) } }.padding(4.dp))
+                        }
+                    }
+                }
+            }
+            if (isTodo && todo.isNotEmpty()) Text("「其他…」＝只記這一筆（不建規則）、改送去別的通知分類。", fontSize = 11.sp, color = Molly.Muted,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+            if (!isTodo && done.isEmpty()) Text("還沒有處理過的。", color = Molly.TextDim, modifier = Modifier.padding(20.dp))
+            Spacer(Modifier.height(72.dp))
+        }
+        offer?.let { o -> app.mollyhub.ui.common.UndoBar(o, onDone = { if (offer?.key == o.key) offer = null }, modifier = Modifier.align(Alignment.BottomCenter)) }
+    }
+
+    other?.let { p ->
+        ModalBottomSheet(onDismissRequest = { other = null }, containerColor = Molly.Surface) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Text(p.text, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, maxLines = 3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Text("只記這一筆（不建規則）", fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth()
+                    .clickable { other = null; onOpen("ledger/entry/0?pending=${p.id}") }.padding(horizontal = 20.dp, vertical = 14.dp))
+                HorizontalDivider(color = LedgerColors.Line)
+                Text("改送去別的通知分類", style = MaterialTheme.typography.labelMedium, color = Molly.Muted, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
+                channels.forEach { ch ->
+                    Text("→ ${ch.name}", modifier = Modifier.fillMaxWidth().clickable {
+                        other = null
+                        scope.launch {
+                            c.db.takeover().setRoute(p.notificationId, app.mollyhub.takeover.TakeoverRules.ROUTE_REPOSTED, ch.key, null)
+                            c.ledger.resolvePending(p.id, "not_payment", "你：改送去「${ch.name}」", LedgerEntryEntity.BY_ME)
+                            offer = app.mollyhub.ui.common.UndoOffer("已改送去「${ch.name}」", onRule = null,
+                                onUndo = { scope.launch { c.ledger.reopenPending(p.id) } })
+                        }
+                    }.padding(horizontal = 20.dp, vertical = 12.dp))
+                }
             }
         }
-        if (p.status == LedgerPendingEntity.TODO) Row(Modifier.padding(start = 42.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SmallButton("建立規則", filled = true, onClick = onRule)
-            SmallButton("只記這一筆", onClick = onRecord)
-            SmallButton("不是收付款", dim = true, onClick = onNotPayment)
-        } else p.result?.let { Text(it, color = Molly.OkText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 42.dp)) }
     }
 }
 

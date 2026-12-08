@@ -1,5 +1,8 @@
 package app.mollyhub.ui.ledger
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.border
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -244,30 +247,76 @@ private fun AccountsEditor(initial: List<LedgerAccount>, onDismiss: () -> Unit, 
 }
 
 /** 記賬規則 list. */
+/** 記賬規則庫 (board 47a): ① 記一筆 ② 不是收付款 ③ 都不中 → 未分類, with source filters and 7-day hits. */
 @Composable
 fun LedgerRulesScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val rules by c.ledger.dao.observeRules().collectAsState(initial = emptyList())
     val apps by c.notifications.observeApps().collectAsState(initial = emptyList())
+    val todo by c.ledger.dao.observeTodo().collectAsState(initial = emptyList())
+    val hits by remember { c.ledger.dao.observeHitsSince(System.currentTimeMillis() - 7 * 86_400_000L) }.collectAsState(initial = emptyList())
+    val hitOf = hits.associate { it.ruleId to it.n }
     val labels = apps.associate { it.packageName to it.label }
     val context = androidx.compose.ui.platform.LocalContext.current
-    SubPage("記賬規則", onBack, actions = { TextButton(onClick = { onOpen("ledger/rule/0") }) { Text("新增") } }) {
-        if (rules.isEmpty()) FootNote("還沒有規則。管家會從「未分類收付款」學著寫，你也可以按右上角新增。")
-        rules.forEachIndexed { i, r ->
-            Divider(i == 0)
-            Row(Modifier.fillMaxWidth().clickable { onOpen("ledger/rule/${r.id}") }.heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                r.packageName?.let { AppIcon(it, 32.dp) }
-                Column(Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(r.name, fontWeight = FontWeight.SemiBold, color = if (r.enabled) Molly.Text else Molly.TextDim)
-                        if (r.createdBy == LedgerEntryEntity.BY_BUTLER) Badge("管家建立")
+    var src by rememberSaveable { mutableStateOf("all") }
+    val sources = listOf(LedgerEntryEntity.BY_ME to "我加的", LedgerEntryEntity.BY_BUTLER to "管家", LedgerRuleEntity.BY_FIX to "誤判修正")
+        .sortedByDescending { (k, _) -> rules.count { it.createdBy == k } }
+    val shown = rules.filter { src == "all" || it.createdBy == src }
+    SubPage("記賬規則", onBack, actions = { TextButton(onClick = { onOpen("ledger/rule/0") }) { Text("＋ 規則") } }) {
+        Tabs(listOf("all" to "全部 ${rules.size}") + sources.map { (k, n) -> k to "$n ${rules.count { it.createdBy == k }}" }, src) { src = it }
+        listOf(
+            Triple("① 記一筆（由上至下，先中先得）", Molly.PinkText, shown.filter { !it.isSkip }),
+            Triple("② 不是收付款（略過，不記賬）", Molly.TextDim, shown.filter { it.isSkip }),
+        ).forEach { (title, color, list) ->
+            Text(title, color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 2.dp))
+            if (list.isEmpty()) Text("沒有規則", color = Molly.Faint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            list.forEachIndexed { i, r ->
+                Divider(i == 0)
+                Row(Modifier.fillMaxWidth().clickable { onOpen("ledger/rule/${r.id}") }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(r.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            color = if (r.enabled) Molly.Text else Molly.TextDim, style = MaterialTheme.typography.bodyMedium)
+                        val pat = listOfNotNull(r.channel?.let { "channel = $it" }, r.pattern.takeIf { it.isNotBlank() }).joinToString("  ").ifBlank { "（整個 app）" }
+                        Text(pat, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Molly.TextDim, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SourceTag(r.createdBy)
+                            Text((r.packageName?.let { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) } ?: "所有記賬 app") + if (!r.enabled) " · 已停用" else "",
+                                fontSize = 11.sp, color = Molly.Muted)
+                        }
                     }
-                    Text((r.packageName?.let { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) } ?: "任何來源 app") + " · 用過 ${r.hits} 次" + (r.category?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (r.isSkip) Text("略過", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Molly.Muted,
+                            modifier = Modifier.border(1.dp, Molly.Faint, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                        else r.category?.let { cat ->
+                            val (bg, fg) = LedgerColors.category(cat)
+                            Text(cat, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 2.dp))
+                        }
+                        Text("7 日 ${hitOf[r.id] ?: 0}", fontSize = 11.sp, color = Molly.Muted)
+                    }
                 }
             }
         }
+        HorizontalDivider(color = LedgerColors.Line, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        Text("③ 都不中 → 未分類收付款", color = Molly.WarnText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 20.dp))
+        Text(if (todo.isEmpty()) "現在沒有待處理" else "現在 ${todo.size} 筆待處理 ›", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+            modifier = Modifier.clickable(enabled = todo.isNotEmpty()) { onOpen("ledger/pending") }.padding(horizontal = 20.dp, vertical = 4.dp))
+        FootNote("管家和誤判修正建的規則跟你加的一樣，點進去可以改、停用或刪除。")
     }
+}
+
+@Composable
+private fun SourceTag(by: String) {
+    val (label, bg, fg) = when (by) {
+        LedgerEntryEntity.BY_BUTLER -> Triple("管家", app.mollyhub.ui.theme.dl(0xFF1C2E4A, 0xFFE3EAFB), app.mollyhub.ui.theme.dl(0xFFAFC8FF, 0xFF2F4FA0))
+        LedgerRuleEntity.BY_FIX -> Triple("誤判修正", app.mollyhub.ui.theme.dl(0xFF4A3A12, 0xFFFFEBC7), app.mollyhub.ui.theme.dl(0xFFFFD58A, 0xFF8A5A00))
+        else -> Triple("我加的", Molly.SurfaceHigh, Molly.TextSoft)
+    }
+    Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = fg,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp))
 }
 
 @Composable
@@ -298,6 +347,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
         r = if (id != 0L) c.ledger.dao.rule(id) else LedgerRuleEntity(
             name = p?.let { "${it.appLabel} 收付款" } ?: "新規則", packageName = p?.packageName,
             pattern = "", account = p?.let { cfg.accountFor(it.packageName) }, exceptionsJson = LedgerException.listToJson(LedgerException.DEFAULTS),
+            createdBy = if (p != null) LedgerRuleEntity.BY_FIX else LedgerEntryEntity.BY_ME,
         )
         if (p != null) { sample = p.text; sampleLabel = "${p.appLabel} · ${timeOf(p.at).toLocalTime().withNano(0).toString().take(5)}" }
     }
@@ -311,12 +361,13 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
     }
     val mine = cfg.accounts.filter { it.mine }
     val err = rule.pattern.takeIf { it.isNotBlank() }?.let { LedgerParse.compileError(it) }
-    val x = if (err == null && rule.pattern.isNotBlank() && sample.isNotBlank()) LedgerParse.apply(rule, sample) { p -> mine.any { it.matches(p) } } else null
+    val skip = rule.isSkip
+    val x = if (!skip && err == null && rule.pattern.isNotBlank() && sample.isNotBlank()) LedgerParse.apply(rule, sample) { p -> mine.any { it.matches(p) } } else null
     val exceptions = LedgerException.listFromJson(rule.exceptionsJson)
 
     SubPage(rule.name.ifBlank { "規則" }, onBack, actions = {
         if (rule.createdBy == LedgerEntryEntity.BY_BUTLER) Badge("管家建立")
-        TextButton(enabled = err == null && rule.pattern.isNotBlank() && rule.name.isNotBlank(), onClick = {
+        TextButton(enabled = err == null && (skip || rule.pattern.isNotBlank()) && rule.name.isNotBlank(), onClick = {
             scope.launch {
                 if (rule.id == 0L) c.ledger.dao.insertRule(rule) else c.ledger.dao.updateRule(rule)
                 c.ledger.rerunPending()
@@ -325,6 +376,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
         }) { Text("儲存") }
     }) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PickChips(listOf(LedgerRuleEntity.RECORD to "① 記一筆", LedgerRuleEntity.SKIP to "② 不是收付款（略過）"), rule.action) { r = rule.copy(action = it) }
             OutlinedTextField(rule.name, { r = rule.copy(name = it) }, label = { Text("規則名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Molly.Surface).clickable { pickApp = true }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -339,9 +391,18 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
             Text(highlight(sample.ifBlank { "（這個 app 還沒有通知）" }, x?.ranges ?: emptyList()), style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Molly.Surface).padding(12.dp))
             OutlinedTextField(sample, { sample = it; sampleLabel = "" }, label = { Text("測試文字") }, modifier = Modifier.fillMaxWidth(), maxLines = 4)
-            OutlinedTextField(rule.pattern, { r = rule.copy(pattern = it) }, label = { Text("Regex") }, isError = err != null,
-                supportingText = { Text(err ?: "命名群組：(?<對手>…) (?<幣種>…) (?<金額>…)，可選 (?<方向>…)") },
+            OutlinedTextField(rule.channel ?: "", { r = rule.copy(channel = it.trim().ifBlank { null }) }, label = { Text("Channel（可留空）") },
+                supportingText = { Text("只對這個通知 channel；留空 = 任何 channel") }, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(rule.pattern, { r = rule.copy(pattern = it) }, label = { Text(if (skip) "Regex（可留空 = 全部略過）" else "Regex") }, isError = err != null,
+                supportingText = { Text(err ?: if (skip) "對中的通知不記賬，也不會進未分類" else "命名群組：(?<對手>…) (?<幣種>…) (?<金額>…)，可選 (?<方向>…)") },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth())
+            if (skip) {
+                val hitSkip = sample.isNotBlank() && (rule.pattern.isBlank() || (err == null && runCatching { Regex(rule.pattern).containsMatchIn(sample) }.getOrDefault(false)))
+                Text(if (hitSkip) "測試通知：會略過" else "測試通知：不會略過", color = if (hitSkip) Molly.OkText else Molly.TextDim, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (!skip) Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("擷取結果", color = Molly.PinkText, fontWeight = FontWeight.Bold)
             if (x == null) Text(if (rule.pattern.isBlank()) "先寫 regex" else "這條通知對不上", color = Molly.TextDim, style = MaterialTheme.typography.bodySmall)
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -366,6 +427,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
                 Text("由上往下，第一個符合的生效", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
             }
         }
+        if (!skip) {
         exceptions.forEachIndexed { i, e ->
             Divider(i == 0)
             Row(Modifier.fillMaxWidth().clickable { editingEx = i }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -381,6 +443,7 @@ fun LedgerRuleScreen(c: AppContainer, id: Long, pendingId: Long?, onBack: () -> 
         Divider(exceptions.isEmpty())
         Row(Modifier.fillMaxWidth().clickable { editingEx = -1 }.padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Outlined.Add, null, tint = Molly.Pink, modifier = Modifier.size(18.dp)); Text("新增例外", color = Molly.Pink, fontWeight = FontWeight.Bold)
+        }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { r = rule.copy(enabled = !rule.enabled) }, modifier = Modifier.weight(1f)) { Text(if (rule.enabled) "停用" else "啟用") }

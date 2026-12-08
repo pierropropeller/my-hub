@@ -57,7 +57,9 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
         ensureSeeded()
         val text = bodyOf(n)
         val accounts = cfg.accounts.filter { it.mine }
-        for (rule in dao.rules().filter { it.enabled && (it.packageName == null || it.packageName == n.packageName) }) {
+        val rules = dao.rules().filter { it.enabled && (it.packageName == null || it.packageName == n.packageName) && (it.channel == null || it.channel == n.channelId) }
+        // ① 記一筆
+        for (rule in rules.filter { !it.isSkip }) {
             val x = LedgerParse.apply(rule, text) { party -> accounts.any { it.matches(party) } } ?: continue
             if (isDuplicate(n.postedAt, x.amount, x.name)) return@withLock
             dao.insert(LedgerEntryEntity(
@@ -67,13 +69,53 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
                 category = x.category, account = x.account ?: cfg.accountFor(n.packageName),
                 source = LedgerEntryEntity.SRC_NOTIF, notificationId = n.id, ruleId = rule.id, createdBy = LedgerEntryEntity.BY_RULE,
             ))
-            dao.hit(rule.id, System.currentTimeMillis())
+            hit(rule.id)
             changed.value = System.currentTimeMillis()
             return@withLock
         }
+        // ② 不是收付款: matched, so it never lands in 未分類.
+        skipRule(rules, text)?.let { hit(it.id); return@withLock }
+        // ③ 都不中 → 未分類
         if (fromPay || LedgerParse.looksLikePayment(text)) {
-            dao.insertPending(LedgerPendingEntity(notificationId = n.id, at = n.postedAt, packageName = n.packageName, appLabel = n.appLabel, text = text))
+            dao.insertPending(LedgerPendingEntity(notificationId = n.id, at = n.postedAt, packageName = n.packageName, appLabel = n.appLabel, text = text,
+                channel = n.channelId))
         }
+    }
+
+    private suspend fun hit(ruleId: Long) {
+        val now = System.currentTimeMillis()
+        dao.hit(ruleId, now)
+        dao.insertHit(LedgerRuleHitEntity(ruleId = ruleId, at = now))
+        if (now % 50 == 0L) dao.pruneHits(now - 30L * 86_400_000)
+    }
+
+    /** First skip rule (already filtered by app/channel) whose pattern finds something; a blank pattern matches everything. */
+    private fun skipRule(rules: List<LedgerRuleEntity>, text: String): LedgerRuleEntity? = rules.filter { it.isSkip }.firstOrNull { r ->
+        r.pattern.isBlank() || runCatching { Regex(r.pattern).containsMatchIn(text) }.getOrDefault(false)
+    }
+
+    /** A 不是收付款 rule for one app (and channel when known), made from a 未分類 item. Re-runs 未分類. */
+    suspend fun addSkipRule(p: LedgerPendingEntity, by: String = LedgerRuleEntity.BY_FIX): Long {
+        val name = p.appLabel + (p.channel?.let { " · $it" } ?: "")
+        val id = dao.insertRule(LedgerRuleEntity(name = name, packageName = p.packageName, pattern = "", channel = p.channel,
+            action = LedgerRuleEntity.SKIP, createdBy = by))
+        rerunPending()
+        return id
+    }
+
+    /** Older 未分類 rows were saved without their channel; fill it in from the notification. */
+    suspend fun fillPendingChannels() {
+        val missing = dao.pendingList(LedgerPendingEntity.TODO, 500).filter { it.channel == null }
+        if (missing.isEmpty()) return
+        val byId = db.notifications().byIds(missing.map { it.notificationId }).associateBy { it.id }
+        missing.forEach { p -> byId[p.notificationId]?.channelId?.let { dao.updatePending(p.copy(channel = it)) } }
+    }
+
+    /** Puts a handled 未分類 item back to 待處理 (復原). An entry made from it by hand or by 管家 is removed. */
+    suspend fun reopenPending(id: Long) {
+        val p = dao.pending(id) ?: return
+        if (p.status == "recorded") dao.byNotification(p.notificationId)?.let { delete(it.id) }
+        dao.updatePending(p.copy(status = LedgerPendingEntity.TODO, result = null, resolvedBy = null, resolvedAt = null))
     }
 
     data class Backfill(val seen: Int, val added: Int, val pending: Int)
@@ -127,9 +169,11 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
         dao.pendingList(LedgerPendingEntity.TODO, 500).forEach { p ->
             val notif = db.notifications().byIds(listOf(p.notificationId)).firstOrNull() ?: return@forEach
             onNotification(notif)
-            dao.byNotification(notif.id)?.let { e ->
-                resolvePending(p.id, "rule", "規則已記一筆：${e.name}", LedgerEntryEntity.BY_RULE); n++
-            }
+            val e = dao.byNotification(notif.id)
+            if (e != null) { resolvePending(p.id, "rule", "規則已記一筆：${e.name}", LedgerEntryEntity.BY_RULE); n++; return@forEach }
+            val text = bodyOf(notif)
+            val rules = dao.rules().filter { it.enabled && (it.packageName == null || it.packageName == notif.packageName) && (it.channel == null || it.channel == notif.channelId) }
+            skipRule(rules, text)?.let { r -> resolvePending(p.id, "skipped", "略過規則「${r.name}」：不是收付款", LedgerEntryEntity.BY_RULE) }
         }
         return n
     }
