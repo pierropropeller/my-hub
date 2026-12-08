@@ -58,15 +58,40 @@ class LedgerCapture(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(12), px(8), px(8), px(8))
-            background = GradientDrawable().apply { cornerRadius = px(24).toFloat(); setColor(0xF0221D26.toInt()) }
+            background = GradientDrawable().apply { cornerRadius = px(24).toFloat(); setColor(0xCC221D26.toInt()) }
+            alpha = 0.9f
         }
+        val prefs = svc.getSharedPreferences("capture_bar", android.content.Context.MODE_PRIVATE)
+        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.BOTTOM; y = prefs.getInt("y", px(96)); horizontalMargin = 0.03f }
+        // Drag handle: move the bar up or down so it never sits on the target app's own navbar. Position is remembered.
+        val handle = text("⋮⋮", 0xFFB9AEB6.toInt(), true).apply {
+            textSize = 18f
+            setPadding(px(4), px(4), px(10), px(4))
+            var startRaw = 0f
+            var startY = 0
+            setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { startRaw = e.rawY; startY = lp.y; v.alpha = 1f }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val max = svc.resources.displayMetrics.heightPixels - v.height - px(24)
+                        lp.y = (startY - (e.rawY - startRaw).toInt()).coerceIn(px(8), max.coerceAtLeast(px(8)))
+                        runCatching { wm.updateViewLayout(v, lp) }
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        v.alpha = 0.9f
+                        prefs.edit().putInt("y", lp.y).apply()
+                    }
+                }
+                true
+            }
+        }
+        v.addView(handle)
         status = text("", 0xFFE6E0E9.toInt(), false).also { v.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         modeBtn = button("") { if (job == null) { long = !long; refresh() } }.also { v.addView(it) }
         goBtn = button("開始") { if (job == null) start() else finish() }.also { v.addView(it) }
         v.addView(button("取消") { cancel() })
-        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.BOTTOM; y = px(28); horizontalMargin = 0.03f }
         runCatching { wm.addView(v, lp); bar = v }.onFailure { Log.w("MollyHub", "capture bar failed", it) }
         refresh()
     }
