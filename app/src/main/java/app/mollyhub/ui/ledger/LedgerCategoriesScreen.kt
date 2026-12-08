@@ -129,16 +129,7 @@ fun LedgerCategoriesScreen(c: AppContainer, onBack: () -> Unit) {
                 }) { Text("移除", color = Molly.Error) }
             }
             Text("顏色", fontSize = 12.sp, color = Molly.Muted, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 8.dp))
-            val cur = TagColors.of(key)?.name
-            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 5) {
-                TagColors.swatches.forEach { w ->
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(w.bg)
-                        .border(if (cur == w.name) 3.dp else 0.dp, if (cur == w.name) Molly.Text else Color.Transparent, CircleShape)
-                        .clickable { TagColors.set(context, key, w.name) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(18.dp).clip(CircleShape).background(w.fg))
-                    }
-                }
-            }
+            app.mollyhub.ui.common.SwatchPicker(key, Modifier.padding(horizontal = 20.dp))
             FootNote("改了之後，流水賬列表、支出分佈、月曆都會跟著變。淺色模式會自動換成同色系的淺色版。移除分類不會改已記的流水賬。")
         }
         Spacer(Modifier.width(1.dp))

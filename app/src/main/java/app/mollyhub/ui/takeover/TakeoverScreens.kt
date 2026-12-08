@@ -117,10 +117,19 @@ fun LineIcon(path: String, size: Dp, color: Color = Color.White, modifier: Modif
 
 @Composable
 private fun ChannelBadge(path: String, color: Long, size: Dp = 40.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(Color(color)), contentAlignment = Alignment.Center) {
-        LineIcon(path, size / 2)
+    val (bg, fg) = channelColors(color)
+    Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        LineIcon(path, size / 2, fg)
     }
 }
+
+/**
+ * A 代發分類 colour on screen: the deep accent with white on top in dark mode; in light mode a pale tint
+ * of it with the accent itself for text and icon (the accents are dark enough to read on their tint).
+ */
+fun channelColors(color: Long): Pair<Color, Color> =
+    if (Molly.light) androidx.compose.ui.graphics.lerp(Color(color), Color.White, 0.84f) to Color(color)
+    else Color(color) to Color.White
 
 private fun levelLabel(l: String) = when (l) { "pop" -> "響＋彈出"; "ring" -> "只響"; else -> "靜音" }
 private fun sourceLabel(s: String) = when (s) { "default" -> "預設"; "me" -> "我加的"; "mcp" -> "MCP"; "fix" -> "手動歸類"; else -> s }
@@ -259,7 +268,7 @@ fun TakeoverHomeScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> 
 @Composable
 private fun NavRow(icon: String, name: String, badge: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(Molly.SurfaceHigh), contentAlignment = Alignment.Center) { LineIcon(icon, 20.dp) }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(Molly.PinkTint), contentAlignment = Alignment.Center) { LineIcon(icon, 20.dp, Molly.Pink) }
         Spacer(Modifier.width(12.dp))
         Text(name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
         Text(badge, color = Molly.Pink, fontWeight = FontWeight.Bold)
@@ -424,11 +433,11 @@ fun ChannelEditScreen(c: AppContainer, key: String?, onBack: () -> Unit) {
                 TakeoverIcons.presets.forEach { (n, p) ->
                     val sel = p == icon
                     Box(
-                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (sel) Color(color) else Molly.Surface)
+                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (sel) channelColors(color).first else Molly.Surface)
                             .border(if (sel) BorderStroke(2.dp, Molly.Pink) else BorderStroke(1.dp, Molly.Outline), RoundedCornerShape(12.dp))
                             .clickable { icon = p },
                         contentAlignment = Alignment.Center,
-                    ) { LineIcon(p, 20.dp) }
+                    ) { LineIcon(p, 20.dp, if (sel) channelColors(color).second else Molly.TextSoft) }
                 }
             }
             OutlinedTextField(customPath, { customPath = it }, label = { Text("自訂 SVG path（24×24，可留空）") },
@@ -521,11 +530,12 @@ fun TakeoverRulesScreen(c: AppContainer, onBack: () -> Unit) {
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Column(horizontalAlignment = Alignment.End) {
+                                    val (cbg, cfg) = channelColors(ch?.color ?: 0xFF3A3640)
                                     Row(verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(ch?.color ?: 0xFF3A3640)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                        LineIcon(ch?.iconPath ?: TakeoverIcons.ARCHIVE, 14.dp)
+                                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(cbg).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                        LineIcon(ch?.iconPath ?: TakeoverIcons.ARCHIVE, 14.dp, cfg)
                                         Spacer(Modifier.width(4.dp))
-                                        Text(ch?.name ?: "垃圾", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        Text(ch?.name ?: "垃圾", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = cfg)
                                     }
                                     Text("7 日命中 ${hits.firstOrNull { it.ruleId == r.id }?.count ?: 0}", color = Molly.TextDim, style = MaterialTheme.typography.labelSmall)
                                 }

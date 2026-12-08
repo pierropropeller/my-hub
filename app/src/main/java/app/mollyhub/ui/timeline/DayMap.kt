@@ -33,6 +33,7 @@ import java.io.File
 
 private const val PINK = 0xFFF27BB0.toInt()
 private const val PINK_DARK = 0xFF5E1F3F.toInt()
+private const val PINK_LIGHT = 0xFFC93D78.toInt()
 private const val GREY = 0xFF938F99.toInt()
 
 /**
@@ -80,13 +81,19 @@ private class DotsOverlay(
     private val stays: List<Pair<DayAnalysis.Stay, String>>,
     private val labels: Boolean,
     private val highlight: DayAnalysis.P?,
+    /** Light map (light theme + 地圖跟主題): white dots with a deep-pink ring, white chips with dark text. */
+    light: Boolean,
 ) : Overlay() {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK_DARK; style = Paint.Style.FILL }
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK; style = Paint.Style.STROKE; strokeWidth = dp(context, 2.5f) }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK; style = Paint.Style.FILL }
-    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK; alpha = 60; style = Paint.Style.FILL }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFD9E8.toInt(); textSize = dp(context, 12f); isFakeBoldText = true }
-    private val chip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD90D0B0E.toInt() }
+    private val pink = if (light) PINK_LIGHT else PINK
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (light) 0xFFFFFFFF.toInt() else PINK_DARK; style = Paint.Style.FILL }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink; style = Paint.Style.STROKE; strokeWidth = dp(context, if (light) 3f else 2.5f) }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink; style = Paint.Style.FILL }
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pink; alpha = 60; style = Paint.Style.FILL }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (light) 0xFF1F1A1D.toInt() else 0xFFFFD9E8.toInt(); textSize = dp(context, 12f); isFakeBoldText = true }
+    private val chip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (light) 0xE6FFFFFF.toInt() else 0xD90D0B0E.toInt()
+        if (light) setShadowLayer(dp(context, 2f), 0f, dp(context, 0.5f), 0x33000000)
+    }
 
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
         if (shadow) return
@@ -136,6 +143,7 @@ private class TrackOverlay(private val context: Context, private val segs: List<
 
 private class MapState {
     var style: app.mollyhub.data.TrackStyle? = null
+    var light: Boolean? = null
     var loc: DayLocation? = null
     var highlight: DayAnalysis.P? = null
     var framed: Any? = null
@@ -182,8 +190,8 @@ fun DayMap(
     val style by features.trackStyle.collectAsState(initial = app.mollyhub.data.TrackStyle())
     Box(modifier) {
         AndroidView({ map }, Modifier.fillMaxSize(), update = { mv ->
-            if (state.loc === loc && state.highlight == highlight && state.style == style) return@AndroidView
-            state.style = style
+            if (state.loc === loc && state.highlight == highlight && state.style == style && state.light == lightMap) return@AndroidView
+            state.style = style; state.light = lightMap
             // The banner re-frames as new fixes come in; the full map only when the day changes, so panning sticks.
             val dayKey: Any? = if (interactive) loc.day.realPoints.firstOrNull()?.at else loc.day.realPoints.firstOrNull()?.at to loc.day.realPoints.size
             val sameDay = state.framed == dayKey
@@ -200,7 +208,7 @@ fun DayMap(
                     setOnClickListener { _, _, _ -> true }
                 }
             }
-            mv.overlays += DotsOverlay(ctx, loc.stays.map { it.stay to it.name }, labels, highlight)
+            mv.overlays += DotsOverlay(ctx, loc.stays.map { it.stay to it.name }, labels, highlight, lightMap)
 
             // Frame the day once per day; while scrubbing keep the user's zoom.
             if (!sameDay || highlight == null) {

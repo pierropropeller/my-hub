@@ -268,6 +268,7 @@ private fun NotificationRow(
     n: NotificationEntity,
     categoryName: String?,
     selected: Boolean,
+    categoryId: Long? = n.categoryId,
     withDate: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -294,8 +295,11 @@ private fun NotificationRow(
                 Text(body, style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
-                if (categoryName != null) Text(categoryName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Molly.OnPinkContainer,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Molly.PinkContainer).padding(horizontal = 6.dp, vertical = 1.dp))
+                if (categoryName != null) {
+                    val (tbg, tfg) = app.mollyhub.ui.common.notifTagColors(categoryId)
+                    Text(categoryName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tfg,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(tbg).padding(horizontal = 6.dp, vertical = 1.dp))
+                }
                 Text(n.appLabel, fontSize = 12.sp, color = Molly.Muted, maxLines = 1)
             }
         }

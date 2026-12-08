@@ -1,5 +1,7 @@
 package app.mollyhub.ui.notifications
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -92,7 +94,9 @@ fun CategoriesScreen(repo: NotificationRepository, settings: SettingsStore, onBa
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(c.name, style = MaterialTheme.typography.titleMedium)
+                            val (tbg, tfg) = app.mollyhub.ui.common.notifTagColors(c.id)
+                            Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = tfg,
+                                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(tbg).padding(horizontal = 10.dp, vertical = 3.dp))
                             Text("${list.size} 個 App", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                         }
                         IconButton(onClick = { renaming = c }) { Icon(Icons.Outlined.Edit, "重新命名", tint = Molly.TextDim) }
@@ -100,6 +104,8 @@ fun CategoriesScreen(repo: NotificationRepository, settings: SettingsStore, onBa
                         Icon(if (expanded == c.id) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Molly.TextDim)
                     }
                     if (expanded == c.id) {
+                        Text("標籤顏色", style = MaterialTheme.typography.labelMedium, color = Molly.Muted, modifier = Modifier.padding(start = 32.dp, top = 4.dp, bottom = 8.dp))
+                        app.mollyhub.ui.common.SwatchPicker("通:${c.id}", Modifier.padding(start = 32.dp, end = 16.dp, bottom = 8.dp), size = 36.dp)
                         ToggleRow("同步到 Notion", "接上 Notion 後生效", c.syncToNotion) { v ->
                             scope.launch { repo.updateCategory(c.copy(syncToNotion = v)) }
                         }
