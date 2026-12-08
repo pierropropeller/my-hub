@@ -519,7 +519,7 @@ fun TakeoverRulesScreen(c: AppContainer, onBack: () -> Unit) {
             }) { Icon(Icons.Outlined.Add, "新增規則") }
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(null to "全部", "me" to "我加的", "mcp" to "MCP", "fix" to "手動歸類").forEach { (k, l) ->
+            (listOf(null to "全部") + listOf("me" to "我加的", "mcp" to "MCP", "fix" to "手動歸類").sortedByDescending { (k, _) -> rules.count { it.source == k } }).forEach { (k, l) ->
                 FilterChip(selected = filter == k, onClick = { filter = k },
                     label = { Text("$l ${if (k == null) rules.size else rules.count { it.source == k }}") })
             }
