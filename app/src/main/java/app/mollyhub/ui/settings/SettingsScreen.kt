@@ -92,7 +92,8 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
     var tick by remember { mutableStateOf(0) }
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
 
-    val missing = remember(tick, shots.enabled, loc) { missingPermissions(context, shots.enabled, loc, onOpen) }
+    val openA11y = app.mollyhub.ui.common.rememberAccessibilityOpener()
+    val missing = remember(tick, shots.enabled, loc) { missingPermissions(context, shots.enabled, loc, onOpen, openA11y) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("設定", fontWeight = FontWeight.Bold) })
@@ -167,7 +168,7 @@ private fun PermissionCard(missing: List<Missing>) {
     }
 }
 
-private fun missingPermissions(context: Context, shotsOn: Boolean, loc: app.mollyhub.data.SettingsStore.Location?, onOpen: (String) -> Unit): List<Missing> {
+private fun missingPermissions(context: Context, shotsOn: Boolean, loc: app.mollyhub.data.SettingsStore.Location?, onOpen: (String) -> Unit, openA11y: () -> Unit): List<Missing> {
     fun open(intent: Intent) = { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); Unit }
     val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
     return buildList {
@@ -176,7 +177,7 @@ private fun missingPermissions(context: Context, shotsOn: Boolean, loc: app.moll
         if (!Permissions.usageAccessGranted(context))
             add(Missing("使用情況存取", "App 使用與鎖屏記錄已暫停", open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))))
         if (shotsOn && !Permissions.screenshotServiceEnabled(context))
-            add(Missing("無障礙服務", "自動截圖已暫停", open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))))
+            add(Missing("無障礙服務", "自動截圖已暫停", openA11y))
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             add(Missing("顯示通知", "常駐通知和代發通知出不來", open(appDetails)))
         if (loc?.enabled == true) {

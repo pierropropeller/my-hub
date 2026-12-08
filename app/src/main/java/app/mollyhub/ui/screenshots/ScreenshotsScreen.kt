@@ -186,9 +186,8 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
                     Text("自動截圖靠「MollyHub 自動截圖」無障礙服務運作。開啟後再到右上角設定規則。",
                         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }) { Text("前往開啟") }
+                    val openA11y = app.mollyhub.ui.common.rememberAccessibilityOpener()
+                    Button(onClick = openA11y) { Text("前往開啟") }
                 }
             }
         }

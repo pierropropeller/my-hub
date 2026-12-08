@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,6 +24,22 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --console=plain
       - name: Build APKs
         run: ./gradlew :app:assembleRelease :app:assembleDebug --console=plain
+      # Google Play bundle, only when the upload key secrets are set (see docs/play-store.md).
+      - name: Build Play bundle (AAB)
+        id: aab
+        env:
+          KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "No Play upload key secret; skipping AAB."; exit 0; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          PLAY_UPLOAD_STORE_FILE="$RUNNER_TEMP/upload.jks" ./gradlew :app:bundlePlay --console=plain
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          cp app/build/outputs/bundle/play/app-play.aab "mollyhub-$VER-play.aab"
+          echo "file=mollyhub-$VER-play.aab" >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP/upload.jks"
       - name: Name APK after the version
         id: apk
         run: |
@@ -40,6 +58,7 @@ jobs:
           path: |
             ${{ steps.apk.outputs.file }}
             ${{ steps.apk.outputs.debug }}
+            ${{ steps.aab.outputs.file }}
       # On the default branch, publish a release per version (rebuilt in place until the version is bumped).
       - name: Publish release
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
@@ -48,8 +67,21 @@ jobs:
           VER: ${{ steps.apk.outputs.version }}
           FILE: ${{ steps.apk.outputs.file }}
           DEBUG: ${{ steps.apk.outputs.debug }}
+          AAB: ${{ steps.aab.outputs.file }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release delete "v$VER" --yes --cleanup-tag || true
-          gh release create "v$VER" "$FILE" "$DEBUG" --title "MollyHub $VER" --target "$GITHUB_SHA" \
-            --notes "Built from ${GITHUB_SHA::7}. Install the **release** APK (smaller, optimized); the debug APK is for troubleshooting. Both install over the previous version; your data is kept." --latest
+          gh release create "v$VER" "$FILE" "$DEBUG" $AAB --title "MollyHub $VER" --target "$GITHUB_SHA" \
+            --notes "Built from ${GITHUB_SHA::7}. Install the **release** APK (smaller, optimized); the debug APK is for troubleshooting. Both install over the previous version; your data is kept. The .aab (when present) is for Google Play only." --latest
+      # Push the bundle to the Play internal testing track once a service account is set up.
+      # Re-runs of the same version are rejected by Play (same versionCode); that is expected, not a failure.
+      - name: Upload to Play internal testing
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && steps.aab.outputs.file != '' && env.HAS_PLAY_JSON == 'true'
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.molly.hub
+          releaseFiles: ${{ steps.aab.outputs.file }}
+          track: internal
+          status: completed
