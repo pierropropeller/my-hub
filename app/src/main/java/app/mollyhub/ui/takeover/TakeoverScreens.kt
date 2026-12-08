@@ -440,6 +440,26 @@ fun ChannelEditScreen(c: AppContainer, key: String?, onBack: () -> Unit) {
                     ) { LineIcon(p, 20.dp, if (sel) channelColors(color).second else Molly.TextSoft) }
                 }
             }
+            // Search the whole Lucide set (2,000+ line icons).
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var lq by remember { mutableStateOf("") }
+            val found by androidx.compose.runtime.produceState(emptyList<app.mollyhub.takeover.LucideIcons.Icon>(), lq) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.mollyhub.takeover.LucideIcons.search(ctx, lq) }
+            }
+            OutlinedTextField(lq, { lq = it }, label = { Text("搜尋更多 icon（Lucide）") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("例如 truck、bell、貨車") },
+                supportingText = { Text(if (lq.isBlank()) "英文名或標籤最準，也認得一些中文字" else if (found.isEmpty()) "找不到" else "${found.size} 個結果" + if (found.size >= 60) "（只顯示前 60 個）" else "") })
+            if (found.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                found.forEach { ic ->
+                    val sel = ic.path == icon
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (sel) channelColors(color).first else Molly.Surface)
+                            .border(if (sel) BorderStroke(2.dp, Molly.Pink) else BorderStroke(1.dp, Molly.Outline), RoundedCornerShape(12.dp))
+                            .clickable { icon = ic.path },
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(ic.path, 20.dp, if (sel) channelColors(color).second else Molly.TextSoft) }
+                }
+            }
             OutlinedTextField(customPath, { customPath = it }, label = { Text("自訂 SVG path（24×24，可留空）") },
                 supportingText = { Text("貼上 SVG 的 d=\"…\" 內容，按「用這個」") }, modifier = Modifier.fillMaxWidth(),
                 trailingIcon = { TextButton(enabled = customPath.isNotBlank(), onClick = { icon = customPath.trim() }) { Text("用這個") } })
