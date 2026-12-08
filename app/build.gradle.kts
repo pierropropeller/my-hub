@@ -12,14 +12,14 @@ plugins {
 android {
     testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "app.mollyhub"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "io.molly.hub"
         minSdk = 31
-        targetSdk = 35
-        versionCode = 59
-        versionName = "0.19.0"
+        targetSdk = 36
+        versionCode = 60
+        versionName = "0.19.1"
         // The phone is arm64; skipping other ABIs keeps the APK (and the bundled cloudflared) small.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -36,6 +36,15 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Google Play upload key. CI writes it from repository secrets; it never lives in git.
+        // Without the secrets the `play` build is simply not signed for upload (local builds still work).
+        val uploadStore = System.getenv("PLAY_UPLOAD_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+        if (uploadStore != null) create("upload") {
+            storeFile = uploadStore
+            storePassword = System.getenv("PLAY_UPLOAD_STORE_PASSWORD")
+            keyAlias = System.getenv("PLAY_UPLOAD_KEY_ALIAS")
+            keyPassword = System.getenv("PLAY_UPLOAD_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
@@ -47,6 +56,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
+        }
+        // Same as release, but signed with the Play upload key: `bundlePlay` makes the AAB for Google Play.
+        // The GitHub release APK keeps the committed key so sideloaded installs still update in place.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.findByName("upload")
         }
     }
 

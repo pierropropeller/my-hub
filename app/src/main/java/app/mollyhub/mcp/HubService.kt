@@ -140,7 +140,8 @@ class HubService : Service() {
             val wanted = runCatching { container.config.screenshotsNow().enabled }.getOrDefault(false)
             if (wanted && !on && !warned) {
                 val open = PendingIntent.getActivity(this, 3,
-                    Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    if (app.mollyhub.ui.common.A11yDisclosure.accepted(this)) app.mollyhub.ui.common.A11yDisclosure.settingsIntent()
+                    else Intent(this, app.mollyhub.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE)
                 nm.notify(3, Notification.Builder(this, ALERT_CHANNEL)
                     .setSmallIcon(R.drawable.ic_stat_hub)

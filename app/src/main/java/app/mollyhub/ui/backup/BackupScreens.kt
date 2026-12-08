@@ -364,6 +364,7 @@ private fun ImportDone(c: AppContainer, state: BackupProgress, restorePending: I
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))),
     )
     var perms by remember { mutableStateOf(perms()) }
+    val openA11y = app.mollyhub.ui.common.rememberAccessibilityOpener()
     LifecycleResumeEffect(Unit) { perms = perms(); onPauseOrDispose { } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -398,7 +399,7 @@ private fun ImportDone(c: AppContainer, state: BackupProgress, restorePending: I
                     Spacer(Modifier.width(10.dp))
                     Text(name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     if (ok) Text("已授權", color = Molly.Ok, style = MaterialTheme.typography.labelMedium)
-                    else Button(onClick = { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("前往設定") }
+                    else Button(onClick = { if (intent.action == Settings.ACTION_ACCESSIBILITY_SETTINGS) openA11y() else context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("前往設定") }
                 }
             }
         }
