@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.mollyhub.AppContainer
 import app.mollyhub.accounts.AccountProfiles
+import app.mollyhub.bili.BiliLoginActivity
+import app.mollyhub.bili.BiliSession
+import app.mollyhub.bili.Transcriber
 import app.mollyhub.taobao.TaobaoLoginActivity
 import app.mollyhub.taobao.TaobaoSession
 import app.mollyhub.ui.theme.Molly
@@ -63,6 +66,46 @@ import app.mollyhub.x.XWebSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 語音轉文字 key for B站 videos with no subtitles (any OpenAI-compatible /audio/transcriptions, Groq by default). */
+@Composable
+private fun TranscribeCard(tr: Transcriber) {
+    var open by remember { mutableStateOf(false) }
+    var key by remember { mutableStateOf(tr.apiKey) }
+    var base by remember { mutableStateOf(tr.baseUrl) }
+    var model by remember { mutableStateOf(tr.model) }
+    var saved by remember { mutableStateOf(tr.configured) }
+    Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("語音轉文字", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(if (saved) "已設定 · ${tr.model}" else "未設定 · 給沒有字幕的 B站 影片用（Groq 免費 key）",
+                        style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim)
+                }
+                OutlinedButton(onClick = { open = !open }) { Text(if (open) "收起" else "設定") }
+            }
+            if (open) {
+                Spacer(Modifier.height(10.dp))
+                Text("到 console.groq.com/keys 免費拿一個 API key 貼下面。也可以填其他 OpenAI 格式的服務。",
+                    style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                androidx.compose.material3.OutlinedTextField(base, { base = it }, label = { Text("網址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                androidx.compose.material3.OutlinedTextField(model, { model = it }, label = { Text("模型") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (saved) { OutlinedButton(onClick = { tr.apiKey = ""; key = ""; saved = false }) { Text("清除") }; Spacer(Modifier.width(8.dp)) }
+                    Button(onClick = {
+                        tr.apiKey = key; tr.baseUrl = base.ifBlank { Transcriber.DEFAULT_BASE }; tr.model = model.ifBlank { Transcriber.DEFAULT_MODEL }
+                        base = tr.baseUrl; model = tr.model; saved = tr.configured; open = false
+                    }) { Text("儲存") }
+                }
+            }
+        }
+    }
+}
 
 /** 帳號管理: one card per web login (X, Taobao) with avatar, name, status and 登入 / 登出. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,6 +123,7 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
         refreshing = true
         scope.launch {
             XWebSession.refreshProfile(context, c.x.client)
+            app.mollyhub.bili.BiliSession.refreshProfile(context)
             withContext(Dispatchers.IO) {
                 if (TaobaoSession.loggedIn()) {
                     TaobaoSession.nick()?.let { profiles.put(AccountProfiles.TAOBAO, "nick" to it) }
@@ -100,8 +144,9 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
     // First visit after a login: fill in what the card is missing.
     var autoKey by remember { mutableStateOf("") }
     LaunchedEffect(tick) {
-        val key = "${XWebSession.loggedIn()}/${TaobaoSession.loggedIn()}"
-        val xMissing = XWebSession.loggedIn() && profiles.avatar(AccountProfiles.X) == null
+        val key = "${XWebSession.loggedIn()}/${TaobaoSession.loggedIn()}/${BiliSession.loggedIn()}"
+        val biliMissing = BiliSession.loggedIn() && profiles.get(AccountProfiles.BILI, "name") == null
+        val xMissing = (XWebSession.loggedIn() && profiles.avatar(AccountProfiles.X) == null) || biliMissing
         val tbMissing = TaobaoSession.loggedIn() && profiles.get(AccountProfiles.TAOBAO, "avatar_pending") != null
         if ((xMissing || tbMissing) && !refreshing && key != autoKey) { autoKey = key; refresh() }
     }
@@ -139,6 +184,18 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
                 onLogin = { context.startActivity(Intent(context, TaobaoLoginActivity::class.java)) },
                 onLogout = { TaobaoSession.logout(context) { tick++ } },
             )
+            val biliIn = BiliSession.loggedIn()
+            AccountCard(
+                service = "B站",
+                badge = "B", badgeBg = Color(0xFFFB7299), badgeFg = Color.White,
+                avatar = if (biliIn) profiles.avatar(AccountProfiles.BILI) else null,
+                subtitle = if (!biliIn) "未登入 · 登入後 Claude 看得到 AI 字幕和更高畫質"
+                    else (profiles.get(AccountProfiles.BILI, "name") ?: "已登入"),
+                loggedIn = biliIn,
+                onLogin = { context.startActivity(Intent(context, BiliLoginActivity::class.java)) },
+                onLogout = { BiliSession.logout(context) { tick++ } },
+            )
+            TranscribeCard(c.bili.transcriber)
             Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

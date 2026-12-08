@@ -74,5 +74,6 @@ class AccountProfiles(private val context: Context) {
     companion object {
         const val X = "x"
         const val TAOBAO = "taobao"
+        const val BILI = "bili"
     }
 }
