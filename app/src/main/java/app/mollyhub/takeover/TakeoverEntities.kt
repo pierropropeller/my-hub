@@ -107,6 +107,10 @@ interface TakeoverDao {
     @Query("SELECT ruleId, COUNT(*) AS count FROM notifications WHERE postedAt >= :from AND ruleId IS NOT NULL GROUP BY ruleId")
     fun observeRuleHits(from: Long): Flow<List<RuleHit>>
 
+    /** Moves an app's pending notifications to another route (e.g. native). Returns rows changed. */
+    @Query("UPDATE notifications SET route = :to, takeoverChannel = NULL WHERE packageName = :pkg AND route = 'pending'")
+    suspend fun movePendingOf(pkg: String, to: String): Int
+
     /** Where an app's notifications usually went: channel keys, or 'junk'. Most used first. */
     @Query("SELECT CASE WHEN route = 'junk' THEN 'junk' ELSE takeoverChannel END AS `key`, COUNT(*) AS count FROM notifications " +
         "WHERE packageName = :pkg AND route IN ('reposted', 'junk') GROUP BY `key` ORDER BY count DESC")

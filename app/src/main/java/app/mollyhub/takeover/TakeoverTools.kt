@@ -139,11 +139,32 @@ class TakeoverTools(
             ToolResult.json(JSONObject().put("deleted", ruleJson(r)))
         },
 
+        Tool("takeover_native_set", "Let an app's notifications through natively",
+            "把一個 app 加入（native=true）或移出（native=false）原生放行：放行的 app 通知照常由它自己顯示，不再託管。會按目前的白名單／黑名單模式改對應名單，可隨時反過來撤銷。" +
+                "native=true 時預設順便把這個 app 還在「待定」的記錄改成「原生」（move_pending=false 可跳過）。",
+            s("package" to str("套件名，例如 com.ifast.chat"), "native" to bool("true = 原生放行，false = 改回託管"),
+                "move_pending" to bool("同時把它的待定記錄改成原生，預設 true"), required = listOf("package", "native"))) { a ->
+            val pkg = a.getString("package").trim()
+            if (!Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+").matches(pkg)) return@Tool ToolResult.error("套件名格式不對：$pkg")
+            val native = a.getBoolean("native")
+            val mode = c.settings.takeoverNow().mode
+            if (mode == TakeoverRules.MODE_BLACKLIST) c.settings.setManagedApp(pkg, !native) else c.settings.setNativeApp(pkg, native)
+            val moved = if (native && a.optBoolean("move_pending", true)) dao.movePendingOf(pkg, TakeoverRules.ROUTE_NATIVE) else 0
+            val cfg = c.settings.takeoverNow()
+            ToolResult.json(JSONObject().put("package", pkg).put("native", native).put("mode", cfg.mode)
+                .put("managed_now", TakeoverRules.isManaged(pkg, cfg.mode, cfg.nativeApps, cfg.managedApps))
+                .put("pending_moved_to_native", moved))
+        },
+
         Tool("takeover_reclassify", "Reclassify a notification",
-            "把一條已記錄的通知改歸到某個代發分類或垃圾（只改記錄，不會補發通知）。make_rule=true 時順便用它的 channelId（沒有的話用整個 app）建一條規則。",
-            s("id" to int("通知 id"), "target" to str("代發分類的 key 或名稱，或「垃圾」"),
+            "把一條已記錄的通知改歸到某個代發分類、垃圾或「原生」（只改記錄，不會補發通知）。make_rule=true 時順便用它的 channelId（沒有的話用整個 app）建一條規則（原生不建規則，要整個 app 放行請用 takeover_native_set）。",
+            s("id" to int("通知 id"), "target" to str("代發分類的 key 或名稱，或「垃圾」，或「原生」"),
                 "make_rule" to bool("同時建立規則，預設 false"), required = listOf("id", "target"))) { a ->
             val n = c.db.notifications().byIds(listOf(a.getLong("id"))).firstOrNull() ?: return@Tool ToolResult.error("沒有這條通知")
+            if (a.getString("target").trim().lowercase() in setOf("原生", "native", "原生放行")) {
+                dao.setRoute(n.id, TakeoverRules.ROUTE_NATIVE, null, n.ruleId)
+                return@Tool ToolResult.json(JSONObject().put("notification", notifJson(c.db.notifications().byIds(listOf(n.id)).first())).put("rule_id", JSONObject.NULL))
+            }
             val target = resolveTarget(a.getString("target")) ?: return@Tool ToolResult.error("沒有這個分類：${a.getString("target")}")
             var ruleId: Long? = null
             if (a.optBoolean("make_rule", false)) {
