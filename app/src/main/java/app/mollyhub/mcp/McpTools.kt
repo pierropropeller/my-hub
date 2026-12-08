@@ -41,7 +41,7 @@ class Tool(
     val handler: suspend (JSONObject) -> ToolResult,
 )
 
-/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets, butler_send messages the user's bots, the takeover_* rule tools edit 通知託管 rules, the ledger_* tools write the 流水賬 and chats_mark marks chats as dealt with. */
+/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets, bili_video_save saves Bilibili videos, butler_send messages the user's bots, the takeover_* rule tools edit 通知託管 rules, the ledger_* tools write the 流水賬 and chats_mark marks chats as dealt with. */
 class McpTools(private val context: Context, private val c: AppContainer, private val startedAt: Long) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -363,6 +363,7 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         app.mollyhub.web.WebTools(c.web, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.butler.ButlerTools(c.butler, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.taobao.TaobaoTools(context, c.web, ::t) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.bili.BiliTools(c.bili, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.ledger.LedgerTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.food.FoodTools(c) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.unreplied.UnrepliedTools(c.unreplied, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools

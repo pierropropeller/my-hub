@@ -83,6 +83,11 @@
             android:label="登入淘寶"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
+            android:name=".bili.BiliLoginActivity"
+            android:exported="false"
+            android:label="登入 B站"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name=".x.XRepliesActivity"
             android:exported="false"
             android:excludeFromRecents="true"
