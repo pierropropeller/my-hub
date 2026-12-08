@@ -28,6 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,7 +136,7 @@ fun channelColors(color: Long): Pair<Color, Color> =
     else Color(color) to Color.White
 
 private fun levelLabel(l: String) = when (l) { "pop" -> "響＋彈出"; "ring" -> "只響"; else -> "靜音" }
-private fun sourceLabel(s: String) = when (s) { "default" -> "預設"; "me" -> "我加的"; "mcp" -> "MCP"; "fix" -> "手動歸類"; else -> s }
+private fun sourceLabel(s: String) = when (s) { "default" -> "預設"; "me" -> "我加的"; "mcp" -> "MCP"; "fix" -> "誤判修正"; else -> s }
 private fun kindLabel(k: String) = when (k) { "keyword" -> "關鍵字"; "regex" -> "regex"; "channel" -> "channelId"; "app" -> "整個 app"; else -> k }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -499,16 +503,49 @@ fun ChannelEditScreen(c: AppContainer, key: String?, onBack: () -> Unit) {
 
 // ───────────────────────── 規則庫 ─────────────────────────
 
+/** A short title for a rule: its note when short, else made from the app / channel / first keyword. */
+private fun ruleTitle(r: TakeoverRuleEntity, label: (String) -> String): String {
+    r.note?.trim()?.takeIf { it.isNotEmpty() && it.length <= 24 }?.let { return it }
+    val app = r.packageName?.let(label)
+    return when (r.kind) {
+        "app" -> app ?: "整個 app"
+        "channel" -> "${app ?: "所有 app"} · ${r.pattern}"
+        "keyword" -> r.pattern.split('|').map { it.trim() }.filter { it.isNotEmpty() }.let { k ->
+            (k.firstOrNull() ?: "關鍵字") + if (k.size > 1) " 等 ${k.size} 個" else ""
+        }
+        else -> "${app ?: "所有 app"} · 正則"
+    }
+}
+
+private fun rulePattern(r: TakeoverRuleEntity) = when (r.kind) { "app" -> r.packageName ?: ""; "channel" -> "channel = ${r.pattern}"; else -> r.pattern }
+
 @Composable
-fun TakeoverRulesScreen(c: AppContainer, onBack: () -> Unit) {
+private fun SourceTag(source: String) {
+    val (bg, fg) = when (source) {
+        "mcp" -> app.mollyhub.ui.theme.dl(0xFF1C2E4A, 0xFFE3EAFB) to app.mollyhub.ui.theme.dl(0xFFAFC8FF, 0xFF2F4FA0)
+        "fix" -> app.mollyhub.ui.theme.dl(0xFF4A3A12, 0xFFFFEBC7) to app.mollyhub.ui.theme.dl(0xFFFFD58A, 0xFF8A5A00)
+        else -> Molly.SurfaceHigh to Molly.TextSoft
+    }
+    Text(sourceLabel(source), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = fg,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp))
+}
+
+/** 通知規則庫 (same layout as 47a): ① 代發 ② 垃圾 ③ 都不中 → 待定, no card backgrounds. */
+@Composable
+fun TakeoverRulesScreen(c: AppContainer, onBack: () -> Unit, onPending: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val dao = c.db.takeover()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val rules by dao.observeRules().collectAsState(initial = emptyList())
     val channels by dao.observeChannels().collectAsState(initial = emptyList())
+    val apps by c.notifications.observeApps().collectAsState(initial = emptyList())
+    val pending by remember { dao.observePending(weekAgo(), 300) }.collectAsState(initial = emptyList())
     val hits by remember { dao.observeRuleHits(weekAgo()) }.collectAsState(initial = emptyList())
     var filter by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<TakeoverRuleEntity?>(null) }
     val byKey = channels.associateBy { it.key }
+    val labels = apps.associate { it.packageName to it.label }
+    val label = { p: String -> labels[p] ?: app.mollyhub.ui.common.appLabel(context, p) }
     val shown = rules.filter { filter == null || it.source == filter }
 
     Column(Modifier.fillMaxSize()) {
@@ -519,54 +556,58 @@ fun TakeoverRulesScreen(c: AppContainer, onBack: () -> Unit) {
             }) { Icon(Icons.Outlined.Add, "新增規則") }
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            (listOf(null to "全部") + listOf("me" to "我加的", "mcp" to "MCP", "fix" to "手動歸類").sortedByDescending { (k, _) -> rules.count { it.source == k } }).forEach { (k, l) ->
+            (listOf(null to "全部") + listOf("me" to "我加的", "mcp" to "MCP", "fix" to "誤判修正").sortedByDescending { (k, _) -> rules.count { it.source == k } }).forEach { (k, l) ->
                 FilterChip(selected = filter == k, onClick = { filter = k },
                     label = { Text("$l ${if (k == null) rules.size else rules.count { it.source == k }}") })
             }
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             listOf(
-                "① 命中即代發（由上至下，先中先得）" to shown.filter { it.target != TakeoverRules.JUNK },
-                "② 垃圾（只存不顯示）" to shown.filter { it.target == TakeoverRules.JUNK },
-            ).forEach { (title, list) ->
-                item { Text(title, color = Molly.Pink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)) }
-                item {
-                    Card {
-                        if (list.isEmpty()) Text("沒有規則", color = Molly.TextDim, modifier = Modifier.padding(14.dp))
-                        list.forEachIndexed { i, r ->
-                            if (i > 0) HorizontalDivider(color = Molly.Outline)
-                            val ch = byKey[r.target]
-                            Row(Modifier.fillMaxWidth().clickable { editing = r }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        if (r.kind == "app") (r.packageName ?: "") else if (r.kind == "channel") "channel = ${r.pattern}" else r.pattern,
-                                        fontFamily = FontFamily.Monospace, color = if (r.enabled) Molly.OnPinkContainer else Molly.TextDim,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    Text(
-                                        listOfNotNull(kindLabel(r.kind), r.packageName?.takeIf { r.kind != "app" } ?: if (r.kind != "app") "所有 app" else null, sourceLabel(r.source), if (!r.enabled) "已停用" else null).joinToString(" · "),
-                                        color = Molly.TextDim, style = MaterialTheme.typography.labelSmall,
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Column(horizontalAlignment = Alignment.End) {
-                                    val (cbg, cfg) = channelColors(ch?.color ?: 0xFF3A3640)
-                                    Row(verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(cbg).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                        LineIcon(ch?.iconPath ?: TakeoverIcons.ARCHIVE, 14.dp, cfg)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(ch?.name ?: "垃圾", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = cfg)
-                                    }
-                                    Text("7 日命中 ${hits.firstOrNull { it.ruleId == r.id }?.count ?: 0}", color = Molly.TextDim, style = MaterialTheme.typography.labelSmall)
+                Triple("① 命中即代發（由上至下，先中先得）", true, shown.filter { it.target != TakeoverRules.JUNK }),
+                Triple("② 垃圾（只存不顯示）", false, shown.filter { it.target == TakeoverRules.JUNK }),
+            ).forEach { (title, first, list) ->
+                item { Text(title, color = if (first) Molly.PinkText else Molly.TextDim, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 2.dp)) }
+                if (list.isEmpty()) item { Text("沒有規則", color = Molly.Faint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+                itemsIndexed(list, key = { _, r -> r.id }) { i, r ->
+                    if (i > 0) HorizontalDivider(color = Molly.Line, modifier = Modifier.padding(horizontal = 16.dp))
+                    val ch = byKey[r.target]
+                    Row(Modifier.fillMaxWidth().clickable { editing = r }.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(ruleTitle(r, label), fontWeight = FontWeight.Bold, color = if (r.enabled) Molly.Text else Molly.TextDim,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            Text(rulePattern(r), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Molly.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                SourceTag(r.source)
+                                Text(listOfNotNull(kindLabel(r.kind), if (r.kind == "app") null else r.packageName?.let(label) ?: "所有 app",
+                                    if (!r.enabled) "已停用" else null).joinToString(" · "), fontSize = 11.sp, color = Molly.Muted, maxLines = 1)
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (ch == null) Text("垃圾", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Molly.Muted,
+                                modifier = Modifier.border(1.dp, Molly.Faint, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                            else {
+                                val (cbg, cfg) = channelColors(ch.color)
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(cbg).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                                    LineIcon(ch.iconPath, 13.dp, cfg)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(ch.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cfg)
                                 }
                             }
+                            Text("7 日 ${hits.firstOrNull { it.ruleId == r.id }?.count ?: 0}", fontSize = 11.sp, color = Molly.Muted)
                         }
                     }
                 }
             }
             item {
-                Text("③ 都不中 → 待定：經 MCP（takeover_pending_list）獨立提供給管家 bot 歸納新規則。",
-                    color = Molly.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                HorizontalDivider(color = Molly.Line, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Text("③ 都不中 → 待定通知", color = Molly.WarnText, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+                Text(if (pending.isEmpty()) "最近 7 日沒有待定" else "最近 7 日 ${pending.size} 條待定 ›", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+                    modifier = Modifier.clickable(enabled = pending.isNotEmpty(), onClick = onPending).padding(horizontal = 20.dp, vertical = 4.dp))
+                Text("管家 bot 經 MCP（takeover_pending_list）拿待定通知歸納新規則。",
+                    color = Molly.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
         }
     }
@@ -625,7 +666,8 @@ private fun RuleDialog(r: TakeoverRuleEntity, channels: List<TakeoverChannelEnti
 
 // ───────────────────────── 待定 ─────────────────────────
 
-@OptIn(ExperimentalLayoutApi::class)
+/** 待定通知 (same pattern as board 47): grouped by app + channel; one tap handles the whole group, then 建規則 / 復原. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TakeoverPendingScreen(c: AppContainer, snackbar: SnackbarHostState, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -633,65 +675,101 @@ fun TakeoverPendingScreen(c: AppContainer, snackbar: SnackbarHostState, onBack: 
     val pending by remember { dao.observePending(weekAgo(), 300) }.collectAsState(initial = emptyList())
     val channels by dao.observeChannels().collectAsState(initial = emptyList())
     val cfg by c.settings.takeover.collectAsState(initial = null)
+    var offer by remember { mutableStateOf<app.mollyhub.ui.common.UndoOffer?>(null) }
+    var other by remember { mutableStateOf<List<NotificationEntity>?>(null) }
+    val groups = pending.groupBy { it.packageName to it.channelId }
+    val suggestions by produceState(emptyMap<String, List<String>>(), groups.keys.map { it.first }.toSet()) {
+        value = groups.keys.map { it.first }.distinct().associateWith { pkg -> dao.routesFor(pkg).mapNotNull { it.key }.take(2) }
+    }
+    val nameOf = { key: String -> if (key == TakeoverRules.JUNK) "垃圾" else channels.firstOrNull { it.key == key }?.name ?: key }
 
-    fun classify(n: NotificationEntity, target: String) {
+    fun classify(list: List<NotificationEntity>, target: String) {
         scope.launch {
             val junk = target == TakeoverRules.JUNK
-            dao.setRoute(n.id, if (junk) TakeoverRules.ROUTE_JUNK else TakeoverRules.ROUTE_REPOSTED, target.takeIf { !junk }, null)
-            val name = if (junk) "垃圾" else channels.firstOrNull { it.key == target }?.name ?: target
-            val what = n.channelId?.let { "「${n.appLabel} · $it」" } ?: "「${n.appLabel}」整個 app"
-            val r = snackbar.showSnackbar("已歸入$name。要為$what 建立規則嗎？", actionLabel = "建立", withDismissAction = true)
-            if (r == SnackbarResult.ActionPerformed) {
-                dao.upsertRule(TakeoverRuleEntity(
-                    kind = if (n.channelId != null) "channel" else "app", pattern = n.channelId ?: "", packageName = n.packageName,
-                    target = target, source = "fix", sortOrder = 5, createdAt = System.currentTimeMillis(),
-                ))
-            }
+            list.forEach { dao.setRoute(it.id, if (junk) TakeoverRules.ROUTE_JUNK else TakeoverRules.ROUTE_REPOSTED, target.takeIf { !junk }, null) }
+            val n = list.first()
+            val what = n.channelId?.let { "${n.appLabel} · $it" } ?: "${n.appLabel}（整個 app）"
+            offer = app.mollyhub.ui.common.UndoOffer("已歸入「${nameOf(target)}」${if (list.size > 1) "（${list.size} 條）" else ""}。以後「$what」都這樣？",
+                onRule = {
+                    scope.launch {
+                        dao.upsertRule(TakeoverRuleEntity(
+                            kind = if (n.channelId != null) "channel" else "app", pattern = n.channelId ?: "", packageName = n.packageName,
+                            target = target, source = "fix", sortOrder = 5, createdAt = System.currentTimeMillis(),
+                        ))
+                    }
+                },
+                onUndo = { scope.launch { list.forEach { dao.setRoute(it.id, TakeoverRules.ROUTE_PENDING, null, null) } } })
         }
     }
 
-    fun makeNative(n: NotificationEntity) {
+    fun makeNative(list: List<NotificationEntity>) {
         scope.launch {
             val v = cfg ?: return@launch
+            val n = list.first()
             if (v.mode == TakeoverRules.MODE_WHITELIST) c.settings.setNativeApp(n.packageName, true) else c.settings.setManagedApp(n.packageName, false)
-            dao.setRoute(n.id, TakeoverRules.ROUTE_NATIVE, null, null)
-            snackbar.showSnackbar("${n.appLabel} 之後會照常顯示原生通知")
+            list.forEach { dao.setRoute(it.id, TakeoverRules.ROUTE_NATIVE, null, null) }
+            offer = app.mollyhub.ui.common.UndoOffer("${n.appLabel} 之後會照常顯示原生通知", onRule = null, onUndo = {
+                scope.launch {
+                    if (v.mode == TakeoverRules.MODE_WHITELIST) c.settings.setNativeApp(n.packageName, false) else c.settings.setManagedApp(n.packageName, true)
+                    list.forEach { dao.setRoute(it.id, TakeoverRules.ROUTE_PENDING, null, null) }
+                }
+            })
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Bar("待定通知 · ${pending.size}", onBack)
-        if (pending.isEmpty()) {
-            Text("最近 7 日沒有待定通知。", color = Molly.TextDim, modifier = Modifier.padding(20.dp))
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Text("管家 bot 可經 MCP 拿這裡的通知歸納成新規則。你自己歸類的，可以順手變成規則。",
-                    color = Molly.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            }
-            items(pending, key = { it.id }) { n ->
-                Card {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppIcon(n.packageName, size = 24.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(n.appLabel, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(8.dp))
-                            Text(n.channelId ?: "", Modifier.weight(1f), color = Molly.TextDim, fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(Instant.ofEpochMilli(n.postedAt).atZone(ZoneId.systemDefault()).format(timeFmt), color = Molly.TextDim, style = MaterialTheme.typography.labelSmall)
-                        }
-                        (n.conversationTitle ?: n.title)?.let { Text(it, fontWeight = FontWeight.SemiBold) }
-                        (n.bigText ?: n.text)?.let { Text(it, color = Molly.TextDim, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            channels.forEach { ch ->
-                                FilterChip(selected = false, onClick = { classify(n, ch.key) }, label = { Text("→ ${ch.name}") })
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Bar("待定通知 · ${pending.size}", onBack)
+            LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                item {
+                    Text(if (pending.isEmpty()) "最近 7 日沒有待定通知。" else "沒有規則對得上的通知。管家 bot 可經 MCP 拿這裡的通知歸納新規則；你點過的會當作「誤判修正」樣本。",
+                        color = Molly.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                }
+                groups.entries.forEach { (key, list) ->
+                    item(key = "${key.first}|${key.second}") {
+                        val n0 = list.first()
+                        HorizontalDivider(color = Molly.Line, modifier = Modifier.padding(horizontal = 16.dp))
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AppIcon(n0.packageName, size = 24.dp)
+                                Text(n0.appLabel, fontWeight = FontWeight.Bold)
+                                Text(key.second?.let { "channel: $it" } ?: "", Modifier.weight(1f), color = Molly.Muted, fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             }
-                            FilterChip(selected = false, onClick = { classify(n, TakeoverRules.JUNK) }, label = { Text("→ 垃圾") })
-                            FilterChip(selected = false, onClick = { makeNative(n) }, label = { Text("→ 原生放行") })
+                            list.take(3).forEach { n ->
+                                Row(Modifier.padding(start = 34.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(listOfNotNull((n.conversationTitle ?: n.title)?.takeIf { it.isNotBlank() }, (n.bigText ?: n.text)?.takeIf { it.isNotBlank() }).joinToString("：")
+                                        .ifBlank { "（沒有內容）" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    Text(Instant.ofEpochMilli(n.postedAt).atZone(ZoneId.systemDefault()).format(timeFmt), color = Molly.TextDim, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            if (list.size > 3) Text("還有 ${list.size - 3} 條", color = Molly.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 34.dp))
+                            FlowRow(Modifier.padding(start = 34.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val sug = (suggestions[key.first].orEmpty() + TakeoverRules.JUNK).distinct()
+                                    .filter { it == TakeoverRules.JUNK || channels.any { ch -> ch.key == it } }.take(3)
+                                sug.forEachIndexed { i, t ->
+                                    app.mollyhub.ui.common.PillButton("→ ${nameOf(t)}" + if (list.size > 1) "（${list.size}）" else "", filled = i == 0 && t != TakeoverRules.JUNK) { classify(list, t) }
+                                }
+                                app.mollyhub.ui.common.PillButton("其他…", accent = true) { other = list }
+                            }
                         }
                     }
                 }
+            }
+        }
+        offer?.let { o -> app.mollyhub.ui.common.UndoBar(o, onDone = { if (offer?.key == o.key) offer = null }, modifier = Modifier.align(Alignment.BottomCenter)) }
+    }
+
+    other?.let { list ->
+        ModalBottomSheet(onDismissRequest = { other = null }, containerColor = Molly.Surface) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Text("${list.first().appLabel}${list.first().channelId?.let { " · $it" } ?: ""}（${list.size} 條）送去…", style = MaterialTheme.typography.labelMedium,
+                    color = Molly.Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                (channels.map { it.key to it.name } + (TakeoverRules.JUNK to "垃圾")).forEach { (k, n) ->
+                    Text("→ $n", modifier = Modifier.fillMaxWidth().clickable { other = null; classify(list, k) }.padding(horizontal = 20.dp, vertical = 12.dp))
+                }
+                HorizontalDivider(color = Molly.Line)
+                Text("→ 原生放行（這個 app 以後不託管）", modifier = Modifier.fillMaxWidth().clickable { other = null; makeNative(list) }.padding(horizontal = 20.dp, vertical = 12.dp))
             }
         }
     }
