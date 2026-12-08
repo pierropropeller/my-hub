@@ -38,6 +38,7 @@ class LedgerTools(
         .put("category", r.category ?: JSONObject.NULL).put("account", r.account ?: JSONObject.NULL)
         .put("exceptions", org.json.JSONArray(r.exceptionsJson)).put("enabled", r.enabled).put("created_by", r.createdBy)
         .put("hits", r.hits).put("last_hit", r.lastHitAt?.let(t) ?: JSONObject.NULL)
+        .put("action", r.action).put("channel", r.channel ?: JSONObject.NULL)
 
     private val entryFields = arrayOf(
         "time" to str("時間，例：2026-12-04 19:40。預設：現在"),
@@ -195,7 +196,7 @@ class LedgerTools(
             ToolResult.json(JSONObject().put("count", rows.size).put("items", JSONArray().apply {
                 rows.forEach { p ->
                     put(JSONObject().put("id", p.id).put("time", t(p.at)).put("app", p.appLabel).put("package", p.packageName)
-                        .put("notification_id", p.notificationId).put("text", p.text).put("status", p.status).put("result", p.result ?: JSONObject.NULL))
+                        .put("notification_id", p.notificationId).put("channel", p.channel ?: JSONObject.NULL).put("text", p.text).put("status", p.status).put("result", p.result ?: JSONObject.NULL))
                 }
             }))
         },
@@ -226,7 +227,9 @@ class LedgerTools(
             ToolResult.json(JSONObject().put("ok", true))
         },
 
-        Tool("ledger_rules_list", "List ledger rules", "記賬規則: regex per app with named groups 對手/幣種/金額/方向, plus exceptions checked top to bottom.",
+        Tool("ledger_rules_list", "List ledger rules", "記賬規則 in two tiers: action=record (① 記一筆: regex per app with named groups 對手/幣種/金額/方向, " +
+            "plus exceptions checked top to bottom) and action=skip (② 不是收付款: matching notifications are ignored and never reach 未分類). " +
+            "Anything matching neither goes to 未分類 (③).",
             schema(arrayOf<Pair<String, JSONObject>>(), emptyList())) {
             ToolResult.json(JSONObject().put("rules", JSONArray().apply { dao.rules().forEach { put(ruleJson(it)) } }))
         },
@@ -254,7 +257,8 @@ class LedgerTools(
         },
 
         Tool("ledger_rule_upsert", "Add or change a ledger rule",
-            "Creates a rule (no id) or replaces one (with id). Rules you add show as 管家建立. After adding, open 未分類 items are re-run. " +
+            "Creates a rule (no id) or replaces one (with id). Rules you add show as 管家. After adding, open 未分類 items are re-run. " +
+                "action=skip makes a 不是收付款 rule (only app / channel / pattern are used; blank pattern = everything from that app+channel). " +
                 "exceptions: array of {my_account?, foreign?, amount_eq?, party_contains? → internal?, pending?, name?, category?}; " +
                 "new rules default to [{my_account→internal}, {foreign→pending}].",
             schema(arrayOf(
@@ -264,10 +268,14 @@ class LedgerTools(
                 "category" to str("預設分類"), "account" to str("帳戶"),
                 "exceptions" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "object")).put("description", "例外，由上往下"),
                 "enabled" to bool("啟用，預設 true"),
-            ), listOf("name", "pattern"))) { a ->
-            val pattern = a.getString("pattern")
-            LedgerParse.compileError(pattern)?.let { return@Tool ToolResult.error("pattern 錯誤：$it") }
+                "action" to str("record（記一筆，預設）或 skip（不是收付款，略過）"),
+                "channel" to str("只對這個 Android channel id 的通知；不給 = 任何 channel"),
+            ), listOf("name"))) { a ->
             val old = if (a.has("id")) dao.rule(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這條規則") else null
+            val action = a.optString("action", old?.action ?: LedgerRuleEntity.RECORD).let { if (it == LedgerRuleEntity.SKIP) it else LedgerRuleEntity.RECORD }
+            val pattern = a.optString("pattern", old?.pattern ?: "")
+            if (action == LedgerRuleEntity.RECORD && pattern.isBlank()) return@Tool ToolResult.error("record 規則要 pattern")
+            if (pattern.isNotBlank()) LedgerParse.compileError(pattern)?.let { return@Tool ToolResult.error("pattern 錯誤：$it") }
             val exceptions = a.optJSONArray("exceptions")?.let { arr -> LedgerException.listToJson(List(arr.length()) { LedgerException.fromJson(arr.getJSONObject(it)) }) }
             val r = LedgerRuleEntity(
                 id = old?.id ?: 0, name = a.getString("name"), packageName = a.optString("app").ifBlank { null } ?: if (a.has("app")) null else old?.packageName,
@@ -279,6 +287,7 @@ class LedgerTools(
                 exceptionsJson = exceptions ?: old?.exceptionsJson ?: LedgerException.listToJson(LedgerException.DEFAULTS),
                 createdBy = old?.createdBy ?: LedgerEntryEntity.BY_BUTLER, enabled = a.optBoolean("enabled", old?.enabled ?: true),
                 createdAt = old?.createdAt ?: System.currentTimeMillis(), hits = old?.hits ?: 0, lastHitAt = old?.lastHitAt,
+                action = action, channel = if (a.has("channel")) a.optString("channel").ifBlank { null } else old?.channel,
             )
             val id = if (old == null) dao.insertRule(r) else { dao.updateRule(r); r.id }
             val recorded = repo.rerunPending()

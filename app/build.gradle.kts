@@ -18,8 +18,8 @@ android {
         applicationId = "io.molly.hub"
         minSdk = 31
         targetSdk = 35
-        versionCode = 58
-        versionName = "0.18.3"
+        versionCode = 59
+        versionName = "0.19.0"
         // The phone is arm64; skipping other ABIs keeps the APK (and the bundled cloudflared) small.
         ndk { abiFilters += "arm64-v8a" }
     }

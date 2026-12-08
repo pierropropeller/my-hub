@@ -165,7 +165,7 @@ private fun Root(container: AppContainer) {
                     val key = e.arguments?.getString("key")?.takeIf { it.isNotBlank() }
                     app.mollyhub.ui.takeover.ChannelEditScreen(container, key, onBack = { nav.popBackStack() })
                 }
-                composable("notif/takeover/rules") { app.mollyhub.ui.takeover.TakeoverRulesScreen(container, onBack = { nav.popBackStack() }) }
+                composable("notif/takeover/rules") { app.mollyhub.ui.takeover.TakeoverRulesScreen(container, onBack = { nav.popBackStack() }, onPending = { nav.navigate("notif/takeover/pending") }) }
                 composable("notif/takeover/pending") { app.mollyhub.ui.takeover.TakeoverPendingScreen(container, snackbar, onBack = { nav.popBackStack() }) }
             }
             navigation(startDestination = "shots/grid", route = Tab.Screenshots.route) {
