@@ -197,7 +197,8 @@ fun NotificationsScreen(
             item {
                 FilterChip(selected = s.selectedCategory == null, onClick = { vm.selectCategory(null) }, label = { Text("全部 $total") })
             }
-            items(s.categories.filter { (s.categoryCounts[it.id] ?: 0) > 0 || it.id == s.selectedCategory }, key = { it.id }) { c ->
+            items(s.categories.filter { (s.categoryCounts[it.id] ?: 0) > 0 || it.id == s.selectedCategory }
+                .sortedByDescending { s.categoryCounts[it.id] ?: 0 }, key = { it.id }) { c ->
                 FilterChip(
                     selected = s.selectedCategory == c.id,
                     onClick = { vm.selectCategory(if (s.selectedCategory == c.id) null else c.id) },

@@ -37,7 +37,10 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
     private val nm = context.getSystemService(NotificationManager::class.java)
     private val seedLock = Mutex()
 
+    @Volatile private var iconsRepaired = false
+
     suspend fun ensureSeeded() = seedLock.withLock {
+        if (!iconsRepaired) { iconsRepaired = true; runCatching { repairLucideIcons() } }
         if (settings.takeoverSeeded()) return@withLock
         dao.insertChannels(TakeoverDefaults.channels)
         if (dao.rules().isEmpty()) dao.insertRules(TakeoverDefaults.rules(System.currentTimeMillis()))
@@ -145,6 +148,17 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
     }
 
     /** Call after editing a channel: renames it, or recreates it under a new id when the level changed. */
+    /**
+     * 0.18.2 joined Lucide's parts so that a part starting with a relative "m" was placed relative to the
+     * previous part (strokes drawn off to the side). Channels saved with such a path get the fixed one.
+     */
+    private suspend fun repairLucideIcons() {
+        val channels = dao.channels()
+        if (channels.isEmpty()) return
+        val fixed = LucideIcons.all(context).filter { "M0 0 " in it.path }.associate { it.path.replace("M0 0 ", "") to it.path }
+        channels.forEach { ch -> fixed[ch.iconPath]?.let { saveChannel(ch.copy(iconPath = it)) } }
+    }
+
     suspend fun saveChannel(new: TakeoverChannelEntity) {
         val old = dao.channel(new.key)
         val saved = if (old != null && old.level != new.level) {
