@@ -194,6 +194,7 @@ fun LedgerInboxScreen(c: AppContainer, onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<LedgerInboxEntity?>(null) }
     var picking by remember { mutableStateOf(false) }
     var needService by remember { mutableStateOf(false) }
+    val openA11y = app.mollyhub.ui.common.rememberAccessibilityOpener()
     val upload = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         scope.launch { c.ledger.addUploads(uris) }
     }
@@ -247,7 +248,7 @@ fun LedgerInboxScreen(c: AppContainer, onBack: () -> Unit) {
 
     if (needService) AlertDialog(onDismissRequest = { needService = false }, title = { Text("要先開「無障礙服務」") },
         text = { Text("輔助截圖用的是自動截圖同一個無障礙服務（截圖、捲動畫面和浮窗都靠它）。在系統設定裡打開 MollyHub 的無障礙服務後再試。") },
-        confirmButton = { TextButton(onClick = { needService = false; context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("去設定") } },
+        confirmButton = { TextButton(onClick = { needService = false; openA11y() }) { Text("去設定") } },
         dismissButton = { TextButton(onClick = { needService = false }) { Text("取消") } })
 
     if (picking) CaptureAppPicker(c, onDismiss = { picking = false }) { app ->
