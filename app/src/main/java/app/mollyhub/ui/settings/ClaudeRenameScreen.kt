@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -278,8 +279,17 @@ private fun ChatRow(ch: Chat, m: Mine?, picked: Boolean, open: Boolean, expanded
                 .border(2.dp, if (picked) Molly.Pink else Molly.Faint, CircleShape).clickable(onClick = onPick), contentAlignment = Alignment.Center) {
                 if (picked) Text("✓", color = Molly.OnPink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
             Column(Modifier.weight(1f).clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(ch.name.ifBlank { "（未命名）" }, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Tapping the name opens the chat: claude.ai links go to the Claude app when installed (verified app link), else the browser.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable {
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/chat/${ch.uuid}"))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) {
+                    Text(ch.name.ifBlank { "（未命名）" }, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, "在 Claude App 打開", tint = Molly.Pink, modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                }
                 val said = when { m?.texts != null -> "你說了 ${m.texts.size} 次"; m?.error != null -> "讀不到訊息"; else -> "數緊…" }
                 Text("${ch.time} 開始 · $said" + if (ClaudeTitles.hasDatePrefix(ch.name)) " · 已有日期前綴" else "", fontSize = 12.sp, color = Molly.Muted)
             }
