@@ -6,6 +6,7 @@ import app.mollyhub.food.MealView
 import app.mollyhub.food.FoodSlots
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.foundation.background
@@ -137,6 +138,7 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
         TopAppBar(
             title = { Text("流水賬", fontWeight = FontWeight.Bold) },
             actions = {
+                IconButton(onClick = { onOpen("wish") }) { Icon(androidx.compose.material.icons.Icons.Outlined.FavoriteBorder, "物慾清單") }
                 IconButton(onClick = { onOpen("ledger/inbox") }) {
                     BadgedBox(badge = { if (inbox.isNotEmpty()) Badge(containerColor = Molly.Pink, contentColor = Molly.OnPink) { Text("${inbox.size}") } }) {
                         Icon(Icons.Outlined.Inbox, "截圖收件匣")
@@ -371,6 +373,12 @@ private fun Banner(c: AppContainer, ant: Boolean, date: LocalDate, monthRows: Li
     }
 }
 
-internal fun catColor(name: String) = if (name == "其他" || name == "未分類") LedgerColors.Muted else LedgerColors.category(name).second
+/**
+ * Bar segment / legend dot colour for a category. Light mode uses the middle tone between the chip's tint and its ink,
+ * so the bar reads as the same family as the pale chip below it (one colour system: tint = fill, mid = marks, ink = text).
+ */
+internal fun catColor(name: String): androidx.compose.ui.graphics.Color =
+    if (name == "其他" || name == "未分類") LedgerColors.Muted
+    else LedgerColors.category(name).let { (bg, fg) -> if (app.mollyhub.ui.theme.Molly.light) app.mollyhub.ui.theme.TagColors.mid(bg, fg) else fg }
 
 internal fun kShort(v: Double) = "HK$" + if (v >= 10_000) "%.1fk".format(v / 1000) else "%,.0f".format(v)
