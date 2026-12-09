@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -426,7 +427,7 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
         Bar(if (orig == null) "想要" else "編輯", onBack = ::leave, back = Icons.Outlined.Close) {
             TextButton(enabled = name.isNotBlank(), onClick = { save() }) { Text("儲存", fontWeight = FontWeight.Bold) }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Cover + photos.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (photos.isEmpty()) item { IconCover(icon, color, Modifier.size(84.dp).clip(RoundedCornerShape(18.dp)), 38.dp) }
@@ -450,6 +451,29 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
             Text(if (photos.isEmpty()) "未有看得上的款？用 icon＋顏色做封面；加了相片就相片優先" else "第一張做封面；相片在詳情頁可以左右掃",
                 color = Molly.Muted, fontSize = 11.sp)
 
+            // Cover icon + colour, laid out like 通知「編輯分類」.
+            Text("封面 icon（未有相片時用）", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
+            val sw = TagColors.swatches.firstOrNull { it.name == color } ?: TagColors.swatches[3]
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                presets.forEach { ic -> IconTile(ic.path, ic.path == icon, sw) { icon = ic.path } }
+            }
+            var lq by remember { mutableStateOf("") }
+            val found by produceState(emptyList<app.mollyhub.takeover.LucideIcons.Icon>(), lq) {
+                value = withContext(Dispatchers.IO) { app.mollyhub.takeover.LucideIcons.search(ctx, lq) }
+            }
+            OutlinedTextField(lq, { lq = it }, label = { Text("搜尋更多 icon（Lucide）") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("例如 umbrella、ring、雨傘") },
+                supportingText = { Text(if (lq.isBlank()) "英文名或標籤最準，也認得一些中文字" else if (found.isEmpty()) "找不到" else "${found.size} 個結果") })
+            if (lq.isNotBlank() && found.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                found.forEach { ic -> IconTile(ic.path, ic.path == icon, sw) { icon = ic.path } }
+            }
+            Text("顏色", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TagColors.swatches.forEach { s ->
+                    Box(Modifier.size(40.dp).clip(CircleShape).border(2.dp, if (s.name == color) Molly.Text else Color.Transparent, CircleShape)
+                        .clickable { color = s.name }.padding(5.dp).clip(CircleShape).background(s.bg).border(2.dp, s.fg, CircleShape))
+                }
+            }
             OutlinedTextField(name, { name = it }, label = { Text("名稱 *") }, placeholder = { Text("想要甚麼？") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -492,8 +516,11 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
                         scope.launch {
                             val r = runCatching { repo.readLink(link.trim()) }.getOrNull()
                             reading = false
-                            if (r == null || r.status != "ok") readNote = "讀不到：" + (r?.note ?: r?.status ?: "失敗")
-                            else {
+                            if (r == null) readNote = "讀不到，可以自己填"
+                            else if (r.status != "ok") {
+                                r.price?.let { priceText = if (it % 1.0 == 0.0) it.toLong().toString() else it.toString(); currency = r.currency }
+                                readNote = (if (r.price != null) "✓ 讀到價錢 RMB ${priceText}；" else "") + (r.note ?: "讀不到") + "，名稱同相片要自己加"
+                            } else {
                                 if (name.isBlank()) r.title?.let { name = it.take(60) }
                                 r.price?.let { priceText = if (it % 1.0 == 0.0) it.toLong().toString() else it.toString(); currency = r.currency }
                                 added += r.photos; photos = photos + r.photos
@@ -506,29 +533,6 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
 
             OutlinedTextField(note, { note = it }, label = { Text("備註") }, minLines = 3, modifier = Modifier.fillMaxWidth())
 
-            // Cover icon + colour, laid out like 通知「編輯分類」.
-            Text("封面 icon（未有相片時用）", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
-            val sw = TagColors.swatches.firstOrNull { it.name == color } ?: TagColors.swatches[3]
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                presets.forEach { ic -> IconTile(ic.path, ic.path == icon, sw) { icon = ic.path } }
-            }
-            var lq by remember { mutableStateOf("") }
-            val found by produceState(emptyList<app.mollyhub.takeover.LucideIcons.Icon>(), lq) {
-                value = withContext(Dispatchers.IO) { app.mollyhub.takeover.LucideIcons.search(ctx, lq) }
-            }
-            OutlinedTextField(lq, { lq = it }, label = { Text("搜尋更多 icon（Lucide）") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("例如 umbrella、ring、雨傘") },
-                supportingText = { Text(if (lq.isBlank()) "英文名或標籤最準，也認得一些中文字" else if (found.isEmpty()) "找不到" else "${found.size} 個結果") })
-            if (lq.isNotBlank() && found.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                found.forEach { ic -> IconTile(ic.path, ic.path == icon, sw) { icon = ic.path } }
-            }
-            Text("顏色", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TagColors.swatches.forEach { s ->
-                    Box(Modifier.size(40.dp).clip(CircleShape).border(2.dp, if (s.name == color) Molly.Text else Color.Transparent, CircleShape)
-                        .clickable { color = s.name }.padding(5.dp).clip(CircleShape).background(s.bg).border(2.dp, s.fg, CircleShape))
-                }
-            }
             Spacer(Modifier.height(24.dp))
         }
     }

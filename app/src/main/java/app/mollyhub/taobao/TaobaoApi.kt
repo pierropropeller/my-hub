@@ -88,6 +88,9 @@ object TaobaoApi {
         try { c.responseCode; keepCookies(u, c); c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
     }
 
+    /** The older detail API. Taobao points H5 callers here (feature.degradeToOldMtop) when the new one answers without item data. */
+    fun oldDetail(itemId: String): String = mtop("mtop.taobao.detail.getdetail", JSONObject().put("itemNumId", itemId), "6.0")
+
     fun detail(itemId: String): String = mtop("mtop.taobao.detail.data.get", JSONObject()
         .put("id", itemId).put("itemNumId", itemId).put("detail_v", "3.3.2")
         .put("exParams", JSONObject().put("id", itemId).toString()))
