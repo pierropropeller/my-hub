@@ -236,7 +236,9 @@ private fun Root(container: AppContainer) {
             composable("notion-restore") { app.mollyhub.ui.backup.NotionRestoreScreen(container, onBack = { nav.popBackStack() }) }
             composable("recipients") { app.mollyhub.ui.settings.RecipientsScreen(container, onBack = { nav.popBackStack() }) }
             composable("unreplied") { app.mollyhub.ui.settings.UnrepliedScreen(container, onBack = { nav.popBackStack() }, onRecipients = { nav.navigate("recipients") }) }
-            composable("accounts") { app.mollyhub.ui.settings.AccountsScreen(container, onBack = { nav.popBackStack() }) }
+            composable("accounts") { app.mollyhub.ui.settings.AccountsScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+            composable("claude/rename") { val ctx = androidx.compose.ui.platform.LocalContext.current; app.mollyhub.ui.settings.ClaudeRenameScreen(container, onBack = { nav.popBackStack() },
+                onLogin = { ctx.startActivity(android.content.Intent(ctx, app.mollyhub.claude.ClaudeLoginActivity::class.java)) }) }
             composable("appearance") { app.mollyhub.ui.settings.AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }

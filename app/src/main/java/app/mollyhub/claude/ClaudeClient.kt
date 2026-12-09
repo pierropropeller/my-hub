@@ -170,6 +170,22 @@ class ClaudeClient(private val context: Context) {
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) } to more
     }
 
+    /** Every chat created on [date] in [zone], oldest first (the list is newest-updated first, so stop once updates fall before the day). */
+    suspend fun createdOn(date: java.time.LocalDate, zone: java.time.ZoneId, startOffset: Int = 0, max: Int = 200): List<JSONObject> {
+        val start = date.atStartOfDay(zone).toOffsetDateTime()
+        val picked = mutableListOf<JSONObject>()
+        var offset = startOffset
+        var scanned = 0
+        while (true) {
+            val (items, more) = list(50, offset)
+            offset += items.size; scanned += items.size
+            for (item in items) if (ClaudeTitles.localDate(item.optString("created_at"), zone) == date) picked += item
+            val oldest = items.lastOrNull()?.optString("updated_at")?.let { ClaudeTitles.parseIso(it) }
+            if (!more || items.isEmpty() || (oldest != null && oldest.isBefore(start)) || scanned >= 500 || picked.size >= max) break
+        }
+        return picked.sortedBy { it.optString("created_at") }
+    }
+
     /** The whole conversation (current branch) with its messages. */
     suspend fun conversation(uuid: String): JSONObject =
         getJson("/api/organizations/${orgId()}/chat_conversations/${uuid.trim()}?tree=False&rendering_mode=messages&render_all_tools=true") as JSONObject

@@ -40,6 +40,9 @@ object ClaudeTitles {
         }
     }
 
+    private val DATED = Regex("""^\s*\d{4} [A-Z][a-z]{2} \d{1,2}\b""")
+    fun hasDatePrefix(name: String) = DATED.containsMatchIn(name)
+
     fun stripPrefix(name: String): String = name.replaceFirst(PREFIX, "").trim()
 
     private fun messageText(m: JSONObject): String {

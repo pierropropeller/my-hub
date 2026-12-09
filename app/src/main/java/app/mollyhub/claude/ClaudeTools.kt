@@ -38,22 +38,10 @@ class ClaudeTools(
         val picked = mutableListOf<JSONObject>()
         var offset = a.optInt("offset", 0).coerceAtLeast(0)
         var more = false
-        var scanned = 0
         if (date == null) {
             val (items, m) = claude.list(limit, offset)
             picked += items; more = m; offset += items.size
-        } else {
-            // The list is newest-updated first; a chat made on [date] was updated on or after it, so stop once updates fall before it.
-            val start = date.atStartOfDay(zone).toOffsetDateTime()
-            while (true) {
-                val (items, m) = claude.list(50, offset)
-                more = m; offset += items.size; scanned += items.size
-                for (item in items) if (ClaudeTitles.localDate(item.optString("created_at"), zone) == date) picked += item
-                val oldest = items.lastOrNull()?.optString("updated_at")?.let { ClaudeTitles.parseIso(it) }
-                if (!m || items.isEmpty() || (oldest != null && oldest.isBefore(start)) || scanned >= 500 || picked.size >= limit) break
-            }
-            picked.sortBy { it.optString("created_at") }
-        }
+        } else picked += claude.createdOn(date, zone, offset, limit)
         val details = if (withTurns) coroutineScope {
             val gate = Semaphore(4)
             picked.take(60).map { c -> async { gate.withPermit { runCatching { claude.conversation(c.getString("uuid")) } } } }.map { it.await() }

@@ -112,7 +112,7 @@ private fun TranscribeCard(tr: Transcriber) {
 /** 帳號管理: one card per web login (X, Taobao) with avatar, name, status and 登入 / 登出. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
+fun AccountsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val profiles = remember { AccountProfiles(context) }
@@ -209,6 +209,7 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
                 loggedIn = claudeIn,
                 onLogin = { context.startActivity(Intent(context, ClaudeLoginActivity::class.java)) },
                 onLogout = { c.claude.logout { tick++ } },
+                extra = if (claudeIn) ({ Button(onClick = { onOpen("claude/rename") }) { Text("批量改名") }; Spacer(Modifier.width(8.dp)) }) else null,
             )
             TranscribeCard(c.bili.transcriber)
             Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
@@ -232,7 +233,9 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
 private fun AccountCard(
     service: String, badge: String, badgeBg: Color, badgeFg: Color, avatar: Bitmap?,
     subtitle: String, loggedIn: Boolean, onLogin: () -> Unit, onLogout: () -> Unit,
+    extra: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
 ) = AccountCardShell(service, badge, badgeBg, badgeFg, avatar, subtitle) {
+    extra?.invoke(this)
     if (loggedIn) {
         OutlinedButton(onClick = onLogin) { Text("重新登入") }
         Spacer(Modifier.width(8.dp))
