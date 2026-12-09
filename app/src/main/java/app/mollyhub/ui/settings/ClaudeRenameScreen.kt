@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -108,6 +109,8 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit)
     var busy by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf<UndoOffer?>(null) }
     var reload by remember { mutableStateOf(0) }
+    var askDelete by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(day, reload) {
         chats = null; error = null; selected.clear(); open = null
@@ -224,11 +227,22 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit)
                 }
             }
             undo?.let { u -> UndoBar(u, onDone = { undo = null }, modifier = Modifier.align(Alignment.BottomCenter)) }
+            notice?.let { n ->
+                LaunchedEffect(n) { kotlinx.coroutines.delay(4_000); notice = null }
+                Text(n, color = Color.White, fontSize = 14.sp, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Color(0xFF322B30)).padding(horizontal = 16.dp, vertical = 14.dp))
+            }
         }
         HorizontalDivider(color = Molly.Line)
         Row(Modifier.fillMaxWidth().background(Molly.Bg).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (step == 0) {
                 Text(if (selected.isEmpty()) "揀要改名的對話" else "已選 ${selected.size} 個", fontSize = 14.sp, color = Molly.TextDim, modifier = Modifier.weight(1f))
+                val red = Color(0xFFB3261E)
+                Box(Modifier.size(44.dp).clip(CircleShape).border(1.dp, if (selected.isEmpty()) Molly.Line else red.copy(alpha = 0.45f), CircleShape)
+                    .clickable(enabled = selected.isNotEmpty() && !busy) { askDelete = true }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Delete, "刪除", tint = if (selected.isEmpty()) Molly.Faint else red, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(10.dp))
                 Button(onClick = { step = 1 }, enabled = selected.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Molly.OnPink)) { Text("下一步：改名", fontWeight = FontWeight.Bold) }
             } else {
@@ -258,6 +272,36 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit)
                 }
             }
         }
+    }
+
+    if (askDelete) {
+        val doomed = chats.orEmpty().filter { it.uuid in selected }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text("刪除 ${doomed.size} 個對話？", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("會在 claude.ai 真的刪掉（不是封存），刪了救不回來。", fontSize = 14.sp)
+                    Text(doomed.take(12).joinToString("\n") { "・" + it.name.ifBlank { "（未命名）" } } + if (doomed.size > 12) "\n…還有 ${doomed.size - 12} 個" else "",
+                        fontSize = 13.sp, color = Molly.Muted)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    askDelete = false; busy = true
+                    scope.launch {
+                        val gone = mutableSetOf<String>()
+                        var failed = 0
+                        for (ch in doomed) runCatching { claude.delete(ch.uuid) }.onSuccess { gone += ch.uuid }.onFailure { failed++ }
+                        chats = chats?.filter { it.uuid !in gone }
+                        selected.removeAll(gone); gone.forEach { mine.remove(it) }
+                        busy = false
+                        notice = "已刪除 ${gone.size} 個對話" + if (failed > 0) "（$failed 個失敗）" else ""
+                    }
+                }) { Text("刪除", color = Color(0xFFB3261E), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { askDelete = false }) { Text("取消") } },
+        )
     }
 
     if (calendar) CalendarSheet(

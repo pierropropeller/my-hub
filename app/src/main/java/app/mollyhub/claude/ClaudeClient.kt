@@ -194,6 +194,12 @@ class ClaudeClient(private val context: Context) {
         call("PUT", "/api/organizations/${orgId()}/chat_conversations/${uuid.trim()}", JSONObject().put("name", name).toString())
     }
 
+    /** Deletes a chat for good (claude.ai has no trash). The site sends the chat's fields as the body; uuid is enough. */
+    suspend fun delete(uuid: String) {
+        val id = uuid.trim()
+        call("DELETE", "/api/organizations/${orgId()}/chat_conversations/$id", JSONObject().put("uuid", id).toString())
+    }
+
     /** Name / email for the account card. */
     suspend fun refreshProfile() {
         if (!loggedIn()) return
