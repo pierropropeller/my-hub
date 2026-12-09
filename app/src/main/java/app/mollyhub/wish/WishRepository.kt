@@ -50,18 +50,25 @@ class WishRepository(private val context: Context, db: MollyDb, private val read
 
     fun deletePhotoFile(name: String) { runCatching { file(name).delete() } }
 
-    data class LinkInfo(val title: String?, val price: Double?, val currency: String, val photos: List<String>, val status: String, val note: String?)
+    data class LinkInfo(val title: String?, val price: Double?, val currency: String, val photos: List<String>, val status: String, val note: String?, val url: String? = null)
 
     /** Reads a 淘寶 link (name, price in RMB, up to 3 photos) with the phone's Taobao login. */
     suspend fun readLink(url: String): LinkInfo {
-        val o = readTaobao(url) ?: return LinkInfo(null, null, "CNY", emptyList(), "error", "讀取失敗")
+        val o = kotlinx.coroutines.withTimeoutOrNull(90_000) { readTaobao(url) }
+            ?: return LinkInfo(null, null, "CNY", emptyList(), "timeout", "淘寶太耐冇回應")
         val status = o.optString("status")
-        if (status != "ok") return LinkInfo(null, null, "CNY", emptyList(), status, o.optString("note").ifBlank { null })
-        val price = (o.optString("price").takeIf { it.isNotBlank() && it != "null" } ?: o.optString("price_in_share_link"))
-            .let { Regex("[0-9]+(?:\\.[0-9]+)?").find(it)?.value?.toDoubleOrNull() }
+        fun num(s: String?) = s?.takeIf { it.isNotBlank() && it != "null" }?.let { Regex("[0-9]+(?:\\.[0-9]+)?").find(it)?.value?.toDoubleOrNull() }
+        val canonical = o.optString("item_url").takeIf { it.startsWith("http") }
+        // Even when Taobao won't give item data, the share link carries the price: keep that much.
+        if (status != "ok") return LinkInfo(null, num(o.optString("price_in_share_link")), "CNY", emptyList(), status, when (status) {
+            "need_login" -> "要先喺 設定 › 帳號管理 登入淘寶"
+            "captcha", "cooldown" -> "淘寶要人手驗證（睇通知），過一陣再試"
+            else -> "淘寶唔俾讀名稱同相片"
+        }, canonical)
+        val price = num(o.optString("price")) ?: num(o.optString("price_in_share_link"))
         val imgs = o.optJSONArray("images")
         val photos = (0 until minOf(3, imgs?.length() ?: 0)).mapNotNull { i -> imgs?.optString(i)?.takeIf { it.isNotBlank() }?.let { downloadPhoto(it) } }
-        return LinkInfo(o.optString("title").takeIf { it.isNotBlank() }, price, "CNY", photos, "ok", null)
+        return LinkInfo(o.optString("title").takeIf { it.isNotBlank() }, price, "CNY", photos, "ok", null, canonical)
     }
 
     companion object {

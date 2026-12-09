@@ -88,6 +88,13 @@
             android:label="登入 B站"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
+            android:name=".takeover.NotifTapActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
             android:name=".x.XRepliesActivity"
             android:exported="false"
             android:excludeFromRecents="true"

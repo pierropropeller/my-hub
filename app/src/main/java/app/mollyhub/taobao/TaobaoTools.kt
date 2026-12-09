@@ -64,6 +64,13 @@ class TaobaoTools(
                     TaobaoParse.item(body)
                 }
             }
+            // 2b) The new API sometimes answers SUCCESS with only {feature: {degradeToOldMtop: true}}: ask the old one instead.
+            if (item == null && !verifyHit && id != null && mtopBody?.contains("degradeToOldMtop") == true) {
+                withContext(Dispatchers.IO) { runCatching { TaobaoGuard.paced { TaobaoApi.oldDetail(id!!) } }.getOrNull() }?.let { body ->
+                    if (TaobaoParse.needsVerify(body)) { verifyHit = true; verify = TaobaoParse.verifyUrl(body) }
+                    else TaobaoParse.item(body)?.let { item = it; mtopBody = body; mtopRet = TaobaoParse.json(body)?.optJSONArray("ret")?.optString(0) }
+                }
+            }
             // 3) Fallback: open the item page in the hidden browser (app links blocked). Skipped after a slider: retrying only digs deeper.
             var captureId: String? = null
             var pageTitle: String? = null

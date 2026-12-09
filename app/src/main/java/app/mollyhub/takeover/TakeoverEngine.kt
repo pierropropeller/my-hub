@@ -187,7 +187,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             .setWhen(sbn.postTime).setShowWhen(true)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(sbn.notification.contentIntent ?: launchIntent(sbn.packageName))
+            .setContentIntent(tapIntent(sbn))
         ch?.let { b.setColor(it.color.toInt()) }
         val useApp = cfg.iconKind == SettingsStore.ICON_APP
         val avatar = (if (useApp) appIconBitmap(sbn.packageName) else null)
@@ -256,6 +256,16 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             b.setContentTitle(title).setContentText(text).setLargeIcon(Icon.createWithBitmap(avatar))
         }
         nm.notify(TAG, "test:${ch.key}".hashCode(), b.build())
+    }
+
+    /** Wraps the original tap action in [NotifTapActivity] so it still opens from split screen. */
+    private fun tapIntent(sbn: StatusBarNotification): PendingIntent? {
+        val original = sbn.notification.contentIntent ?: return launchIntent(sbn.packageName)
+        val i = Intent(context, NotifTapActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            .putExtra(NotifTapActivity.EXTRA_PI, original)
+            .putExtra(NotifTapActivity.EXTRA_PKG, sbn.packageName)
+        return PendingIntent.getActivity(context, sbn.key.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     private fun launchIntent(pkg: String): PendingIntent? {
