@@ -6,7 +6,7 @@ import app.mollyhub.food.MealView
 import app.mollyhub.food.FoodSlots
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.produceState
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.foundation.background
@@ -138,7 +138,7 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
         TopAppBar(
             title = { Text("流水賬", fontWeight = FontWeight.Bold) },
             actions = {
-                IconButton(onClick = { onOpen("wish") }) { Icon(androidx.compose.material.icons.Icons.Outlined.FavoriteBorder, "物慾清單") }
+                IconButton(onClick = { onOpen("wish") }) { Icon(androidx.compose.material.icons.Icons.Outlined.ShoppingCart, "物慾清單") }
                 IconButton(onClick = { onOpen("ledger/inbox") }) {
                     BadgedBox(badge = { if (inbox.isNotEmpty()) Badge(containerColor = Molly.Pink, contentColor = Molly.OnPink) { Text("${inbox.size}") } }) {
                         Icon(Icons.Outlined.Inbox, "截圖收件匣")

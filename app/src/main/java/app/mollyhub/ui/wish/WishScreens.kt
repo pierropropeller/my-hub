@@ -158,7 +158,7 @@ fun LoveHeart(love: Int, size: Dp, modifier: Modifier = Modifier, onChange: ((In
 
 /** A photo from files/wish, decoded off the main thread and downsampled. */
 @Composable
-private fun WishPhoto(file: File, modifier: Modifier, maxPx: Int = 1200) {
+private fun WishPhoto(file: File, modifier: Modifier, maxPx: Int = 1200, fit: Boolean = false) {
     val bm by produceState<android.graphics.Bitmap?>(null, file.path) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -171,7 +171,7 @@ private fun WishPhoto(file: File, modifier: Modifier, maxPx: Int = 1200) {
         }
     }
     Box(modifier.background(Molly.SurfaceHigh)) {
-        bm?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        bm?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = if (fit) ContentScale.Fit else ContentScale.Crop) }
     }
 }
 
@@ -228,7 +228,7 @@ fun WishListScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit
             else "入手了 ${got.size} 件 · 大約 HK$%,.0f".format(total),
             color = Molly.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.background(Molly.Bg), contentPadding = PaddingValues(bottom = 24.dp)) {
             itemsIndexed(list, key = { _, w -> w.id }) { i, w ->
                 if (i > 0) HorizontalDivider(color = Molly.Line, modifier = Modifier.padding(horizontal = 16.dp))
                 Row(
@@ -272,13 +272,14 @@ fun WishItemScreen(c: AppContainer, id: Long, onBack: () -> Unit, onOpen: (Strin
             IconButton(onClick = { onOpen("wish/edit/${cur.id}") }) { Icon(Icons.Outlined.Edit, "編輯") }
             IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "刪除") }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).background(Molly.Bg).verticalScroll(rememberScrollState()).background(Molly.Bg)) {
             val photos = cur.photoList
             if (photos.isEmpty()) IconCover(cur.icon, cur.color, Modifier.fillMaxWidth().height(240.dp), 80.dp)
             else {
                 val pager = rememberPagerState { photos.size }
-                Box(Modifier.fillMaxWidth().height(260.dp)) {
-                    HorizontalPager(pager, Modifier.fillMaxSize()) { p -> WishPhoto(repo.file(photos[p]), Modifier.fillMaxSize()) }
+                // Square frame, whole photo visible (no cropping).
+                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                    HorizontalPager(pager, Modifier.fillMaxSize()) { p -> WishPhoto(repo.file(photos[p]), Modifier.fillMaxSize(), maxPx = 1600, fit = true) }
                     if (photos.size > 1) {
                         Text("${pager.currentPage + 1} / ${photos.size}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x8C1F1A1D)).padding(horizontal = 9.dp, vertical = 3.dp))
@@ -427,7 +428,7 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
         Bar(if (orig == null) "想要" else "編輯", onBack = ::leave, back = Icons.Outlined.Close) {
             TextButton(enabled = name.isNotBlank(), onClick = { save() }) { Text("儲存", fontWeight = FontWeight.Bold) }
         }
-        Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).imePadding().background(Molly.Bg).verticalScroll(rememberScrollState()).background(Molly.Bg).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Cover + photos.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (photos.isEmpty()) item { IconCover(icon, color, Modifier.size(84.dp).clip(RoundedCornerShape(18.dp)), 38.dp) }
@@ -468,10 +469,11 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
                 found.forEach { ic -> IconTile(ic.path, ic.path == icon, sw) { icon = ic.path } }
             }
             Text("顏色", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // All ten colours on one row: each takes an equal share of the width.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TagColors.swatches.forEach { s ->
-                    Box(Modifier.size(40.dp).clip(CircleShape).border(2.dp, if (s.name == color) Molly.Text else Color.Transparent, CircleShape)
-                        .clickable { color = s.name }.padding(5.dp).clip(CircleShape).background(s.bg).border(2.dp, s.fg, CircleShape))
+                    Box(Modifier.weight(1f).aspectRatio(1f).clip(CircleShape).border(2.dp, if (s.name == color) Molly.Text else Color.Transparent, CircleShape)
+                        .clickable { color = s.name }.padding(4.dp).clip(CircleShape).background(s.bg).border(2.dp, s.fg, CircleShape))
                 }
             }
             OutlinedTextField(name, { name = it }, label = { Text("名稱 *") }, placeholder = { Text("想要甚麼？") }, singleLine = true, modifier = Modifier.fillMaxWidth())
