@@ -75,5 +75,6 @@ class AccountProfiles(private val context: Context) {
         const val X = "x"
         const val TAOBAO = "taobao"
         const val BILI = "bili"
+        const val CLAUDE = "claude"
     }
 }

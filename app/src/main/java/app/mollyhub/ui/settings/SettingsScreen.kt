@@ -114,7 +114,7 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 } else append("Notion 未連接")
                 append(" · 匯出／匯入")
             }) { onOpen("sync") }
-            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶") { onOpen("accounts") }
+            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶、B站、Claude") { onOpen("accounts") }
             val recipients = remember(tick) { c.butler.recipients() }
             NavRow(Icons.Outlined.Forum, "傳話對象", if (recipients.isEmpty()) "讓 Grok 經 MollyHub 傳話給你的 bot"
                 else recipients.joinToString("、") { it.name }) { onOpen("recipients") }
