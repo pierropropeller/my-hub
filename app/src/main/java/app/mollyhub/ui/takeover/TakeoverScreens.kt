@@ -470,9 +470,13 @@ fun ChannelEditScreen(c: AppContainer, key: String?, onBack: () -> Unit) {
             Text("強調色", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TakeoverIcons.colors.forEach { col ->
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(Color(col))
-                        .border(if (col == color) BorderStroke(3.dp, Molly.OnPinkContainer) else BorderStroke(0.dp, Color.Transparent), CircleShape)
-                        .clickable { color = col })
+                    // Light mode shows the colour as it is used: tint fill, accent outline (= icon line colour). Picked = outer ring.
+                    val (fill, ink) = channelColors(col)
+                    Box(Modifier.size(40.dp).clip(CircleShape)
+                        .border(2.dp, if (col == color) Molly.Text else Color.Transparent, CircleShape)
+                        .clickable { color = col }.padding(5.dp).clip(CircleShape)
+                        .background(if (Molly.light) fill else Color(col))
+                        .border(if (Molly.light) 2.dp else 0.dp, if (Molly.light) ink else Color.Transparent, CircleShape))
                 }
             }
             Text("提醒方式", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)

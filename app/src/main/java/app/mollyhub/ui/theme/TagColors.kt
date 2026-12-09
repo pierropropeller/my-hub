@@ -40,4 +40,7 @@ object TagColors {
     }
 
     fun of(key: String): Swatch? = picked[key]?.let(byName::get)
+
+    /** Light-mode middle tone between a tint and its ink: for bars, dots and other marks next to pale chips. */
+    fun mid(bg: Color, fg: Color): Color = androidx.compose.ui.graphics.lerp(fg, bg, 0.42f)
 }

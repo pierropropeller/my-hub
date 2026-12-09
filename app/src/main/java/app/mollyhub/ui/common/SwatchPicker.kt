@@ -30,11 +30,11 @@ fun SwatchPicker(key: String, modifier: Modifier = Modifier, size: Dp = 44.dp) {
     val cur = TagColors.of(key)?.name
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 5) {
         TagColors.swatches.forEach { w ->
-            Box(Modifier.size(size).clip(CircleShape).background(w.bg)
-                .border(if (cur == w.name) 3.dp else 0.dp, if (cur == w.name) Molly.Text else Color.Transparent, CircleShape)
-                .clickable { TagColors.set(context, key, w.name) }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(size * 0.4f).clip(CircleShape).background(w.fg))
-            }
+            // Fill = the tag's tint, outline = its ink (the colour of text and icons on it); the picked one gets an outer ring.
+            Box(Modifier.size(size).clip(CircleShape)
+                .border(2.dp, if (cur == w.name) Molly.Text else Color.Transparent, CircleShape)
+                .clickable { TagColors.set(context, key, w.name) }.padding(5.dp)
+                .clip(CircleShape).background(w.bg).border(2.dp, w.fg, CircleShape))
         }
     }
 }
