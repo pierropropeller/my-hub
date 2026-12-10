@@ -183,7 +183,7 @@ private fun dayCounts(c: AppContainer, day: LocalDate): Map<Source, String> {
         runCatching { c.location.stepsByDay(listOf(day))[day] }.getOrNull()?.let { s ->
             out[Source.TIMELINE] = if (s >= 10_000) "%.1fk 步".format(s / 1000.0) else "$s 步"
         }
-        ClaudeDays.createdCount(day)?.let { out[Source.CLAUDE] = "$it 個" }
+        (ClaudeDayIndex.createdCount(day) ?: runCatching { c.claudeDays.cached(day)?.chats?.size }.getOrNull())?.let { out[Source.CLAUDE] = "$it 個" }
         value = out.toMap()
     }
     return v

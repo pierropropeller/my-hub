@@ -253,8 +253,15 @@ private fun Root(container: AppContainer) {
             composable("recipients") { app.mollyhub.ui.settings.RecipientsScreen(container, onBack = { nav.popBackStack() }) }
             composable("unreplied") { app.mollyhub.ui.settings.UnrepliedScreen(container, onBack = { nav.popBackStack() }, onRecipients = { nav.navigate("recipients") }) }
             composable("accounts") { app.mollyhub.ui.settings.AccountsScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
-            composable("claude/rename") { val ctx = androidx.compose.ui.platform.LocalContext.current; app.mollyhub.ui.settings.ClaudeRenameScreen(container, onBack = { nav.popBackStack() },
-                onLogin = { ctx.startActivity(android.content.Intent(ctx, app.mollyhub.claude.ClaudeLoginActivity::class.java)) }) }
+            // claude/rename, or claude/rename?day=2026-12-08&uuid=… to open a day with one chat picked.
+            composable("claude/rename?day={day}&uuid={uuid}", arguments = listOf(
+                androidx.navigation.navArgument("day") { nullable = true; defaultValue = null },
+                androidx.navigation.navArgument("uuid") { nullable = true; defaultValue = null },
+            )) { e -> val ctx = androidx.compose.ui.platform.LocalContext.current
+                app.mollyhub.ui.settings.ClaudeRenameScreen(container, onBack = { nav.popBackStack() },
+                    onLogin = { ctx.startActivity(android.content.Intent(ctx, app.mollyhub.claude.ClaudeLoginActivity::class.java)) },
+                    startDay = e.arguments?.getString("day")?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
+                    preselect = e.arguments?.getString("uuid")) }
             composable("appearance") { app.mollyhub.ui.settings.AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }

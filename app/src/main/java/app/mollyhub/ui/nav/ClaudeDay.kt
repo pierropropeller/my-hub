@@ -78,7 +78,7 @@ import java.time.format.DateTimeFormatter
  * scanning back until updates fall before a day finds every chat made on it or touched on it. Kept for the
  * life of the app; pull to refresh starts over.
  */
-object ClaudeDays {
+object ClaudeDayIndex {
     data class Chat(val uuid: String, val name: String, val created: ZonedDateTime, val updated: ZonedDateTime)
     data class Msg(val human: Boolean, val at: ZonedDateTime, val text: String)
     data class Detail(val updated: ZonedDateTime, val msgs: List<Msg>) {
@@ -166,20 +166,20 @@ private val HM = DateTimeFormatter.ofPattern("HH:mm")
 private val MDHM = DateTimeFormatter.ofPattern("M/d HH:mm")
 private val MD = DateTimeFormatter.ofPattern("M/d")
 
-private data class Row(val chat: ClaudeDays.Chat, val turns: Int?, val range: String, val tag: String?, val preview: String?)
+private data class Row(val chat: ClaudeDayIndex.Chat, val turns: Int?, val range: String, val tag: String?, val preview: String?)
 
 private fun rowsFor(day: LocalDate): Pair<List<Row>, List<Row>> {
     val today = LocalDate.now()
     fun fmt(t: ZonedDateTime) = if (t.toLocalDate() == day) t.format(HM) else t.format(MDHM)
-    val made = ClaudeDays.created(day).map { ch ->
-        val d = ClaudeDays.detail(ch.uuid)
+    val made = ClaudeDayIndex.created(day).map { ch ->
+        val d = ClaudeDayIndex.detail(ch.uuid)
         val first = d?.msgs?.firstOrNull()?.at ?: ch.created
         val last = d?.msgs?.lastOrNull()?.at ?: ch.updated
         Row(ch, d?.turns, "${fmt(first)} – ${fmt(last)}", if (last.toLocalDate() != day) "跨日" else null,
             d?.msgs?.firstOrNull { it.human }?.text)
     }
-    val cont = ClaudeDays.touched(day).mapNotNull { ch ->
-        val d = ClaudeDays.detail(ch.uuid)
+    val cont = ClaudeDayIndex.touched(day).mapNotNull { ch ->
+        val d = ClaudeDayIndex.detail(ch.uuid)
         val that = d?.msgs?.filter { it.at.toLocalDate() == day }
         if (d != null && that.isNullOrEmpty()) return@mapNotNull null
         val from = that?.firstOrNull()?.at
@@ -198,7 +198,7 @@ fun ClaudeDayScreen(c: AppContainer, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val day by GlobalDay.date.collectAsState()
-    val ver by ClaudeDays.version.collectAsState()
+    val ver by ClaudeDayIndex.version.collectAsState()
     var span by remember { mutableStateOf(StripSpan.around(day)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -210,21 +210,21 @@ fun ClaudeDayScreen(c: AppContainer, onOpen: (String) -> Unit) {
         if (!ClaudeClient.loggedIn()) return
         loading = true; error = null
         runCatching {
-            ClaudeDays.ensure(c.claude, minOf(day, span.from), fresh)
-            val chats = ClaudeDays.created(day) + ClaudeDays.touched(day)
-            ClaudeDays.loadDetails(c.claude, chats)
+            ClaudeDayIndex.ensure(c.claude, minOf(day, span.from), fresh)
+            val chats = ClaudeDayIndex.created(day) + ClaudeDayIndex.touched(day)
+            ClaudeDayIndex.loadDetails(c.claude, chats)
         }.onFailure { error = it.message ?: "讀取失敗" }
         loading = false
     }
     LaunchedEffect(day) { load(false) }
-    LaunchedEffect(span) { if (ClaudeClient.loggedIn()) runCatching { withContext(Dispatchers.IO) { ClaudeDays.ensure(c.claude, span.from) } } }
+    LaunchedEffect(span) { if (ClaudeClient.loggedIn()) runCatching { withContext(Dispatchers.IO) { ClaudeDayIndex.ensure(c.claude, span.from) } } }
 
     Column(Modifier.fillMaxSize().background(Molly.Bg)) {
         TopAppBar(title = { SourceTitle(Source.CLAUDE) }, actions = {
             IconButton(onClick = { month = YearMonth.from(day); calendar = true }) { Icon(Icons.Outlined.CalendarMonth, "月曆") }
-            IconButton(onClick = { onOpen("claude/rename") }) { Icon(Icons.Outlined.Tune, "批量改名") }
+            IconButton(onClick = { onOpen("claude/rename?day=$day") }) { Icon(Icons.Outlined.Tune, "批量改名") }
         })
-        val counts = remember(ver, span) { ClaudeDays.createdCounts(span.days) }
+        val counts = remember(ver, span) { ClaudeDayIndex.createdCounts(span.days) }
         WeekStrip(day, counts, onPick = { GlobalDay.set(it) }, onVisible = { f, t -> span = StripSpan.next(span, f, t) }) { d, sel ->
             StripValue(counts[d]?.takeIf { it > 0 }?.toString() ?: "", isWeekMax(counts, d), sel, StripColors.green())
         }
@@ -263,8 +263,8 @@ fun ClaudeDayScreen(c: AppContainer, onOpen: (String) -> Unit) {
     }
 
     if (calendar) {
-        LaunchedEffect(month) { runCatching { withContext(Dispatchers.IO) { ClaudeDays.ensure(c.claude, month.atDay(1)) } } }
-        val mc = remember(ver, month) { ClaudeDays.createdCounts((1..month.lengthOfMonth()).map { month.atDay(it) }) }
+        LaunchedEffect(month) { runCatching { withContext(Dispatchers.IO) { ClaudeDayIndex.ensure(c.claude, month.atDay(1)) } } }
+        val mc = remember(ver, month) { ClaudeDayIndex.createdCounts((1..month.lengthOfMonth()).map { month.atDay(it) }) }
         val max = mc.values.maxOrNull() ?: 0
         CalendarSheet(month, day, onMonth = { month = it },
             cell = { d -> val n = mc[d] ?: 0; CalCell(if (n > 0) "$n" else "", app.mollyhub.ui.common.pinkTint(n.toFloat(), max.toFloat())) },
@@ -282,7 +282,7 @@ private fun ChatRow(r: Row, first: Boolean, context: android.content.Context, on
     if (!first) HorizontalDivider(color = Molly.Line)
     Column(Modifier.fillMaxWidth().combinedClickable(
         onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/chat/${r.chat.uuid}"))) } },
-        onLongClick = { onOpen("claude/rename") },
+        onLongClick = { onOpen("claude/rename?day=${r.chat.created.toLocalDate()}&uuid=${r.chat.uuid}") },
     ).padding(vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(r.chat.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
