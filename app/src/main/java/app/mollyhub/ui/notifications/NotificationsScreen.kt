@@ -11,6 +11,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -200,22 +201,13 @@ fun NotificationsScreen(
             // Board 51g: the picked tab takes its category's own tag colour; 「全部」 picked = dark.
             item {
                 val on = s.selectedCategory == null
-                FilterChip(selected = on, onClick = { vm.selectCategory(null) }, label = { Text("全部 $total") },
-                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = Molly.Text, selectedLabelColor = Molly.Bg),
-                    border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(true, on, selectedBorderColor = Molly.Text))
+                TagFilterChip("全部 $total", on, Molly.Text, Molly.Bg, dot = null) { vm.selectCategory(null) }
             }
             items(s.categories.filter { (s.categoryCounts[it.id] ?: 0) > 0 || it.id == s.selectedCategory }
                 .sortedByDescending { s.categoryCounts[it.id] ?: 0 }, key = { it.id }) { c ->
                 val (bg, fg) = app.mollyhub.ui.common.notifTagColors(c.id)
                 val on = s.selectedCategory == c.id
-                FilterChip(
-                    selected = on,
-                    onClick = { vm.selectCategory(if (on) null else c.id) },
-                    label = { Text("${c.name} ${s.categoryCounts[c.id] ?: 0}") },
-                    leadingIcon = { Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(fg)) },
-                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = bg, selectedLabelColor = fg),
-                    border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(true, on, selectedBorderColor = bg),
-                )
+                TagFilterChip("${c.name} ${s.categoryCounts[c.id] ?: 0}", on, bg, fg, dot = fg) { vm.selectCategory(if (on) null else c.id) }
             }
         }
 
@@ -402,5 +394,22 @@ private fun AutoClearTag(pkg: String, label: String) {
                 }, label = { Text(r.time + if (r.enabled) "" else "（關）") })
             }
         }
+    }
+}
+
+/** Category tab under the week strip: same padding on both sides (FilterChip's leading icon left it lopsided). */
+@Composable
+private fun TagFilterChip(text: String, on: Boolean, onBg: androidx.compose.ui.graphics.Color, onFg: androidx.compose.ui.graphics.Color,
+                          dot: androidx.compose.ui.graphics.Color?, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    Row(
+        Modifier.height(32.dp).clip(shape)
+            .then(if (on) Modifier.background(onBg) else Modifier.border(1.dp, Molly.Line, shape))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (dot != null) Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
+        Text(text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = if (on) onFg else Molly.Text)
     }
 }

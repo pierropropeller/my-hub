@@ -128,9 +128,17 @@ private fun Root(container: AppContainer) {
         bottomBar = {
             NavigationBar(containerColor = Molly.Surface) {
                 slots.forEach { tab ->
+                    val selected = dest?.hierarchy?.any { it.route == tab.route } == true
                     NavigationBarItem(
-                        selected = dest?.hierarchy?.any { it.route == tab.route } == true,
-                        onClick = { go(tab) },
+                        selected = selected,
+                        onClick = {
+                            // Tapping the section you're already in goes back to its outermost page.
+                            if (selected) {
+                                val node = nav.graph.findNode(tab.route)
+                                val root = (node as? androidx.navigation.NavGraph)?.findStartDestination() ?: node
+                                if (root != null && !nav.popBackStack(root.id, inclusive = false)) go(tab)
+                            } else go(tab)
+                        },
                         icon = { Icon(tab.icon, null) },
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
