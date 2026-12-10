@@ -22,11 +22,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -241,10 +241,10 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit,
                                 BasicTextField(typed, { texts[ch.uuid] = it }, singleLine = true,
                                     textStyle = TextStyle(fontSize = 15.sp, color = Molly.Text), cursorBrush = SolidColor(Molly.Pink),
                                     modifier = Modifier.weight(1f))
-                                // Clears only the typed part; the pink date/count prefix stays.
-                                if (typed.isNotEmpty()) Box(Modifier.size(32.dp).clip(CircleShape).clickable { texts[ch.uuid] = "" }, contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.Cancel, "清空", tint = Molly.Muted, modifier = Modifier.size(18.dp))
-                                }
+                                // 清空: wipes only the hand-typed text; the prefix stays.
+                                if (typed.isNotEmpty()) Icon(Icons.Outlined.Close, "清空", tint = Molly.Muted,
+                                    modifier = Modifier.padding(start = 6.dp).size(28.dp).clip(CircleShape)
+                                        .clickable { texts[ch.uuid] = "" }.padding(5.dp))
                             }
                             mine[ch.uuid]?.texts?.firstOrNull()?.let {
                                 Text("你：$it", fontSize = 12.sp, color = Molly.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
