@@ -166,6 +166,7 @@ interface LedgerDao {
     @Insert suspend fun insert(e: LedgerEntryEntity): Long
     @Update suspend fun update(e: LedgerEntryEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<LedgerEntryEntity>)
+    @Query("SELECT * FROM ledger_entries WHERE name = :name AND category IS NULL AND deleted = 0 AND internal = 0") suspend fun uncategorisedNamed(name: String): List<LedgerEntryEntity>
     @Query("SELECT * FROM ledger_entries WHERE id = :id") suspend fun get(id: Long): LedgerEntryEntity?
     @Query("SELECT * FROM ledger_entries WHERE id = :id") fun observe(id: Long): Flow<LedgerEntryEntity?>
     @Query("SELECT category AS name, COUNT(*) AS n FROM ledger_entries WHERE deleted = 0 AND category IS NOT NULL GROUP BY category")

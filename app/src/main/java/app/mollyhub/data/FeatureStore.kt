@@ -30,6 +30,8 @@ data class LedgerConfig(
     /** App → default account for its rules. */
     val appAccounts: Map<String, String> = DEFAULT_APP_ACCOUNTS,
     val tickers: List<String> = listOf("ANT"),
+    /** 記錄詳情「以後 X 都分到 Y」: entry name → category for new uncategorised entries. */
+    val nameCategories: Map<String, String> = emptyMap(),
 ) {
     fun accountFor(pkg: String?): String? = pkg?.let { appAccounts[it] }
 
@@ -156,6 +158,7 @@ class FeatureStore(private val context: Context) {
                 } ?: LedgerConfig.DEFAULT_ACCOUNTS,
                 appAccounts = o.optJSONObject("appAccounts")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: LedgerConfig.DEFAULT_APP_ACCOUNTS,
                 tickers = o.optJSONArray("tickers")?.let(::strings) ?: listOf("ANT"),
+                nameCategories = o.optJSONObject("nameCats")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: emptyMap(),
             )
         }.getOrDefault(LedgerConfig())
     }
@@ -165,7 +168,8 @@ class FeatureStore(private val context: Context) {
         .put("takeoverPay", c.takeoverPay).put("categories", JSONArray(c.categories)).put("catsV", LedgerConfig.CATEGORIES_VERSION)
         .put("accounts", JSONArray().apply { c.accounts.forEach { put(JSONObject().put("name", it.name).put("mine", it.mine).put("aliases", JSONArray(it.aliases))) } })
         .put("appAccounts", JSONObject().apply { c.appAccounts.forEach { (k, v) -> put(k, v) } })
-        .put("tickers", JSONArray(c.tickers)).toString()
+        .put("tickers", JSONArray(c.tickers))
+        .put("nameCats", JSONObject().apply { c.nameCategories.forEach { (k, v) -> put(k, v) } }).toString()
 
     /** 流水賬 / 定時清除 / 軌跡樣式 settings as stored, for the .mhub backup. */
     suspend fun exportRaw(): JSONObject {
