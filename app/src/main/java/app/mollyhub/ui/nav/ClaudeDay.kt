@@ -131,7 +131,23 @@ object ClaudeDayIndex {
     /** Older chats whose last update is on or after [day]: they may have had messages that day. */
     fun touched(day: LocalDate) = chatsMap.values.filter { it.created.toLocalDate() < day && !it.updated.toLocalDate().isBefore(day) }
 
-    fun detail(uuid: String) = details[uuid]
+    fun detail(uuid: String) = details[uuid] ?: fromDisk(uuid)?.also { synchronized(details) { details[uuid] = it } }
+
+    /** files/claude_cache/msgs_<uuid>.json: each chat's messages, kept until the chat changes, so they survive restarts. */
+    @Volatile var diskDir: java.io.File? = null
+    private fun file(uuid: String) = diskDir?.let { java.io.File(it, "msgs_$uuid.json") }
+    private fun fromDisk(uuid: String): Detail? = runCatching {
+        val o = JSONObject(file(uuid)?.takeIf { it.exists() }?.readText() ?: return null)
+        val upd = time(o.optString("updated")) ?: return null
+        val a = o.getJSONArray("msgs")
+        Detail(upd, (0 until a.length()).mapNotNull { i ->
+            val m = a.getJSONObject(i); time(m.optString("at"))?.let { Msg(m.optBoolean("h"), it, m.optString("t")) }
+        })
+    }.getOrNull()
+    private fun toDisk(uuid: String, d: Detail) = runCatching {
+        val a = JSONArray(); d.msgs.forEach { a.put(JSONObject().put("h", it.human).put("at", it.at.toOffsetDateTime().toString()).put("t", it.text)) }
+        file(uuid)?.writeText(JSONObject().put("updated", d.updated.toOffsetDateTime().toString()).put("msgs", a).toString())
+    }
 
     private fun text(m: JSONObject): String {
         m.optString("text").takeIf { it.isNotBlank() }?.let { return it }
@@ -143,7 +159,8 @@ object ClaudeDayIndex {
     /** Messages of each chat (cached until the chat changes), four at a time. */
     suspend fun loadDetails(client: ClaudeClient, chats: List<Chat>) = coroutineScope {
         val gate = Semaphore(4)
-        chats.filter { details[it.uuid]?.updated != it.updated }.map { ch ->
+        // Rows fill in one by one (before, nothing showed until every chat had loaded, and a slow one held up the rest).
+        chats.filter { detail(it.uuid)?.updated?.toInstant() != it.updated.toInstant() }.map { ch ->
             async(Dispatchers.IO) {
                 gate.withPermit {
                     runCatching {
@@ -153,7 +170,10 @@ object ClaudeDayIndex {
                             val at = time(m.optString("created_at")) ?: return@mapNotNull null
                             Msg(m.optString("sender") == "human", at, text(m).trim())
                         }
-                        synchronized(details) { details[ch.uuid] = Detail(ch.updated, list) }
+                        val d = Detail(ch.updated, list)
+                        synchronized(details) { details[ch.uuid] = d }
+                        toDisk(ch.uuid, d)
+                        version.value++
                     }
                 }
             }
@@ -205,6 +225,7 @@ fun ClaudeDayScreen(c: AppContainer, onOpen: (String) -> Unit) {
     var calendar by remember { mutableStateOf(false) }
     var month by remember { mutableStateOf(YearMonth.from(day)) }
     val loggedIn = remember { ClaudeClient.loggedIn() }
+    remember { ClaudeDayIndex.diskDir = java.io.File(context.filesDir, "claude_cache").apply { mkdirs() } }
 
     suspend fun load(fresh: Boolean) {
         if (!ClaudeClient.loggedIn()) return
