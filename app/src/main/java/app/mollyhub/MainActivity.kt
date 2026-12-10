@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -110,7 +111,11 @@ private fun Root(container: AppContainer) {
     remember { app.mollyhub.ui.nav.NavSlots.load(context) }
     val slots by app.mollyhub.ui.nav.NavSlots.slots.collectAsState()
     // A navbar section opens like a tab; one that isn't in the navbar is pushed on top, so Back returns to where you were.
+    // The navbar section you're in. Many sub-pages (設定's pages, 時間線's location settings, 對話's rename page) sit outside
+    // their section's nav graph, so the graph alone can't tell which tab they belong to.
+    var activeTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(slots.firstOrNull()?.key) }
     fun go(s: app.mollyhub.ui.nav.Source) {
+        if (s in slots) activeTab = s.key
         if (s in slots) nav.navigate(s.route) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -127,8 +132,14 @@ private fun Root(container: AppContainer) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar(containerColor = Molly.Surface) {
+                val inSection = app.mollyhub.ui.nav.Source.entries.firstOrNull { s -> dest?.hierarchy?.any { it.route == s.route } == true }
+                // A section that isn't in the navbar lights no tab; a page outside every section belongs to the tab you came from.
+                val current = when {
+                    inSection != null -> inSection.takeIf { it in slots }
+                    else -> slots.firstOrNull { it.key == activeTab }
+                }
                 slots.forEach { tab ->
-                    val selected = dest?.hierarchy?.any { it.route == tab.route } == true
+                    val selected = tab == current
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
@@ -136,7 +147,10 @@ private fun Root(container: AppContainer) {
                             if (selected) {
                                 val node = nav.graph.findNode(tab.route)
                                 val root = (node as? androidx.navigation.NavGraph)?.findStartDestination() ?: node
-                                if (root != null && !nav.popBackStack(root.id, inclusive = false)) go(tab)
+                                if (root == null || !nav.popBackStack(root.id, inclusive = false)) nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id)
+                                    launchSingleTop = true
+                                }
                             } else go(tab)
                         },
                         icon = { Icon(tab.icon, null) },
