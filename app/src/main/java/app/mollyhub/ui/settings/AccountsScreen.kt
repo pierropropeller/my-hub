@@ -211,6 +211,16 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit
                 onLogout = { c.claude.logout { tick++ } },
                 extra = if (claudeIn) ({ Button(onClick = { onOpen("claude/rename") }) { Text("批量改名") }; Spacer(Modifier.width(8.dp)) }) else null,
             )
+            val grokIn = app.mollyhub.grok.GrokClient.loggedIn()
+            AccountCard(
+                service = "Grok",
+                badge = "G", badgeBg = Color(0xFF24323F), badgeFg = Color.White,
+                avatar = null,
+                subtitle = if (!grokIn) "未登入 · 常駐通知顯示 Grok 用量" else "已登入",
+                loggedIn = grokIn,
+                onLogin = { context.startActivity(Intent(context, app.mollyhub.grok.GrokLoginActivity::class.java)) },
+                onLogout = { app.mollyhub.grok.GrokClient.logout { tick++ } },
+            )
             TranscribeCard(c.bili.transcriber)
             Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

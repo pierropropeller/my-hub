@@ -206,7 +206,7 @@ class ClaudeClient(private val context: Context) {
     }
 
     /** The site's usage page data: five_hour / seven_day { utilization, resets_at }. */
-    suspend fun usage(): JSONObject = getJson("/api/organizations/${orgId()}/usage") as JSONObject
+    suspend fun usage(): JSONObject = getJson("/api/organizations/${orgId()}/usage?via=plan") as JSONObject
 
     /** Name / email for the account card. */
     suspend fun refreshProfile() {

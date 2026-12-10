@@ -20,3 +20,16 @@ class AiUsageTest {
         assertNull(u.fiveHour); assertNull(u.week)
     }
 }
+
+class AiUsageGrokTest {
+    @Test fun parsesGrokAndFormats() {
+        val g = AiUsage.parseGrok(JSONObject("""{"currentPeriodStart":"2026-12-05T16:20:44.098Z","nextResetTimestampUtc":"2026-12-12T16:20:44.098Z","usagePercent":100}"""))!!
+        assertEquals(100, g.pct)
+        val hk = java.time.ZoneId.of("Asia/Hong_Kong")
+        val today = java.time.LocalDate.of(2026, 12, 10)
+        assertEquals("12/13 週日 00:20", AiUsage.whenLabel(g.resetsAt!!, hk, today, true))
+        assertEquals("17:59", AiUsage.whenLabel(java.time.Instant.parse("2026-12-10T09:59:59Z"), hk, today, true))
+        assertEquals("12/15 週二", AiUsage.whenLabel(java.time.Instant.parse("2026-12-15T05:59:59Z"), hk, today, false))
+        assertNull(AiUsage.parseGrok(JSONObject("{}")))
+    }
+}

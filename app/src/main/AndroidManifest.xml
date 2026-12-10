@@ -93,6 +93,11 @@
             android:label="登入 Claude"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
+            android:name=".grok.GrokLoginActivity"
+            android:exported="false"
+            android:label="登入 Grok"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name=".takeover.NotifTapActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -190,6 +195,7 @@
             </intent-filter>
         </service>
         <receiver android:name=".quotes.QuoteReceiver" android:exported="false" />
+        <receiver android:name=".usage.UsageRefreshReceiver" android:exported="false" />
         <receiver android:name=".notifications.AutoClearReceiver" android:exported="false" />
         <receiver android:name=".unreplied.UnrepliedReceiver" android:exported="false" />
         <receiver android:name=".location.ActivityTransitionReceiver" android:exported="false" />
