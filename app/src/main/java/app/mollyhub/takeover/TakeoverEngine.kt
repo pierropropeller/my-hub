@@ -202,7 +202,58 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
         }
         if (ch?.key == "otp") b.setTimeoutAfter(10 * 60_000L)
         b.extras.putString(EXTRA_ORIGINAL_KEY, sbn.key)
+        val groupKey = groupKeyFor(ch, cfg)
+        if (groupKey != null) b.setGroup(groupKey).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
         nm.notify(TAG, sbn.key.hashCode(), b.build())
+        if (groupKey != null) runCatching { postSummary(groupKey, ch, cfg) }.onFailure { Log.w("MollyHub", "group summary failed", it) }
+    }
+
+    // ---- Grouping: one swipe on the group header clears every re-post in it ----
+
+    private fun groupKeyFor(ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover): String? = when (cfg.groupMode) {
+        SettingsStore.GROUP_NONE -> null
+        SettingsStore.GROUP_CATEGORY -> "mh_takeover_${ch?.key ?: "pending"}"
+        else -> "mh_takeover_all"
+    }
+
+    private val summaryChannelId = "th_summary"
+
+    /** Header of the group. It never alerts itself (children alert per their own channel). */
+    private fun postSummary(groupKey: String, ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover) {
+        val children = nm.activeNotifications.filter {
+            it.tag == TAG && it.notification.group == groupKey && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+        }.sortedByDescending { it.notification.`when` }
+        if (children.isEmpty()) return
+        val all = cfg.groupMode != SettingsStore.GROUP_CATEGORY
+        val channelId = if (all) {
+            ensureGroup()
+            nm.createNotificationChannel(NotificationChannel(summaryChannelId, "代發通知分組", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                group = GROUP; description = "把代發通知收在一起的標題列，本身不響也不彈出"
+                setSound(null, null); enableVibration(false)
+            })
+            summaryChannelId
+        } else ensureChannel(ch)
+        val name = if (all) "代發通知" else ch?.name ?: "待定"
+        val style = Notification.InboxStyle().setSummaryText("${children.size} 則")
+        children.take(6).forEach { n ->
+            val e = n.notification.extras
+            val t = e.getCharSequence(Notification.EXTRA_TITLE) ?: e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+            val x = e.getCharSequence(Notification.EXTRA_TEXT)
+            style.addLine(listOfNotNull(t, x).joinToString("："))
+        }
+        val icon = if (all) TakeoverIcons.ARCHIVE else ch?.iconPath ?: TakeoverIcons.HOURGLASS
+        val b = Notification.Builder(context, channelId)
+            .setSmallIcon(Icon.createWithBitmap(iconBitmap(icon)))
+            .setContentTitle("$name · ${children.size} 則")
+            .setContentText(children.mapNotNull { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) }.distinct().take(3).joinToString("、"))
+            .setStyle(style)
+            .setGroup(groupKey).setGroupSummary(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        if (!all) ch?.let { b.setColor(it.color.toInt()) }
+        nm.notify(SUMMARY_TAG, groupKey.hashCode(), b.build())
     }
 
     /**
@@ -295,6 +346,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
     companion object {
         const val GROUP = "takeover"
         const val TAG = "takeover"
+        const val SUMMARY_TAG = "takeover_summary"
         const val EXTRA_ORIGINAL_KEY = "mollyhub.original_key"
 
         /** Draws 24×24 path data as a white stroke on a transparent 96×96 bitmap (status-bar icon). */
