@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -169,7 +170,10 @@ private fun Root(container: AppContainer) {
             }
         },
     ) { pad ->
-        NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())) {
+        // consumeWindowInsets: the navbar's height already counts toward the keyboard, so imePadding() further down
+        // only adds what the keyboard covers beyond it (before, a blank block sat above the keyboard on the wish editor).
+        NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())
+            .consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()))) {
             composable("mcp") { HubScreen(container, snackbar, onBack = { nav.popBackStack() }) }
             navigation(startDestination = "notif/list", route = Tab.Notifications.route) {
                 composable("notif/list") {
