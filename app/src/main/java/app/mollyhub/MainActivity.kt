@@ -241,6 +241,7 @@ private fun Root(container: AppContainer) {
                     app.mollyhub.ui.ledger.LedgerFullScreen(container, e.arguments?.getString("mode") ?: "cat", d, onBack = { nav.popBackStack() })
                 }
                 composable("wish") { app.mollyhub.ui.wish.WishListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+                composable("wish-got") { app.mollyhub.ui.wish.WishListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, bought = true) }
                 composable("wish/{id}") { e ->
                     app.mollyhub.ui.wish.WishItemScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
                 }
@@ -255,6 +256,7 @@ private fun Root(container: AppContainer) {
                 composable("ledger/pending") { app.mollyhub.ui.ledger.LedgerPendingScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                 composable("ledger/inbox") { app.mollyhub.ui.ledger.LedgerInboxScreen(container, onBack = { nav.popBackStack() }) }
                 composable("ledger/settings") { app.mollyhub.ui.ledger.LedgerSettingsScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+                composable("ledger/sources") { app.mollyhub.ui.ledger.LedgerSettingsScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, page = "sources") }
                 composable("ledger/rules") { app.mollyhub.ui.ledger.LedgerRulesScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                 composable("ledger/rule/{id}?pending={pending}") { e ->
                     app.mollyhub.ui.ledger.LedgerRuleScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0L,

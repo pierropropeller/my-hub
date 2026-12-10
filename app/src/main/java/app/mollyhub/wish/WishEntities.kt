@@ -1,5 +1,7 @@
 package app.mollyhub.wish
 
+import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -34,7 +36,10 @@ data class WishEntity(
     val ledgerEntryId: Long? = null,
     /** me | mcp */
     val source: String = "me",
+    /** User-made categories (board 49f), newline separated; an item can have several. */
+    @ColumnInfo(defaultValue = "") val categories: String = "",
 ) {
+    val categoryList: List<String> get() = categories.split('\n').filter { it.isNotBlank() }
     val photoList: List<String> get() = photos.split('\n').filter { it.isNotBlank() }
     val bought: Boolean get() = boughtAt != null
 }
@@ -78,4 +83,17 @@ object WishLove {
         love >= 30 -> "有啲想"
         else -> "一點點"
     }
+}
+
+/** Wish-list prefs: the user's own categories (49f) and the 常用 cover icons (49d, newest first, max 8). */
+object WishPrefs {
+    const val RECENT_MAX = 8
+    val DEFAULT_RECENT = listOf("umbrella", "shopping-bag", "shirt", "footprints", "headphones", "book-open", "camera", "gem")
+    private fun p(c: Context) = c.getSharedPreferences("wish", Context.MODE_PRIVATE)
+    fun categories(c: Context): List<String> = p(c).getString("cats", null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+    fun setCategories(c: Context, list: List<String>) = p(c).edit().putString("cats", list.distinct().joinToString("\n")).apply()
+    fun recent(c: Context): List<String> = p(c).getString("recent", null)?.split('\n')?.filter { it.isNotBlank() } ?: DEFAULT_RECENT
+    /** First in, last out: the new one goes first and the oldest drops off past [RECENT_MAX]. */
+    fun pushRecent(c: Context, name: String): List<String> =
+        (listOf(name) + recent(c).filter { it != name }).take(RECENT_MAX).also { p(c).edit().putString("recent", it.joinToString("\n")).apply() }
 }
