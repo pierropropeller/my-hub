@@ -109,9 +109,9 @@ object AiUsage {
         }
     }
 
-    /** "C 13% · G 100%" for the small header; null when there is nothing to show. */
+    /** "C 49% · G 100%" (Claude weekly %) for the small header; null when there is nothing to show. */
     fun short(): String? = listOfNotNull(
-        claude?.fiveHour?.let { "C ${it.pct}%" } ?: claudeError?.let { "C $it" },
+        (claude?.week ?: claude?.fiveHour)?.let { "C ${it.pct}%" } ?: claudeError?.let { "C $it" },
         grok?.let { "G ${it.pct}%" } ?: grokError?.let { "G $it" },
     ).joinToString(" · ").ifEmpty { null }
 
@@ -120,12 +120,12 @@ object AiUsage {
         val lines = mutableListOf<String>()
         claude?.let { c ->
             val parts = listOfNotNull(
-                c.fiveHour?.let { "當前 ${it.pct}%" + (it.resetsAt?.let { r -> "（${whenLabel(r, zone, today, true)} 重置）" } ?: "") },
                 c.week?.let { "本週 ${it.pct}%" },
+                c.fiveHour?.let { "當前 ${it.pct}%" + (it.resetsAt?.let { r -> "（${whenLabel(r, zone, today, true)} 重置）" } ?: "") },
             )
             if (parts.isNotEmpty()) lines += "Claude " + parts.joinToString(" · ")
         } ?: claudeError?.let { lines += "Claude $it" }
-        grok?.let { g -> lines += "Grok 本週 ${g.pct}%" + (g.resetsAt?.let { "（${whenLabel(it, zone, today, true)} 重置）" } ?: "") }
+        grok?.let { g -> lines += "Grok 本週 ${g.pct}%" }
             ?: grokError?.let { lines += "Grok $it" }
         return lines.joinToString("\n").ifEmpty { null }
     }
