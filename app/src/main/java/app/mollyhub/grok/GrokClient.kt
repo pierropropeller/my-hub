@@ -82,11 +82,14 @@ class GrokClient(private val context: Context) {
             var loaded = false
             wv.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) { if (url?.startsWith(ORIGIN) == true) loaded = true }
+                // Stay on grok.com: a sign-in redirect would mean we're not logged in there.
+                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) =
+                    !request.url.toString().startsWith(ORIGIN)
             }
             val out = CompletableDeferred<Resp>()
             wv.addJavascriptInterface(Bridge(out), "MollyGrok")
             try {
-                wv.loadUrl("$ORIGIN/robots.txt")
+                wv.loadUrl("$ORIGIN/dashboard")
                 val start = System.currentTimeMillis()
                 while (System.currentTimeMillis() - start < 25_000) {
                     delay(700)
@@ -119,13 +122,14 @@ class GrokClient(private val context: Context) {
         var r = if (viaWeb) viaWebView(path, body) else runCatching { direct(path, body) }.getOrElse {
             Log.w(TAG, "grok direct failed: $it"); Resp(0, "")
         }
-        if (!viaWeb && (r.status == 0 || challenge(r))) {
+        if (!viaWeb && r.status !in 200..299) {
+            Log.i(TAG, "grok direct got ${r.status}, retrying in WebView")
             r = viaWebView(path, body)
             if (r.status in 200..299) prefs.edit().putBoolean("via_webview", true).apply()
         }
         when {
             r.status in 200..299 -> runCatching { JSONObject(r.body) }.getOrElse { throw GrokException("grok.com 回應看不懂") }
-            r.status == 401 || r.status == 403 && !challenge(r) -> throw GrokException("grok.com 未登入（HTTP ${r.status}）", r.status)
+            r.status == 401 -> throw GrokException("grok.com 未登入（HTTP 401）", 401)
             else -> throw GrokException("grok.com HTTP ${r.status}", r.status)
         }
     }

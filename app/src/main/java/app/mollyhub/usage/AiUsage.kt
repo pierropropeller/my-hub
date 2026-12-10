@@ -97,7 +97,11 @@ object AiUsage {
                         .onSuccess { grok = it; grokError = null }
                         .onFailure {
                             Log.w(TAG, "grok usage: $it")
-                            grokError = if (it is GrokException && it.status in listOf(401, 403)) "要重新登入" else "讀不到"
+                            grokError = when {
+                                it is GrokException && it.status == 401 -> "要重新登入"
+                                it is GrokException && it.status > 0 -> "讀不到（${it.status}）"
+                                else -> "讀不到"
+                            }
                         }
                 } else { grok = null; grokError = null }
             }
@@ -116,8 +120,8 @@ object AiUsage {
         val lines = mutableListOf<String>()
         claude?.let { c ->
             val parts = listOfNotNull(
-                c.fiveHour?.let { "5 小時 ${it.pct}%" + (it.resetsAt?.let { r -> "（${whenLabel(r, zone, today, true)} 重置）" } ?: "") },
-                c.week?.let { "本週 ${it.pct}%" + (it.resetsAt?.let { r -> "（${whenLabel(r, zone, today, false)}）" } ?: "") },
+                c.fiveHour?.let { "當前 ${it.pct}%" + (it.resetsAt?.let { r -> "（${whenLabel(r, zone, today, true)} 重置）" } ?: "") },
+                c.week?.let { "本週 ${it.pct}%" },
             )
             if (parts.isNotEmpty()) lines += "Claude " + parts.joinToString(" · ")
         } ?: claudeError?.let { lines += "Claude $it" }

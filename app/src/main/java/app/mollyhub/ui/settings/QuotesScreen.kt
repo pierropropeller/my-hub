@@ -236,7 +236,7 @@ private fun AiUsageCard() {
                         Text(
                             when {
                                 !loggedIn -> if (key == "claude") "要先登入 claude.ai" else "要先登入 grok.com"
-                                key == "claude" -> "已登入 · 顯示 5 小時＋本週"
+                                key == "claude" -> "已登入 · 顯示當前＋本週"
                                 else -> "已登入 · 顯示本週"
                             },
                             style = MaterialTheme.typography.bodySmall, color = if (loggedIn) Molly.TextDim else Molly.Warn,
