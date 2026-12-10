@@ -9,6 +9,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Notifications
@@ -104,21 +106,31 @@ private fun Root(container: AppContainer) {
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { app.mollyhub.ui.nav.NavSlots.load(context) }
+    val slots by app.mollyhub.ui.nav.NavSlots.slots.collectAsState()
+    // A navbar section opens like a tab; one that isn't in the navbar is pushed on top, so Back returns to where you were.
+    fun go(s: app.mollyhub.ui.nav.Source) {
+        if (s in slots) nav.navigate(s.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        } else nav.navigate(s.route) { launchSingleTop = true }
+    }
+    val menu = remember { app.mollyhub.ui.nav.SourceMenu { go(it) } }
+    val startRoute = remember { slots.firstOrNull { it.isSection }?.route ?: Tab.Notifications.route }
+
+    androidx.compose.runtime.CompositionLocalProvider(app.mollyhub.ui.nav.LocalSourceMenu provides menu) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Molly.Bg,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar(containerColor = Molly.Surface) {
-                Tab.entries.forEach { tab ->
+                slots.forEach { tab ->
                     NavigationBarItem(
                         selected = dest?.hierarchy?.any { it.route == tab.route } == true,
-                        onClick = {
-                            nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { go(tab) },
                         icon = { Icon(tab.icon, null) },
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
@@ -135,7 +147,7 @@ private fun Root(container: AppContainer) {
             }
         },
     ) { pad ->
-        NavHost(nav, startDestination = Tab.Notifications.route, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())) {
+        NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(bottom = pad.calculateBottomPadding())) {
             composable("mcp") { HubScreen(container, snackbar, onBack = { nav.popBackStack() }) }
             navigation(startDestination = "notif/list", route = Tab.Notifications.route) {
                 composable("notif/list") {
@@ -232,6 +244,10 @@ private fun Root(container: AppContainer) {
             composable(Tab.Settings.route) {
                 SettingsScreen(container, onOpen = { nav.navigate(it) })
             }
+            composable("nav-slots") { app.mollyhub.ui.nav.NavSlotsScreen(onBack = { nav.popBackStack() }) }
+            navigation(startDestination = "claude/day", route = app.mollyhub.ui.nav.Source.CLAUDE.route) {
+                composable("claude/day") { app.mollyhub.ui.nav.ClaudeDayScreen(container, onOpen = { nav.navigate(it) }) }
+            }
             composable("sync") { app.mollyhub.ui.backup.SyncBackupScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
             composable("notion-restore") { app.mollyhub.ui.backup.NotionRestoreScreen(container, onBack = { nav.popBackStack() }) }
             composable("recipients") { app.mollyhub.ui.settings.RecipientsScreen(container, onBack = { nav.popBackStack() }) }
@@ -245,5 +261,8 @@ private fun Root(container: AppContainer) {
             composable("export") { app.mollyhub.ui.backup.ExportScreen(container, onBack = { nav.popBackStack() }) }
             composable("import") { app.mollyhub.ui.backup.ImportScreen(container, onBack = { nav.popBackStack() }) }
         }
+    }
+    app.mollyhub.ui.nav.SourceMenuOverlay(container, menu, slots)
+    }
     }
 }

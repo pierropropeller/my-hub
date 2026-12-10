@@ -137,7 +137,7 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
             )
         } else {
             TopAppBar(
-                title = { Text("截圖", fontWeight = FontWeight.SemiBold) },
+                title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.SHOTS) },
                 actions = {
                     IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); monthMode = true }) {
                         Icon(Icons.Outlined.CalendarMonth, "月曆")

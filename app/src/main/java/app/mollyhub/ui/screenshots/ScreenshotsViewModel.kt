@@ -1,5 +1,6 @@
 package app.mollyhub.ui.screenshots
 
+import app.mollyhub.ui.common.GlobalDay
 import app.mollyhub.ui.common.StripSpan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,7 +34,7 @@ data class ShotsState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScreenshotsViewModel(private val c: AppContainer) : ViewModel() {
     private val zone = ZoneId.systemDefault()
-    private val date = MutableStateFlow(LocalDate.now())
+    private val date = GlobalDay.date
     private val selection = MutableStateFlow<Set<Long>>(emptySet())
     private val app = MutableStateFlow<String?>(null)
     private val month = MutableStateFlow(java.time.YearMonth.now())
@@ -45,7 +46,7 @@ class ScreenshotsViewModel(private val c: AppContainer) : ViewModel() {
         c.screenshots.dao.observeDayCounts(startOf(m.atDay(1)), startOf(m.atEndOfMonth().plusDays(1)), offset)
     }
 
-    private val span = MutableStateFlow(StripSpan.around(LocalDate.now()))
+    private val span = MutableStateFlow(StripSpan.around(GlobalDay.date.value))
     private val stripCounts = span.flatMapLatest { sp -> c.screenshots.dao.observeDayCounts(startOf(sp.from), startOf(sp.to), offset) }
 
     val state = combine(date, month) { d, m -> d to m }.flatMapLatest { (d, m) ->

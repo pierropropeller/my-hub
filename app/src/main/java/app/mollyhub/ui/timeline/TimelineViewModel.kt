@@ -86,7 +86,7 @@ data class TimelineUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class TimelineViewModel(private val repo: TimelineRepository, val loc: app.mollyhub.location.LocationRepository) : ViewModel() {
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private val date = MutableStateFlow(LocalDate.now())
+    private val date = app.mollyhub.ui.common.GlobalDay.date
     private val monthMode = MutableStateFlow(false)
     private val month = MutableStateFlow(YearMonth.now())
 
@@ -103,7 +103,7 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
             Triple(Triple(s, e, g), from, to)
         }
     }
-    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(LocalDate.now()))
+    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(app.mollyhub.ui.common.GlobalDay.date.value))
     private val week = span.flatMapLatest { sp -> repo.observeDayUsage(startOf(sp.from), startOf(sp.to), offset(sp.from)) }
     private val locDay = date.flatMapLatest { d -> loc.observeDay(startOf(d), startOf(d.plusDays(1))) }
     private val monthData = month.flatMapLatest { m ->

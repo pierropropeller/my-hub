@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Tune
@@ -96,7 +97,7 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
     val missing = remember(tick, shots.enabled, loc) { missingPermissions(context, shots.enabled, loc, onOpen, openA11y) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("設定", fontWeight = FontWeight.Bold) })
+        TopAppBar(title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.SETTINGS) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             if (missing.isNotEmpty()) PermissionCard(missing)
 
@@ -131,6 +132,8 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
             NavRow(Icons.Outlined.Palette, "外觀", when (app.mollyhub.ui.theme.Appearance.mode) {
                 app.mollyhub.ui.theme.Appearance.LIGHT -> "淺色"; app.mollyhub.ui.theme.Appearance.DARK -> "深色"; else -> "跟隨系統"
             }) { onOpen("appearance") }
+            val navSlots by app.mollyhub.ui.nav.NavSlots.slots.collectAsState()
+            NavRow(Icons.Outlined.ViewWeek, "底部按鈕", navSlots.joinToString("、") { it.label }) { onOpen("nav-slots") }
             NavRow(Icons.Outlined.Info, "關於", "MollyHub ${BuildConfigInfo.versionName(context)} · 下載新版") {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pierropropeller/my-hub/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }

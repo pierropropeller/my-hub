@@ -39,7 +39,7 @@ data class NotificationsUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationsViewModel(private val repo: NotificationRepository) : ViewModel() {
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private val date = MutableStateFlow(LocalDate.now())
+    private val date = app.mollyhub.ui.common.GlobalDay.date
     private val category = MutableStateFlow<Long?>(null)
     private val selection = MutableStateFlow<Set<Long>>(emptySet())
     private val query = MutableStateFlow<String?>(null)
@@ -56,7 +56,7 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
 
     private val dayItems = date.flatMapLatest { d -> repo.observeRange(startOf(d), startOf(d.plusDays(1))) }
     private val dayCatCounts = date.flatMapLatest { d -> repo.observeCategoryCounts(startOf(d), startOf(d.plusDays(1))) }
-    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(LocalDate.now()))
+    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(app.mollyhub.ui.common.GlobalDay.date.value))
     private val weekCounts = span.flatMapLatest { sp ->
         val offset = zone.rules.getOffset(sp.from.atStartOfDay()).totalSeconds * 1000L
         repo.observeDayCounts(startOf(sp.from), startOf(sp.to), offset)

@@ -119,8 +119,8 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
     val today = LocalDate.now(zone)
     var ant by rememberSaveable { mutableStateOf(false) }
     var sheet by rememberSaveable { mutableStateOf(false) }
-    var day by rememberSaveable { mutableStateOf(today.toEpochDay()) }
-    val date = LocalDate.ofEpochDay(day)
+    val date by app.mollyhub.ui.common.GlobalDay.date.collectAsState()
+    val day = date.toEpochDay()
     val monthStart = today.withDayOfMonth(1)
     val monthRows by remember(monthStart) { c.ledger.observeRange(ms(monthStart), ms(monthStart.plusMonths(1))) }.collectAsState(initial = emptyList())
     var span by remember { mutableStateOf(app.mollyhub.ui.common.StripSpan.around(date)) }
@@ -136,7 +136,7 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("流水賬", fontWeight = FontWeight.Bold) },
+            title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.LEDGER) },
             actions = {
                 IconButton(onClick = { onOpen("wish") }) { Icon(androidx.compose.material.icons.Icons.Outlined.ShoppingCart, "物慾清單") }
                 IconButton(onClick = { onOpen("ledger/inbox") }) {
@@ -155,7 +155,7 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
             }
             item {
                 val byDay = weekRows.groupBy { timeOf(it.at).toLocalDate() }
-                app.mollyhub.ui.common.WeekStrip(date, emptyMap(), onPick = { day = it.toEpochDay() },
+                app.mollyhub.ui.common.WeekStrip(date, emptyMap(), onPick = { app.mollyhub.ui.common.GlobalDay.set(it) },
                     onVisible = { f, t -> span = app.mollyhub.ui.common.StripSpan.next(span, f, t) }) { d, sel ->
                     val amt = shortNet(byDay[d].orEmpty())
                     Text(amt.ifEmpty { " " }, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
@@ -196,7 +196,7 @@ fun LedgerScreen(c: AppContainer, onOpen: (String) -> Unit) {
             }
         }
     }
-    if (sheet) LedgerMonthSheet(c, date, onDismiss = { sheet = false }) { d -> day = d.toEpochDay(); sheet = false }
+    if (sheet) LedgerMonthSheet(c, date, onDismiss = { sheet = false }) { d -> app.mollyhub.ui.common.GlobalDay.set(d); sheet = false }
 }
 
 @Composable
