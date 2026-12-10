@@ -131,6 +131,20 @@ object ClaudeDayIndex {
     /** Older chats whose last update is on or after [day]: they may have had messages that day. */
     fun touched(day: LocalDate) = chatsMap.values.filter { it.created.toLocalDate() < day && !it.updated.toLocalDate().isBefore(day) }
 
+    /** A chat was deleted (here or over MCP): drop it locally. */
+    fun forget(uuid: String) {
+        synchronized(chatsMap) { chatsMap.remove(uuid) }
+        synchronized(details) { details.remove(uuid) }
+        runCatching { file(uuid)?.delete() }
+        version.value++
+    }
+
+    /** A chat was renamed: show the new name without refetching. */
+    fun renamed(uuid: String, name: String) {
+        synchronized(chatsMap) { chatsMap[uuid]?.let { chatsMap[uuid] = it.copy(name = name) } }
+        version.value++
+    }
+
     fun detail(uuid: String) = details[uuid] ?: fromDisk(uuid)?.also { synchronized(details) { details[uuid] = it } }
 
     /** files/claude_cache/msgs_<uuid>.json: each chat's messages, kept until the chat changes, so they survive restarts. */
