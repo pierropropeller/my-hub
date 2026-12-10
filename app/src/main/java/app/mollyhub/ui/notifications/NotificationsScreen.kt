@@ -169,10 +169,35 @@ fun NotificationsScreen(
 
         if (s.query != null && !selecting) {
             val q = s.query!!
-            if (q.isBlank()) EmptyState(Icons.Outlined.Search, "搜尋通知", "標題、內容、對話都會找，範圍是全部日期。")
-            else if (s.results.isEmpty()) EmptyState(Icons.Outlined.Search, "找不到「$q」", "換個關鍵字試試。")
+            val (pkg, apps) = vm.searchAppState.collectAsState().value
+            val pickedLabel = apps.firstOrNull { it.packageName == pkg }?.appLabel ?: pkg
+            // Board 51o: App chips (most notifications in 30 days first; the picked one leads).
+            Text("揀 App（30 日內最多通知排先；可以唔打字淨係揀 App）", fontSize = 12.sp, color = Molly.Muted,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 6.dp)) {
+                val ordered = apps.sortedByDescending { it.packageName == pkg }
+                items(ordered, key = { it.packageName }) { a -> SearchAppChip(a, a.packageName == pkg) { vm.pickSearchApp(if (a.packageName == pkg) null else a.packageName) } }
+            }
+            // Typing an app's name offers it as a filter.
+            val typed = q.trim()
+            val suggest = if (typed.length >= 2) apps.firstOrNull { it.packageName != pkg && it.appLabel.contains(typed, ignoreCase = true) } else null
+            if (suggest != null) {
+                Row(Modifier.fillMaxWidth().clickable { vm.pickSearchApp(suggest.packageName); vm.setQuery("") }
+                    .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    app.mollyhub.ui.common.AppIcon(suggest.packageName, 24.dp)
+                    Text("App：${suggest.appLabel}", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = Molly.Pink)
+                }
+                HorizontalDivider(color = Molly.Line)
+            }
+            if (q.isBlank() && pkg == null) EmptyState(Icons.Outlined.Search, "搜尋通知", "標題、內容、對話都會找，範圍是全部日期。亦可以揀 App。")
+            else if (s.results.isEmpty()) EmptyState(Icons.Outlined.Search, if (q.isBlank()) "$pickedLabel 冇通知" else "找不到「$q」", "換個關鍵字試試。")
             else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                item { Text("找到 ${s.results.size}${if (s.results.size >= 300) "+" else ""} 條", style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+                item {
+                    val where = if (pkg != null) "$pickedLabel 入面" else ""
+                    val what = if (q.isNotBlank()) "有「$q」" else "嘅通知"
+                    Text("$where$what · ${s.results.size}${if (s.results.size >= 300) "+" else ""} 條（全部日子）", style = MaterialTheme.typography.labelMedium, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                }
                 items(s.results, key = { it.id }) { n ->
                     NotificationRow(n = n, categoryName = catName[n.categoryId], selected = false, withDate = true, onClick = { detail = n }, onLongClick = {})
                 }
@@ -201,7 +226,7 @@ fun NotificationsScreen(
             // Board 51g: the picked tab takes its category's own tag colour; 「全部」 picked = dark.
             item {
                 val on = s.selectedCategory == null
-                TagFilterChip("全部 $total", on, Molly.Text, Molly.Bg, dot = null) { vm.selectCategory(null) }
+                TagFilterChip("全部 $total", on, Molly.PinkContainer, Molly.Pink, dot = null) { vm.selectCategory(null) }
             }
             items(s.categories.filter { (s.categoryCounts[it.id] ?: 0) > 0 || it.id == s.selectedCategory }
                 .sortedByDescending { s.categoryCounts[it.id] ?: 0 }, key = { it.id }) { c ->
@@ -411,5 +436,22 @@ private fun TagFilterChip(text: String, on: Boolean, onBg: androidx.compose.ui.g
     ) {
         if (dot != null) Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
         Text(text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = if (on) onFg else Molly.Text)
+    }
+}
+
+@Composable
+private fun SearchAppChip(a: app.mollyhub.data.AppCount, on: Boolean, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    Row(
+        Modifier.height(32.dp).clip(shape)
+            .then(if (on) Modifier.background(Molly.PinkContainer) else Modifier.border(1.dp, Molly.Line, shape))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        app.mollyhub.ui.common.AppIcon(a.packageName, 18.dp)
+        Text(a.appLabel, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = if (on) Molly.Pink else Molly.Text)
+        Text("${a.count}", fontSize = 13.sp, color = Molly.Muted)
+        if (on) Icon(Icons.Outlined.Close, "取消", tint = Molly.Pink, modifier = Modifier.size(14.dp))
     }
 }
