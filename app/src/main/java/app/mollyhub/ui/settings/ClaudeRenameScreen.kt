@@ -35,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mollyhub.AppContainer
+import app.mollyhub.claude.ClaudeChat
 import app.mollyhub.claude.ClaudeClient
 import app.mollyhub.claude.ClaudeTitles
 import app.mollyhub.ui.common.CalCell
@@ -66,16 +68,20 @@ import app.mollyhub.ui.common.UndoBar
 import app.mollyhub.ui.common.UndoOffer
 import app.mollyhub.ui.common.calWeekday
 import app.mollyhub.ui.theme.Molly
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+/** " · 更新中…" while refreshing, else " · 上次更新 HH:mm" (or a date when older than today). */
+private fun updatedLabel(at: Long?, refreshing: Boolean): String {
+    if (refreshing) return " · 更新中…"
+    if (at == null) return ""
+    val t = java.time.Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+    val fmt = if (t.toLocalDate() == LocalDate.now()) "HH:mm" else "M/d HH:mm"
+    return " · 上次更新 " + t.format(DateTimeFormatter.ofPattern(fmt))
+}
 
 private data class Chat(val uuid: String, val name: String, val createdAt: String, val time: String)
 
@@ -85,15 +91,16 @@ private data class Mine(val texts: List<String>? = null, val error: String? = nu
 /** Boards 50 / 50a: pick a day and its chats, then prefix (creation date, how many times 老大 spoke) + hand-typed text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit) {
+fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit, startDay: LocalDate? = null, preselect: String? = null) {
     val claude = c.claude
+    val days = c.claudeDays
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("claude_rename", Context.MODE_PRIVATE) }
     val zone = remember { ZoneId.systemDefault() }
     val scope = rememberCoroutineScope()
     val today = LocalDate.now(zone)
 
-    var day by remember { mutableStateOf(today.minusDays(1)) }
+    var day by remember { mutableStateOf(startDay ?: today.minusDays(1)) }
     var chats by remember { mutableStateOf<List<Chat>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val mine = remember { mutableStateMapOf<String, Mine>() }
@@ -108,32 +115,43 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit)
     val texts = remember { mutableStateMapOf<String, String>() }
     var busy by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf<UndoOffer?>(null) }
-    var reload by remember { mutableStateOf(0) }
     var askDelete by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(day, reload) {
-        chats = null; error = null; selected.clear(); open = null
+    var refreshTick by remember { mutableStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    var fetchedAt by remember { mutableStateOf<Long?>(null) }
+    var shownDay by remember { mutableStateOf<LocalDate?>(null) }
+    var pending by remember { mutableStateOf(preselect) }
+
+    // Cached copy first; the network only on first visit of a day or a pull-to-refresh, and the old list stays until the new one arrives.
+    LaunchedEffect(day, refreshTick) {
+        val newDay = shownDay != day
+        shownDay = day
+        error = null
+        if (newDay) { chats = null; fetchedAt = null; selected.clear(); open = null }
         if (!ClaudeClient.loggedIn()) { error = "還沒登入 claude.ai"; return@LaunchedEffect }
-        val list = runCatching { claude.createdOn(day, zone) }.getOrElse { error = it.message ?: "讀取失敗"; return@LaunchedEffect }
         val hm = DateTimeFormatter.ofPattern("HH:mm")
-        chats = list.map { o ->
-            val created = o.optString("created_at")
-            Chat(o.optString("uuid"), o.optString("name"), created,
-                ClaudeTitles.parseIso(created)?.atZoneSameInstant(zone)?.format(hm).orEmpty())
+        fun show(list: List<ClaudeChat>) {
+            chats = list.map { c -> Chat(c.uuid, c.name, c.createdAt,
+                ClaudeTitles.parseIso(c.createdAt)?.atZoneSameInstant(zone)?.format(hm).orEmpty()) }
+            list.forEach { c -> c.mine?.let { mine[c.uuid] = Mine(it) } }
+            val ids = list.map { it.uuid }.toSet()
+            selected.retainAll(ids)
+            pending?.let { u -> if (u in ids) { if (u !in selected) selected.add(u); open = u; pending = null } }
         }
-        // Count 老大's messages for every chat of the day (a few at a time).
-        val gate = Semaphore(4)
-        coroutineScope {
-            chats.orEmpty().filter { mine[it.uuid]?.texts == null }.map { ch ->
-                async {
-                    gate.withPermit {
-                        mine[ch.uuid] = runCatching { Mine(ClaudeTitles.humanMessages(claude.conversation(ch.uuid))) }
-                            .getOrElse { Mine(error = it.message ?: "讀取失敗") }
-                    }
-                }
-            }.awaitAll()
-        }
+        val cached = if (newDay) days.cached(day) else null
+        if (cached != null) { show(cached.chats); fetchedAt = cached.fetchedAt }
+        if (cached != null && cached.chats.all { it.mine != null }) return@LaunchedEffect
+        refreshing = true
+        try {
+            days.refresh(day, zone, onList = { show(it) },
+                onChat = { c -> mine[c.uuid] = c.mine?.let { Mine(it) } ?: Mine(error = c.error ?: "讀取失敗") })
+            fetchedAt = System.currentTimeMillis()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            if (chats == null) error = e.message ?: "讀取失敗" else notice = "更新失敗：${e.message ?: "連不上"}（先顯示舊資料）"
+        } finally { refreshing = false }
     }
 
     fun turns(uuid: String) = mine[uuid]?.texts?.size
@@ -171,16 +189,19 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit)
                         IconButton(onClick = { month = YearMonth.from(day); calendar = true }) { Icon(Icons.Outlined.CalendarMonth, "月曆", tint = Molly.Pink) }
                     }
                     val list = chats
+                    PullToRefreshBox(isRefreshing = refreshing && list != null, onRefresh = { refreshTick++ }, modifier = Modifier.fillMaxSize()) {
                     when {
                         error != null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(error!!, color = Molly.TextDim, fontSize = 14.sp)
                             if (!ClaudeClient.loggedIn()) Button(onClick = onLogin) { Text("登入 claude.ai") }
-                            else Button(onClick = { reload++ }) { Text("再試一次") }
+                            else Button(onClick = { refreshTick++ }) { Text("再試一次") }
                         }
                         list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Molly.Pink) }
-                        list.isEmpty() -> Text("這天沒有開新對話", color = Molly.TextDim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                        else -> {
-                            Text("這天開了 ${list.size} 個對話 · 按名稱看你說過的話", fontSize = 12.sp, color = Molly.Muted,
+                        list.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) { item {
+                            Text("這天沒有開新對話" + updatedLabel(fetchedAt, refreshing), color = Molly.TextDim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                        } }
+                        else -> Column(Modifier.fillMaxSize()) {
+                            Text("這天開了 ${list.size} 個對話" + updatedLabel(fetchedAt, refreshing), fontSize = 12.sp, color = Molly.Muted,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                                 itemsIndexed(list, key = { _, ch -> ch.uuid }) { i, ch ->
@@ -191,6 +212,7 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit)
                                 }
                             }
                         }
+                    }
                     }
                 }
             } else {
