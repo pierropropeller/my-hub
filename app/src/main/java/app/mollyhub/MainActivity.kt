@@ -115,8 +115,22 @@ private fun Root(container: AppContainer) {
     // The navbar section you're in. Many sub-pages (設定's pages, 時間線's location settings, 對話's rename page) sit outside
     // their section's nav graph, so the graph alone can't tell which tab they belong to.
     var activeTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(slots.firstOrNull()?.key) }
+    // A source that isn't in the navbar is pushed on top of whatever tab you were in. Before switching tabs, take those
+    // pages off again; otherwise they get saved into that tab's back stack, and the tab reopens on them (12/11 bug:
+    // 截圖 opened from the title menu took over 流水賬's button).
+    fun popStray() {
+        while (true) {
+            val d = nav.currentDestination ?: break
+            val sec = app.mollyhub.ui.nav.Source.entries.firstOrNull { s -> d.hierarchy.any { it.route == s.route } }
+            if (sec == null || sec in slots || nav.previousBackStackEntry == null || !nav.popBackStack()) break
+        }
+    }
     fun go(s: app.mollyhub.ui.nav.Source) {
-        if (s in slots) activeTab = s.key
+        if (s in slots) {
+            activeTab = s.key
+            popStray()
+            if (nav.currentDestination?.hierarchy?.any { it.route == s.route } == true) return
+        }
         if (s in slots) nav.navigate(s.route) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
