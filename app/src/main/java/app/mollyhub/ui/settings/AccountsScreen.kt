@@ -209,7 +209,6 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit
                 loggedIn = claudeIn,
                 onLogin = { context.startActivity(Intent(context, ClaudeLoginActivity::class.java)) },
                 onLogout = { c.claude.logout { tick++ } },
-                extra = if (claudeIn) ({ Button(onClick = { onOpen("claude/rename") }) { Text("批量改名") }; Spacer(Modifier.width(8.dp)) }) else null,
             )
             val grokIn = app.mollyhub.grok.GrokClient.loggedIn()
             AccountCard(

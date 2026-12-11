@@ -1,5 +1,8 @@
 package app.mollyhub.ui.nav
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -316,12 +319,17 @@ private fun claudeInk() = sourceColors(Source.CLAUDE).second.let { if (Molly.lig
 private fun ChatRow(r: Row, first: Boolean, context: android.content.Context, onOpen: (String) -> Unit) {
     if (!first) HorizontalDivider(color = Molly.Line)
     Column(Modifier.fillMaxWidth().combinedClickable(
-        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/chat/${r.chat.uuid}"))) } },
+        // Row tap does nothing on purpose (老大 kept mis-tapping into the Claude app); only the ↗ opens the chat.
+        onClick = {},
         onLongClick = { onOpen("claude/rename?day=${r.chat.created.toLocalDate()}&uuid=${r.chat.uuid}") },
     ).padding(vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(r.chat.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
             r.turns?.let { Text("$it 輪", fontSize = 12.sp, color = Molly.Muted) }
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, "在 Claude 打開", tint = Molly.Pink,
+                modifier = Modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/chat/${r.chat.uuid}"))) } }
+                    .padding(4.dp))
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(r.range, fontSize = 12.sp, color = Molly.Muted)
