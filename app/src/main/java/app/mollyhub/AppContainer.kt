@@ -24,6 +24,7 @@ class AppContainer(context: Context) {
     val web = app.mollyhub.web.WebCaptures(context)
     val bili by lazy { app.mollyhub.bili.BiliRepository(context) }
     val claude by lazy { app.mollyhub.claude.ClaudeClient(context) }
+    val grok by lazy { app.mollyhub.grok.GrokClient(context) }
     val claudeDays by lazy { app.mollyhub.claude.ClaudeDays(claude) }
     val backup = app.mollyhub.backup.BackupManager(context, this)
     val location = app.mollyhub.location.LocationRepository(context, db, settings)
