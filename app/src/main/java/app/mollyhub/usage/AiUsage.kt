@@ -83,41 +83,54 @@ object AiUsage {
         val wantGrok = grokOn(app)
         if (!wantClaude && !wantGrok) { if (force) StatusNotification.refresh(app); return }
         scope.launch {
-            lock.withLock {
-                if (wantClaude && ClaudeClient.loggedIn()) {
-                    runCatching { parseClaude((app as MollyHubApp).container.claude.usage()) }
-                        .onSuccess { claude = it; claudeError = null }
-                        .onFailure {
-                            Log.w(TAG, "claude usage: $it")
-                            claudeError = if (it is ClaudeException && it.status in listOf(401, 403)) "要重新登入" else "讀不到"
-                        }
-                } else { claude = null; claudeError = null }
-                if (wantGrok && GrokClient.loggedIn()) {
-                    runCatching { parseGrok(GrokClient(app).usage()) ?: throw GrokException("沒有用量") }
-                        .onSuccess { grok = it; grokError = null }
-                        .onFailure {
-                            Log.w(TAG, "grok usage: $it")
-                            grokError = when {
-                                it is GrokException && it.status == 401 -> "要重新登入"
-                                it is GrokException && it.status > 0 -> "讀不到（${it.status}）"
-                                else -> "讀不到"
-                            }
-                        }
-                } else { grok = null; grokError = null }
-            }
+            fetch(app, wantClaude, wantGrok)
             StatusNotification.refresh(app)
         }
     }
 
+    /** Claude's whole /usage answer from the last good read (limits, breakdown…), for the MCP tool. */
+    @Volatile var claudeRaw: JSONObject? = null; private set
+    @Volatile var readAt: Instant? = null; private set
+
+    /** Reads both services now (each only if asked for and logged in) and keeps the results. */
+    suspend fun fetch(app: Context, wantClaude: Boolean = true, wantGrok: Boolean = true) = lock.withLock {
+        if (wantClaude && ClaudeClient.loggedIn()) {
+            runCatching { (app.applicationContext as MollyHubApp).container.claude.usage() }
+                .onSuccess { claudeRaw = it; claude = parseClaude(it); claudeError = null }
+                .onFailure {
+                    Log.w(TAG, "claude usage: $it")
+                    claudeError = if (it is ClaudeException && it.status in listOf(401, 403)) "要重新登入" else "讀不到"
+                }
+        } else if (!ClaudeClient.loggedIn()) { claude = null; claudeError = null; claudeRaw = null }
+        if (wantGrok && GrokClient.loggedIn()) {
+            runCatching { parseGrok(GrokClient(app.applicationContext).usage()) ?: throw GrokException("沒有用量") }
+                .onSuccess { grok = it; grokError = null }
+                .onFailure {
+                    Log.w(TAG, "grok usage: $it")
+                    grokError = when {
+                        it is GrokException && it.status == 401 -> "要重新登入"
+                        it is GrokException && it.status > 0 -> "讀不到（${it.status}）"
+                        else -> "讀不到"
+                    }
+                }
+        } else if (!GrokClient.loggedIn()) { grok = null; grokError = null }
+        readAt = Instant.now()
+        lastAt = System.currentTimeMillis()
+    }
+
     /** "C 49% · G 100%" (Claude weekly %) for the small header; null when there is nothing to show. */
-    fun short(): String? = listOfNotNull(
-        (claude?.week ?: claude?.fiveHour)?.let { "C ${it.pct}%" } ?: claudeError?.let { "C $it" },
-        grok?.let { "G ${it.pct}%" } ?: grokError?.let { "G $it" },
+    fun short(context: Context): String? = listOfNotNull(
+        if (!claudeOn(context)) null else (claude?.week ?: claude?.fiveHour)?.let { "C ${it.pct}%" } ?: claudeError?.let { "C $it" },
+        if (!grokOn(context)) null else grok?.let { "G ${it.pct}%" } ?: grokError?.let { "G $it" },
     ).joinToString(" · ").ifEmpty { null }
 
     /** The expanded lines, e.g. "Claude 5 小時 13%（17:59 重置）· 本週 49%（12/15 週一）". */
-    fun detail(zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): String? {
+    fun detail(context: Context, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): String? {
         val lines = mutableListOf<String>()
+        val claude = claude.takeIf { claudeOn(context) }
+        val claudeError = claudeError.takeIf { claudeOn(context) }
+        val grok = grok.takeIf { grokOn(context) }
+        val grokError = grokError.takeIf { grokOn(context) }
         claude?.let { c ->
             val parts = listOfNotNull(
                 c.week?.let { "本週 ${it.pct}%" },

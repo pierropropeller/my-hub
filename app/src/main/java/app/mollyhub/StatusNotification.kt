@@ -51,8 +51,8 @@ object StatusNotification {
     private fun build(context: Context): Notification {
         // Usage is read in the background (at most every 5 min) and re-posts when it arrives.
         app.mollyhub.usage.AiUsage.refresh(context)
-        val usage = app.mollyhub.usage.AiUsage.short()
-        val usageLines = app.mollyhub.usage.AiUsage.detail()
+        val usage = app.mollyhub.usage.AiUsage.short(context)
+        val usageLines = app.mollyhub.usage.AiUsage.detail(context)
         // Running fine needs no words; only something switched on but not working is shown.
         val problems = listOfNotNull(hub?.takeIf { !hubOk }, tracker?.takeIf { !trackerOk })
         val status = problems.joinToString(" · ").ifEmpty { null }

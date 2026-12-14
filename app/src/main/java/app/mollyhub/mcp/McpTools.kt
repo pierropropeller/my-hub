@@ -368,5 +368,6 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         app.mollyhub.food.FoodTools(c) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.unreplied.UnrepliedTools(c.unreplied, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.wish.WishTools(c.wishes, ::t) { p, r -> schema(*p, required = r) }.tools +
-        app.mollyhub.claude.ClaudeTools(c.claude) { p, r -> schema(*p, required = r) }.tools
+        app.mollyhub.claude.ClaudeTools(c.claude) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.usage.UsageTools(context) { p, r -> schema(*p, required = r) }.tools
 }
