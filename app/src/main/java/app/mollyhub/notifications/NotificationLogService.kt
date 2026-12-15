@@ -55,8 +55,16 @@ class NotificationLogService : NotificationListenerService() {
         scope.launch { runCatching { container.unreplied.onRemoved(sbn, reason) }.onFailure { Log.w("MollyHub", "unreplied remove failed", it) } }
     }
 
+    private var wifiLoop: kotlinx.coroutines.Job? = null
+
     override fun onListenerConnected() {
         instance = this
+        if (wifiLoop?.isActive != true) wifiLoop = scope.launch {
+            while (true) {
+                runCatching { AutoClearWifi.tick(this@NotificationLogService) }.onFailure { Log.w("MollyHub", "wifi clear failed", it) }
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
         scope.launch { runCatching { container.timeline.listenerConnected(); container.timeline.sync() } }
         scope.launch {
             runCatching { container.unreplied.reconcile(activeNotifications?.toList().orEmpty()) }.onFailure { Log.w("MollyHub", "unreplied reconcile failed", it) }

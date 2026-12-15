@@ -64,8 +64,15 @@ data class AutoClearRule(
     val scope: String,
     val enabled: Boolean = true,
     val apps: Set<String> = emptySet(),
+    /** [KIND_TIME] fires at [time]; [KIND_WIFI] fires once the phone hasn't seen [ssid] nearby for [awayMin] minutes. */
+    val kind: String = KIND_TIME,
+    val ssid: String = "",
+    val awayMin: Int = 10,
 ) {
+    val isWifi get() = kind == KIND_WIFI
     companion object {
+        const val KIND_TIME = "time"
+        const val KIND_WIFI = "wifi"
         const val SCOPE_ALL = "all"
         const val SCOPE_APPS = "apps"
         const val SCOPE_CHAT = "chat"
@@ -198,7 +205,8 @@ class FeatureStore(private val context: Context) {
                     AutoClearRule(r.getString("id"), r.getString("time"),
                         r.getJSONArray("days").let { d -> List(d.length()) { j -> d.getInt(j) }.toSet() },
                         if (sc == AutoClearRule.SCOPE_TAGGED) AutoClearRule.SCOPE_APPS else sc, r.optBoolean("enabled", true),
-                        if (sc == AutoClearRule.SCOPE_TAGGED) tagged else strings(r.optJSONArray("apps")).toSet())
+                        if (sc == AutoClearRule.SCOPE_TAGGED) tagged else strings(r.optJSONArray("apps")).toSet(),
+                        r.optString("kind", AutoClearRule.KIND_TIME), r.optString("ssid"), r.optInt("awayMin", 10))
                 },
                 tagged = tagged,
                 keepRecent = o.optBoolean("keepRecent", true),
@@ -212,7 +220,8 @@ class FeatureStore(private val context: Context) {
         val c = f(clearFrom(it))
         it[K.autoClear] = JSONObject()
             .put("rules", JSONArray().apply {
-                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled).put("apps", JSONArray(r.apps.sorted()))) }
+                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled).put("apps", JSONArray(r.apps.sorted()))
+                    .put("kind", r.kind).put("ssid", r.ssid).put("awayMin", r.awayMin)) }
             })
             .put("keepRecent", c.keepRecent).toString()
     }

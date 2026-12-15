@@ -264,7 +264,7 @@ private fun MealRow(slot: String, meals: List<MealView>) {
 }
 
 @Composable
-private fun EntryRow(e: LedgerEntryEntity, onClick: () -> Unit) {
+internal fun EntryRow(e: LedgerEntryEntity, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val key = e.account ?: e.name

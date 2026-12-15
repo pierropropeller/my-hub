@@ -17,6 +17,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,6 +57,7 @@ import app.mollyhub.AppContainer
 import app.mollyhub.data.AutoClearConfig
 import app.mollyhub.data.AutoClearRule
 import app.mollyhub.notifications.AutoClear
+import app.mollyhub.notifications.AutoClearWifi
 import app.mollyhub.ui.common.AppIcon
 import app.mollyhub.ui.common.AppPickerSheet
 import app.mollyhub.ui.common.Divider
@@ -77,12 +88,15 @@ fun scopeLabel(scope: String) = when (scope) {
 /** One line for 通知設定 and the banner: when the next clearing happens and what it covers. */
 fun autoClearSummary(cfg: AutoClearConfig, chatCount: Int): String {
     val now = ZonedDateTime.now(ZoneId.systemDefault())
-    val (at, rules) = AutoClear.next(cfg, now) ?: return "未開啟"
+    val wifi = cfg.rules.filter { it.enabled && it.isWifi && it.ssid.isNotBlank() }.map { it.ssid }.distinct()
+    val wifiPart = if (wifi.isEmpty()) "" else "離開 ${wifi.joinToString("／")} 範圍時"
+    val (at, rules) = AutoClear.next(cfg, now) ?: return if (wifi.isEmpty()) "未開啟" else "下次：$wifiPart"
     val day = when (at.toLocalDate()) {
         now.toLocalDate() -> "今天"
         now.toLocalDate().plusDays(1) -> "明天"
         else -> "週" + DAY_NAMES[at.dayOfWeek.value - 1]
     }
+    if (wifi.isNotEmpty()) return "下次：$day ${at.toLocalTime()}，或$wifiPart"
     val what = rules.joinToString("、") { r ->
         when (r.scope) {
             AutoClearRule.SCOPE_ALL -> "全部通知"
@@ -93,41 +107,43 @@ fun autoClearSummary(cfg: AutoClearConfig, chatCount: Int): String {
     return "下次：$day ${at.toLocalTime()} · 清除 $what"
 }
 
-/** 通知設定 › 定時清除 */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+private fun ruleTitle(r: AutoClearRule) =
+    if (r.isWifi) "離開 ${r.ssid.ifBlank { "（未選 Wi-Fi）" }} 範圍 · ${daysLabel(r.days)}" else "${r.time} · ${daysLabel(r.days)}"
+
 @Composable
-fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
+private fun RuleIcon(wifi: Boolean) {
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(Molly.PinkTint), contentAlignment = Alignment.Center) {
+        Icon(if (wifi) Icons.Outlined.Wifi else Icons.Outlined.Schedule, null, tint = Molly.PinkText, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** 通知設定 › 定時清除: one list of rules (到時間 and 離開 Wi-Fi 範圍). Tap a rule to edit it. */
+@Composable
+fun AutoClearScreen(c: AppContainer, onBack: () -> Unit, onEdit: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cfg by c.features.autoClear.collectAsState(initial = null)
     val apps by c.notifications.observeApps().collectAsState(initial = emptyList())
     val labels = apps.associate { it.packageName to it.label }
     val chat by produceState(emptySet<String>(), apps) { value = AutoClear.chatApps(context) }
-    var selId by remember { mutableStateOf<String?>(null) }
-    var picking by remember { mutableStateOf(false) }
-    var timeFor by remember { mutableStateOf<String?>(null) } // rule id, or "new"
     val s = cfg ?: return
     LaunchedEffect(Unit) { AutoClear.migrate(context) }
     LaunchedEffect(s) { AutoClear.schedule(context) }
     fun update(f: (AutoClearConfig) -> AutoClearConfig) { scope.launch { c.features.updateAutoClear(f) } }
-    fun updateRule(id: String, f: (AutoClearRule) -> AutoClearRule) = update { cur -> cur.copy(rules = cur.rules.map { if (it.id == id) f(it) else it }) }
-    val sel = s.rules.firstOrNull { it.id == selId } ?: s.rules.firstOrNull()
 
     SubPage("定時清除", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Molly.PinkTint).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(autoClearSummary(s, chat.size), fontWeight = FontWeight.Bold, color = Molly.OnPinkContainer)
-            Text("只清走通知欄，記錄仍留在通知頁和 Notion", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(autoClearSummary(s, chat.size), fontWeight = FontWeight.Bold)
+            Text("哪個先到就先清；只清通知欄，記錄仍保留", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
         }
-        Label("時間表", "點一下編輯")
-        s.rules.sortedBy { it.time }.forEachIndexed { i, r ->
+        Spacer(Modifier.height(8.dp))
+        s.rules.sortedWith(compareBy({ it.isWifi }, { it.time })).forEachIndexed { i, r ->
             Divider(i == 0)
-            Row(Modifier.fillMaxWidth().clickable { selId = r.id }.heightIn(min = 64.dp).padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(r.time, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = if (r.id == sel?.id) Molly.Pink else Molly.Text,
-                    modifier = Modifier.width(88.dp))
+            Row(Modifier.fillMaxWidth().clickable { onEdit(r.id) }.heightIn(min = 68.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                RuleIcon(r.isWifi)
                 Column(Modifier.weight(1f)) {
-                    Text(daysLabel(r.days), fontWeight = FontWeight.SemiBold)
+                    Text(ruleTitle(r), fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(when (r.scope) {
                         AutoClearRule.SCOPE_ALL -> "全部通知"
                         AutoClearRule.SCOPE_CHAT -> "聊天類 app · ${chat.size} 個"
@@ -135,92 +151,189 @@ fun AutoClearScreen(c: AppContainer, onBack: () -> Unit) {
                             if (r.apps.size > 3) " 等 ${r.apps.size} 個" else ""
                     }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
                 }
-                Switch(r.enabled, { v -> updateRule(r.id) { it.copy(enabled = v) } })
+                Switch(r.enabled, { v -> update { cur -> cur.copy(rules = cur.rules.map { if (it.id == r.id) it.copy(enabled = v) else it }) } })
             }
         }
-        Divider(false)
-        Row(Modifier.fillMaxWidth().clickable { timeFor = "new" }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+        Divider(s.rules.isEmpty())
+        Row(Modifier.fillMaxWidth().clickable {
+            val id = System.currentTimeMillis().toString(36)
+            scope.launch {
+                c.features.updateAutoClear { it.copy(rules = it.rules + AutoClearRule(id, "21:00", (1..7).toSet(), AutoClearRule.SCOPE_APPS)) }
+                onEdit(id)
+            }
+        }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Outlined.Add, null, tint = Molly.Pink, modifier = Modifier.size(18.dp))
-            Text("新增時間", color = Molly.Pink, fontWeight = FontWeight.Bold)
+            Text("新增規則", color = Molly.Pink, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(8.dp))
+        SwitchRow("保留最近 10 分鐘的", "剛收到的先不清，免得錯過", s.keepRecent, first = false) { v -> update { it.copy(keepRecent = v) } }
+        FootNote("點一下規則進去編輯，右邊開關暫停／啟用。手機要開著「通知存取」才能清。")
+    }
+}
 
-        if (sel != null) {
-            Label("${sel.time} 清除甚麼")
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (1..7).forEach { d ->
-                        val on = d in sel.days
-                        Text(DAY_NAMES[d - 1].toString(), fontWeight = FontWeight.Bold, color = if (on) Molly.OnPinkContainer else Molly.Muted,
-                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) Molly.PinkContainer else Color.Transparent)
-                                .border(1.dp, if (on) Color.Transparent else Molly.ChipLine, RoundedCornerShape(18.dp))
-                                .clickable { updateRule(sel.id) { it.copy(days = if (on) it.days - d else it.days + d) } }
-                                .padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(AutoClearRule.SCOPE_ALL, AutoClearRule.SCOPE_APPS).forEach { sc ->
-                        val on = sc == sel.scope || (sc == AutoClearRule.SCOPE_APPS && sel.scope == AutoClearRule.SCOPE_CHAT)
-                        Text(scopeLabel(sc), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
-                            color = if (on) Molly.OnPink else Molly.TextDim,
-                            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Molly.Pink else Color.Transparent)
-                                .border(1.dp, if (on) Color.Transparent else Molly.ChipLine, RoundedCornerShape(16.dp))
-                                .clickable { updateRule(sel.id) { it.copy(scope = sc) } }.padding(horizontal = 14.dp, vertical = 8.dp))
-                    }
-                }
-                val list = when (sel.scope) { AutoClearRule.SCOPE_ALL -> emptySet(); AutoClearRule.SCOPE_CHAT -> chat; else -> sel.apps }
-                if (sel.scope != AutoClearRule.SCOPE_ALL) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    list.sortedBy { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) }.forEach { p ->
-                        Row(Modifier.clip(RoundedCornerShape(16.dp)).background(Molly.SurfaceHigh).padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AppIcon(p, 20.dp)
-                            Text(labels[p] ?: app.mollyhub.ui.common.appLabel(context, p), style = MaterialTheme.typography.bodySmall)
-                            if (sel.scope == AutoClearRule.SCOPE_APPS) Icon(Icons.Outlined.Close, "移除", tint = Molly.TextDim,
-                                modifier = Modifier.size(16.dp).clickable { updateRule(sel.id) { it.copy(apps = it.apps - p) } })
-                        }
-                    }
-                    if (sel.scope == AutoClearRule.SCOPE_APPS) Text("＋ 加 app", color = Molly.Pink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, Molly.ChipBorder, RoundedCornerShape(16.dp))
-                            .clickable { picking = true }.padding(horizontal = 12.dp, vertical = 6.dp))
-                }
-                Text(when (sel.scope) {
-                    AutoClearRule.SCOPE_ALL -> "通知欄裡可以清走的全部清走（常駐通知、音樂播放這類不會動）。"
-                    AutoClearRule.SCOPE_CHAT -> "正在轉成自選 app…"
-                    else -> "每個時間各自一張清單，想清甚麼就加甚麼。也可以在通知詳情裡的「定時清除」勾選要放進哪個時間。"
-                }, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { timeFor = sel.id }) { Text("改時間") }
-                    TextButton(onClick = { update { cur -> cur.copy(rules = cur.rules.filter { it.id != sel.id }) }; selId = null }) { Text("刪除這個時間", color = Molly.Error) }
+@Composable
+private fun Pill(text: String, on: Boolean, dashed: Boolean = false, onClick: () -> Unit) {
+    Text(text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+        color = if (on) Molly.OnPink else if (dashed) Molly.Pink else Molly.Text,
+        modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) Molly.Pink else Color.Transparent)
+            .border(1.dp, if (on) Color.Transparent else if (dashed) Molly.ChipBorder else Molly.ChipLine, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp))
+}
+
+/** 定時清除 › 編輯規則 (board 42b). */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun AutoClearEditScreen(c: AppContainer, id: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cfg by c.features.autoClear.collectAsState(initial = null)
+    val apps by c.notifications.observeApps().collectAsState(initial = emptyList())
+    val labels = apps.associate { it.packageName to it.label }
+    val chat by produceState(emptySet<String>(), apps) { value = AutoClear.chatApps(context) }
+    var picking by remember { mutableStateOf(false) }
+    var pickWifi by remember { mutableStateOf(false) }
+    var pickTime by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
+    val s = cfg ?: return
+    val r = s.rules.firstOrNull { it.id == id }
+    if (r == null) { LaunchedEffect(Unit) { onBack() }; return }
+    LaunchedEffect(s) { AutoClear.schedule(context) }
+    fun upd(f: (AutoClearRule) -> AutoClearRule) { scope.launch { c.features.updateAutoClear { cur -> cur.copy(rules = cur.rules.map { if (it.id == id) f(it) else it }) } } }
+    val nearby by produceState<Boolean?>(null, r.ssid) { value = if (r.ssid.isBlank()) null else AutoClearWifi.isNearby(context, r.ssid) }
+
+    SubPage("編輯規則", onBack, actions = { IconButton(onClick = { askDelete = true }) { Icon(Icons.Outlined.Delete, "刪除規則") } }) {
+        Label("條件")
+        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, Molly.ChipLine, RoundedCornerShape(22.dp))) {
+            listOf(false to "到時間", true to "離開 Wi-Fi 範圍").forEach { (wifi, label) ->
+                val on = r.isWifi == wifi
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(if (on) Molly.PinkContainer else Color.Transparent)
+                    .clickable { upd { it.copy(kind = if (wifi) AutoClearRule.KIND_WIFI else AutoClearRule.KIND_TIME) } }.padding(vertical = 11.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (wifi) Icons.Outlined.Wifi else Icons.Outlined.Schedule, null, Modifier.size(16.dp), tint = if (on) Molly.OnPinkContainer else Molly.Text)
+                    Spacer(Modifier.width(6.dp))
+                    Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = if (on) Molly.OnPinkContainer else Molly.Text)
                 }
             }
         }
-
-        Label("其他")
-        SwitchRow("保留最近 10 分鐘的", "剛收到的先不清，免得錯過", s.keepRecent, first = true) { v -> update { it.copy(keepRecent = v) } }
-        FootNote("只會清走通知欄，通知頁、Notion 和管家都照樣看得到。手機要開著「通知存取」才能清。")
+        if (r.isWifi) {
+            Label("哪個 Wi-Fi")
+            Row(Modifier.fillMaxWidth().clickable { pickWifi = true }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                RuleIcon(true)
+                Column(Modifier.weight(1f)) {
+                    Text(r.ssid.ifBlank { "點一下選 Wi-Fi" }, fontWeight = FontWeight.Bold, color = if (r.ssid.isBlank()) Molly.Pink else Molly.Text)
+                    if (r.ssid.isNotBlank()) Text(when (nearby) { true -> "現在在附近（不用連上）"; false -> "現在不在附近"; null -> "掃描要開位置權限和定位" },
+                        style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+                }
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Molly.TextDim)
+            }
+            Divider(false)
+            Label("多久掃不到才算離開")
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 10, 15, 30).forEach { m -> Pill("$m 分鐘", r.awayMin == m) { upd { it.copy(awayMin = m) } } }
+            }
+        } else {
+            Label("時間")
+            Row(Modifier.fillMaxWidth().clickable { pickTime = true }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                RuleIcon(false)
+                Text(r.time, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Molly.TextDim)
+            }
+            Divider(false)
+        }
+        Label("哪幾天")
+        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (1..7).forEach { d ->
+                val on = d in r.days
+                Text(DAY_NAMES[d - 1].toString(), fontWeight = FontWeight.Bold, color = if (on) Molly.OnPinkContainer else Molly.Muted,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(if (on) Molly.PinkContainer else Color.Transparent)
+                        .clickable { upd { it.copy(days = if (on) it.days - d else it.days + d) } }
+                        .padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        Label("清除甚麼")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(AutoClearRule.SCOPE_ALL, AutoClearRule.SCOPE_APPS).forEach { sc ->
+                    val on = sc == r.scope || (sc == AutoClearRule.SCOPE_APPS && r.scope == AutoClearRule.SCOPE_CHAT)
+                    Pill(scopeLabel(sc), on) { upd { it.copy(scope = sc) } }
+                }
+            }
+            val list = when (r.scope) { AutoClearRule.SCOPE_ALL -> emptySet(); AutoClearRule.SCOPE_CHAT -> chat; else -> r.apps }
+            if (r.scope != AutoClearRule.SCOPE_ALL) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                list.sortedBy { labels[it] ?: app.mollyhub.ui.common.appLabel(context, it) }.forEach { p ->
+                    Row(Modifier.clip(RoundedCornerShape(16.dp)).background(Molly.SurfaceHigh).padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AppIcon(p, 20.dp)
+                        Text(labels[p] ?: app.mollyhub.ui.common.appLabel(context, p), style = MaterialTheme.typography.bodySmall)
+                        if (r.scope == AutoClearRule.SCOPE_APPS) Icon(Icons.Outlined.Close, "移除", tint = Molly.TextDim,
+                            modifier = Modifier.size(16.dp).clickable { upd { it.copy(apps = it.apps - p) } })
+                    }
+                }
+                if (r.scope == AutoClearRule.SCOPE_APPS) Text("＋ 加 app", color = Molly.Pink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, Molly.ChipBorder, RoundedCornerShape(16.dp))
+                        .clickable { picking = true }.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
+        FootNote(if (r.isWifi) "只看附近有沒有這個 Wi-Fi，連不連都一樣。清過一次後，要再看到它又離開才會再清。螢幕關著時 Android 掃得比較少，可能晚幾分鐘才發現。"
+            else if (r.scope == AutoClearRule.SCOPE_ALL) "通知欄裡可以清走的全部清走（常駐通知、音樂播放這類不會動）。"
+            else "每條規則各自一張清單。也可以在通知詳情裡的「定時清除」勾選要放進哪條規則。")
     }
 
-    if (picking && sel != null) AppPickerSheet("${sel.time} 清除的 app", sel.apps, onDismiss = { picking = false }) { set ->
-        updateRule(sel.id) { it.copy(scope = AutoClearRule.SCOPE_APPS, apps = set) }; picking = false
+    if (picking) AppPickerSheet("要清除的 app", r.apps, onDismiss = { picking = false }) { set ->
+        upd { it.copy(scope = AutoClearRule.SCOPE_APPS, apps = set) }; picking = false
     }
-
-    timeFor?.let { forId ->
-        val cur = s.rules.firstOrNull { it.id == forId }
-        val (h, m) = (cur?.time ?: "21:00").split(":").map { it.toInt() }
+    if (pickWifi) WifiPickSheet(r.ssid, onDismiss = { pickWifi = false }) { ssid -> upd { it.copy(ssid = ssid) }; pickWifi = false }
+    if (pickTime) {
+        val (h, m) = r.time.split(":").map { it.toInt() }
         val st = rememberTimePickerState(h, m, is24Hour = true)
-        AlertDialog(onDismissRequest = { timeFor = null }, title = { Text(if (cur == null) "新增時間" else "改時間") },
-            text = { TimePicker(st) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val t = "%02d:%02d".format(st.hour, st.minute)
-                    if (cur == null) {
-                        val id = System.currentTimeMillis().toString(36)
-                        update { it.copy(rules = it.rules + AutoClearRule(id, t, (1..7).toSet(), AutoClearRule.SCOPE_APPS)) }
-                        selId = id
-                    } else updateRule(cur.id) { it.copy(time = t) }
-                    timeFor = null
-                }) { Text("確定") }
-            },
-            dismissButton = { TextButton(onClick = { timeFor = null }) { Text("取消") } })
+        AlertDialog(onDismissRequest = { pickTime = false }, title = { Text("選時間") }, text = { TimePicker(st) },
+            confirmButton = { TextButton(onClick = { upd { it.copy(time = "%02d:%02d".format(st.hour, st.minute)) }; pickTime = false }) { Text("確定") } },
+            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("取消") } })
+    }
+    if (askDelete) AlertDialog(onDismissRequest = { askDelete = false }, title = { Text("刪除這條規則？") }, text = { Text(ruleTitle(r)) },
+        confirmButton = { TextButton(onClick = {
+            askDelete = false
+            scope.launch { c.features.updateAutoClear { cur -> cur.copy(rules = cur.rules.filter { it.id != id }) } }
+        }) { Text("刪除", color = Molly.Error) } },
+        dismissButton = { TextButton(onClick = { askDelete = false }) { Text("取消") } })
+}
+
+/** 選 Wi-Fi (board 42c): nearby networks first, then ones seen before. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WifiPickSheet(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    val can = remember { AutoClearWifi.canScan(context) }
+    val list by produceState(emptyList<AutoClearWifi.Nearby>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AutoClearWifi.list(context) }
+        kotlinx.coroutines.delay(4000)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AutoClearWifi.list(context) }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Text("選 Wi-Fi", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 20.dp))
+            Text("手機掃不到這個 Wi-Fi，就當你離開了，不用連上", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            if (list.isEmpty()) FootNote(if (can) "正在掃描附近的 Wi-Fi…" else "要先開位置權限和定位才掃得到附近的 Wi-Fi。")
+            list.forEachIndexed { i, n ->
+                Divider(i == 0)
+                Row(Modifier.fillMaxWidth().clickable { onPick(n.ssid) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Outlined.Wifi, null, tint = if (n.ssid == current) Molly.Pink else Molly.TextDim)
+                    Column(Modifier.weight(1f)) {
+                        Text(n.ssid, fontWeight = FontWeight.Bold)
+                        Text(if (n.nearby) "附近 · 訊號" + (if (n.level >= -67) "強" else "弱") else "不在附近 · 曾經見過",
+                            style = MaterialTheme.typography.bodySmall, color = if (n.ssid == current && n.nearby) Molly.Pink else Molly.TextDim)
+                    }
+                    RadioButton(selected = n.ssid == current, onClick = { onPick(n.ssid) })
+                }
+            }
+            Text("掃描附近 Wi-Fi 要開位置權限和定位，軌跡已經開了。螢幕關著時 Android 掃得比較少，所以可能晚幾分鐘才發現你離開了。",
+                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+                modifier = Modifier.padding(16.dp).fillMaxWidth().border(1.dp, Molly.ChipLine, RoundedCornerShape(14.dp)).padding(12.dp))
+        }
     }
 }
