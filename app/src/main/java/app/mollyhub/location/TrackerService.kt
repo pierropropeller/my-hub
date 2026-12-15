@@ -203,6 +203,7 @@ class TrackerService : Service(), SensorEventListener {
                     speed = if (l.hasSpeed()) l.speed else -1f, mock = mock))
         }
         if (mock) return
+        runCatching { app.container.checkins.onFix(l.latitude, l.longitude, l.time) }
         recent.addLast(l)
         while (recent.size > 1 && l.time - recent.first().time > 6 * 60_000L) recent.removeFirst()
         val anchor = stillAnchor

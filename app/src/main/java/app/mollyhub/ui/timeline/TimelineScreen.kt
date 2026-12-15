@@ -93,7 +93,7 @@ fun formatDurationChip(ms: Long): String = if (ms >= 2 * 3_600_000L) "${ms / 3_6
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
+fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}, onOpenSettings: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var granted by remember { mutableStateOf(Permissions.usageAccessGranted(context)) }
@@ -185,6 +185,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
                         is TimelineRow.Place -> "p${r.p.stay.start}"
                         is TimelineRow.Move -> "m${r.m.start}"
                         is TimelineRow.Mock -> "k${r.m.start}"
+                        is TimelineRow.Checkin -> "ck${r.s.id}"
                     }
                 }) { r ->
                     when (r) {
@@ -195,6 +196,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
                         is TimelineRow.Place -> PlaceRow(r, onRename = { renaming = r.p })
                         is TimelineRow.Move -> MoveRow(r)
                         is TimelineRow.Mock -> MockRow(r)
+                        is TimelineRow.Checkin -> CheckinRow(r) { onOpen("checkin/${r.s.id}") }
                     }
                 }
             }
@@ -377,5 +379,20 @@ private fun periodRows(pv: PeriodView): List<app.mollyhub.ui.common.CalExtreme> 
         st.ovulation?.takeIf { pv.ovulation && st.nextStart != null && st.nextStart > today }?.let { o ->
             app.mollyhub.ui.common.CalExtreme("排卵日", o, if (o >= today) "中段窗 ${o.minusDays(5).monthValue}/${o.minusDays(5).dayOfMonth} 起" else "已過", PeriodColors.ovulation)
         },
+    )
+}
+
+/** 打卡 · 名稱, with my photo (or the reference) and the 感覺 · 備註 line. */
+@Composable
+private fun CheckinRow(r: TimelineRow.Checkin, onClick: () -> Unit) {
+    val s = r.s
+    val repo = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.mollyhub.MollyHubApp).container.checkins
+    RangeRow(
+        icon = { app.mollyhub.ui.checkin.SpotThumb(repo, s.copy(refPhotos = s.myPhotos.ifEmpty { s.refPhotos }), 32.dp, 8.dp, badge = false) },
+        title = "打卡 · ${s.name}",
+        range = listOfNotNull(s.feel, s.checkNote.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "已打卡" },
+        right = t(s.checkedAt!!),
+        rail = Molly.Ok,
+        modifier = Modifier.clickable(onClick = onClick),
     )
 }

@@ -31,6 +31,8 @@ sealed interface TimelineRow {
     data class Place(val p: app.mollyhub.location.NamedStay, val stillThere: Boolean) : TimelineRow { override val at get() = p.stay.start }
     /** Walking or riding between two places. */
     data class Move(val m: app.mollyhub.location.DayAnalysis.Move) : TimelineRow { override val at get() = m.start }
+    /** A 打卡點 checked in that day. */
+    data class Checkin(val s: app.mollyhub.checkin.CheckinSpot) : TimelineRow { override val at get() = s.checkedAt ?: 0L }
     /** A stretch of fake GPS, left out of the track. */
     data class Mock(val m: app.mollyhub.location.DayAnalysis.MockSpan, val address: String?) : TimelineRow { override val at get() = m.start }
     /** A burst of short back-and-forth sessions (e.g. an overlay app and the app under it), newest first. */
@@ -98,6 +100,7 @@ class TimelineViewModel(
     private val repo: TimelineRepository,
     val loc: app.mollyhub.location.LocationRepository,
     private val period: app.mollyhub.period.PeriodRepository? = null,
+    private val checkins: app.mollyhub.checkin.CheckinRepository? = null,
 ) : ViewModel() {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val date = app.mollyhub.ui.common.GlobalDay.date
@@ -144,8 +147,8 @@ class TimelineViewModel(
     init { period?.let { p -> viewModelScope.launch { p.syncIfStale() } } }
 
     val state: StateFlow<TimelineUiState> = combine(
-        combine(date, monthMode, month, ::Triple), day, week, combine(monthData, weekSteps, monthSteps, ::Triple), combine(locDay, periodView, ::Pair),
-    ) { (d, mm, m), (lists, from, to), wk, (md, ws, ms), (ld, pv) ->
+        combine(date, monthMode, month, ::Triple), day, week, combine(monthData, weekSteps, monthSteps, ::Triple), combine(locDay, periodView, checkins?.spots ?: kotlinx.coroutines.flow.flowOf(emptyList()), ::Triple),
+    ) { (d, mm, m), (lists, from, to), wk, (md, ws, ms), (ld, pv, ck) ->
         val (mu, mg) = md
         val today = LocalDate.now()
         // Today's count comes from the live day view so the strip matches the banner.
@@ -158,6 +161,7 @@ class TimelineViewModel(
             ld.stays.forEachIndexed { i, st -> add(TimelineRow.Place(st, ld.stillThere && i == ld.stays.lastIndex)) }
             ld.day.moves.forEach { add(TimelineRow.Move(it)) }
             ld.day.mocks.forEachIndexed { i, mk -> add(TimelineRow.Mock(mk, ld.mockAddresses.getOrNull(i))) }
+            ck.filter { it.checkedAt != null && it.checkedAt in from until to }.forEach { add(TimelineRow.Checkin(it)) }
         }.sortedByDescending { it.at }.let(::compact)
         fun clipped(s: AppSessionEntity) = (minOf(s.endAt, to) - maxOf(s.startAt, from)).coerceAtLeast(0)
         val top = sessions.groupBy { it.packageName }

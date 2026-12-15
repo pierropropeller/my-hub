@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 /** 設定 › 位置與步數 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: () -> Unit, onTrackStyle: () -> Unit = {}) {
+fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: () -> Unit, onTrackStyle: () -> Unit = {}, onCheckins: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cfg by c.settings.location.collectAsState(initial = null)
@@ -215,6 +215,8 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
             }
 
             PeriodSection(c)
+
+            app.mollyhub.ui.checkin.CheckinSettingsSection(c, onCheckins)
 
             Text("常去地點", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
             Card {

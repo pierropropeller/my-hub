@@ -69,8 +69,22 @@ class MainActivity : ComponentActivity() {
         app.mollyhub.ui.common.GlobalDay.rollover()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        takeRoute(intent)
+    }
+
+    /** A notification (e.g. 打卡點 nearby) that wants a page opened. */
+    private fun takeRoute(i: android.content.Intent?) {
+        i?.getStringExtra(app.mollyhub.checkin.CheckinRepository.EXTRA_ROUTE)?.let { r ->
+            i.removeExtra(app.mollyhub.checkin.CheckinRepository.EXTRA_ROUTE)
+            app.mollyhub.ui.nav.PendingRoute.go(r)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) takeRoute(intent)
         // Bar icon colour follows 設定 › 外觀 (set below once the theme is known).
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -252,17 +266,17 @@ private fun Root(container: AppContainer) {
                 composable("timeline/day") { e ->
                     val parent = remember(e) { nav.getBackStackEntry(Tab.Timeline.route) }
                     val vm: TimelineViewModel = viewModel(parent, factory = viewModelFactory {
-                        initializer { TimelineViewModel(container.timeline, container.location, container.period) }
+                        initializer { TimelineViewModel(container.timeline, container.location, container.period, container.checkins) }
                     })
                     TimelineScreen(vm, onOpenMap = { nav.navigate("timeline/map") }, onOpenLocationSettings = { nav.navigate("location-settings") },
-                        onOpenSettings = { nav.navigate("location-settings") })
+                        onOpenSettings = { nav.navigate("location-settings") }, onOpen = { nav.navigate(it) })
                 }
                 composable("timeline/map") { e ->
                     val parent = remember(e) { nav.getBackStackEntry(Tab.Timeline.route) }
                     val vm: TimelineViewModel = viewModel(parent, factory = viewModelFactory {
-                        initializer { TimelineViewModel(container.timeline, container.location, container.period) }
+                        initializer { TimelineViewModel(container.timeline, container.location, container.period, container.checkins) }
                     })
-                    app.mollyhub.ui.timeline.TimelineMapScreen(vm, onBack = { nav.popBackStack() })
+                    app.mollyhub.ui.timeline.TimelineMapScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
                 }
             }
             navigation(startDestination = "ledger/home", route = Tab.Ledger.route) {
@@ -307,8 +321,13 @@ private fun Root(container: AppContainer) {
             }
             composable("location-settings") {
                 app.mollyhub.ui.settings.LocationSettingsScreen(container, onBack = { nav.popBackStack() }, onPermissions = { nav.navigate("location-perms") },
-                    onTrackStyle = { nav.navigate("track-style") })
+                    onTrackStyle = { nav.navigate("track-style") }, onCheckins = { nav.navigate("checkin-list") })
             }
+            composable("checkin/{id}?go={go}") { e ->
+                app.mollyhub.ui.checkin.CheckinSpotScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0L,
+                    startCheckIn = e.arguments?.getString("go") == "1", onBack = { nav.popBackStack() })
+            }
+            composable("checkin-list") { app.mollyhub.ui.checkin.CheckinListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
             composable("track-style") { app.mollyhub.ui.settings.TrackStyleScreen(container, onBack = { nav.popBackStack() }) }
             composable("location-perms") { app.mollyhub.ui.settings.LocationPermissionsScreen(container, onDone = { nav.popBackStack() }) }
             composable(Tab.Settings.route) {
