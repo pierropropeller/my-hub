@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -161,7 +162,7 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
             actions = { IconButton(onClick = { refresh() }, enabled = !refreshing) { Icon(Icons.Outlined.Refresh, "重新整理") } },
         )
-        key(tick) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        key(tick) { Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val xIn = XWebSession.loggedIn()
             val xHandle = profiles.get(AccountProfiles.X, "handle")
             AccountCard(
@@ -209,7 +210,16 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit
                 loggedIn = claudeIn,
                 onLogin = { context.startActivity(Intent(context, ClaudeLoginActivity::class.java)) },
                 onLogout = { c.claude.logout { tick++ } },
-                extra = if (claudeIn) ({ Button(onClick = { onOpen("claude/rename") }) { Text("批量改名") }; Spacer(Modifier.width(8.dp)) }) else null,
+            )
+            val grokIn = app.mollyhub.grok.GrokClient.loggedIn()
+            AccountCard(
+                service = "Grok",
+                badge = "G", badgeBg = Color(0xFF24323F), badgeFg = Color.White,
+                avatar = null,
+                subtitle = if (!grokIn) "未登入 · 常駐通知顯示 Grok 用量" else "已登入",
+                loggedIn = grokIn,
+                onLogin = { context.startActivity(Intent(context, app.mollyhub.grok.GrokLoginActivity::class.java)) },
+                onLogout = { app.mollyhub.grok.GrokClient.logout { tick++ } },
             )
             TranscribeCard(c.bili.transcriber)
             Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -189,7 +190,7 @@ fun TakeoverHomeScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> 
                 scope.launch { c.settings.setTakeoverEnabled(v) }
             }, modifier = Modifier.padding(end = 12.dp))
         }
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Column(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
@@ -304,7 +305,7 @@ fun TakeoverAppsScreen(c: AppContainer, onBack: () -> Unit) {
         )
         OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("搜尋 ${apps.size} 個發過通知的 app") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(list, key = { it.packageName }) { a ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(a.packageName, size = 32.dp)
@@ -334,7 +335,7 @@ fun TakeoverChannelsScreen(c: AppContainer, onBack: () -> Unit, onEdit: (String?
     val cfg by c.settings.takeover.collectAsState(initial = null)
     Column(Modifier.fillMaxSize()) {
         Bar("代發分類", onBack) { IconButton(onClick = { onEdit(null) }) { Icon(Icons.Outlined.Add, "新分類") } }
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Text("每個分類是一條獨立的 Android 通知類別，有自己的白色 icon 和提醒方式。", color = Molly.TextDim,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
@@ -420,7 +421,7 @@ fun ChannelEditScreen(c: AppContainer, key: String?, onBack: () -> Unit) {
                 scope.launch { c.takeover.saveChannel(current()); onBack() }
             }) { Text("儲存") }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Preview, as it shows in the shade.
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Molly.SurfaceHigh).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -565,7 +566,7 @@ fun TakeoverRulesScreen(c: AppContainer, onBack: () -> Unit, onPending: () -> Un
                     label = { Text("$l ${if (k == null) rules.size else rules.count { it.source == k }}") })
             }
         }
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
             listOf(
                 Triple("① 命中即代發（由上至下，先中先得）", true, shown.filter { it.target != TakeoverRules.JUNK }),
                 Triple("② 垃圾（只存不顯示）", false, shown.filter { it.target == TakeoverRules.JUNK }),
@@ -724,7 +725,7 @@ fun TakeoverPendingScreen(c: AppContainer, snackbar: SnackbarHostState, onBack: 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Bar("待定通知 · ${pending.size}", onBack)
-            LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+            LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = 96.dp)) {
                 item {
                     Text(if (pending.isEmpty()) "最近 7 日沒有待定通知。" else "沒有規則對得上的通知。管家 bot 可經 MCP 拿這裡的通知歸納新規則；你點過的會當作「誤判修正」樣本。",
                         color = Molly.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))

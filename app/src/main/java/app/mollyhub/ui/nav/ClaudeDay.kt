@@ -1,5 +1,8 @@
 package app.mollyhub.ui.nav
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -131,7 +134,37 @@ object ClaudeDayIndex {
     /** Older chats whose last update is on or after [day]: they may have had messages that day. */
     fun touched(day: LocalDate) = chatsMap.values.filter { it.created.toLocalDate() < day && !it.updated.toLocalDate().isBefore(day) }
 
-    fun detail(uuid: String) = details[uuid]
+    /** A chat was deleted (here or over MCP): drop it locally. */
+    fun forget(uuid: String) {
+        synchronized(chatsMap) { chatsMap.remove(uuid) }
+        synchronized(details) { details.remove(uuid) }
+        runCatching { file(uuid)?.delete() }
+        version.value++
+    }
+
+    /** A chat was renamed: show the new name without refetching. */
+    fun renamed(uuid: String, name: String) {
+        synchronized(chatsMap) { chatsMap[uuid]?.let { chatsMap[uuid] = it.copy(name = name) } }
+        version.value++
+    }
+
+    fun detail(uuid: String) = details[uuid] ?: fromDisk(uuid)?.also { synchronized(details) { details[uuid] = it } }
+
+    /** files/claude_cache/msgs_<uuid>.json: each chat's messages, kept until the chat changes, so they survive restarts. */
+    @Volatile var diskDir: java.io.File? = null
+    private fun file(uuid: String) = diskDir?.let { java.io.File(it, "msgs_$uuid.json") }
+    private fun fromDisk(uuid: String): Detail? = runCatching {
+        val o = JSONObject(file(uuid)?.takeIf { it.exists() }?.readText() ?: return null)
+        val upd = time(o.optString("updated")) ?: return null
+        val a = o.getJSONArray("msgs")
+        Detail(upd, (0 until a.length()).mapNotNull { i ->
+            val m = a.getJSONObject(i); time(m.optString("at"))?.let { Msg(m.optBoolean("h"), it, m.optString("t")) }
+        })
+    }.getOrNull()
+    private fun toDisk(uuid: String, d: Detail) = runCatching {
+        val a = JSONArray(); d.msgs.forEach { a.put(JSONObject().put("h", it.human).put("at", it.at.toOffsetDateTime().toString()).put("t", it.text)) }
+        file(uuid)?.writeText(JSONObject().put("updated", d.updated.toOffsetDateTime().toString()).put("msgs", a).toString())
+    }
 
     private fun text(m: JSONObject): String {
         m.optString("text").takeIf { it.isNotBlank() }?.let { return it }
@@ -143,7 +176,8 @@ object ClaudeDayIndex {
     /** Messages of each chat (cached until the chat changes), four at a time. */
     suspend fun loadDetails(client: ClaudeClient, chats: List<Chat>) = coroutineScope {
         val gate = Semaphore(4)
-        chats.filter { details[it.uuid]?.updated != it.updated }.map { ch ->
+        // Rows fill in one by one (before, nothing showed until every chat had loaded, and a slow one held up the rest).
+        chats.filter { detail(it.uuid)?.updated?.toInstant() != it.updated.toInstant() }.map { ch ->
             async(Dispatchers.IO) {
                 gate.withPermit {
                     runCatching {
@@ -153,7 +187,10 @@ object ClaudeDayIndex {
                             val at = time(m.optString("created_at")) ?: return@mapNotNull null
                             Msg(m.optString("sender") == "human", at, text(m).trim())
                         }
-                        synchronized(details) { details[ch.uuid] = Detail(ch.updated, list) }
+                        val d = Detail(ch.updated, list)
+                        synchronized(details) { details[ch.uuid] = d }
+                        toDisk(ch.uuid, d)
+                        version.value++
                     }
                 }
             }
@@ -205,6 +242,7 @@ fun ClaudeDayScreen(c: AppContainer, onOpen: (String) -> Unit) {
     var calendar by remember { mutableStateOf(false) }
     var month by remember { mutableStateOf(YearMonth.from(day)) }
     val loggedIn = remember { ClaudeClient.loggedIn() }
+    remember { ClaudeDayIndex.diskDir = java.io.File(context.filesDir, "claude_cache").apply { mkdirs() } }
 
     suspend fun load(fresh: Boolean) {
         if (!ClaudeClient.loggedIn()) return
@@ -281,12 +319,17 @@ private fun claudeInk() = sourceColors(Source.CLAUDE).second.let { if (Molly.lig
 private fun ChatRow(r: Row, first: Boolean, context: android.content.Context, onOpen: (String) -> Unit) {
     if (!first) HorizontalDivider(color = Molly.Line)
     Column(Modifier.fillMaxWidth().combinedClickable(
-        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/chat/${r.chat.uuid}"))) } },
+        // Row tap does nothing on purpose (老大 kept mis-tapping into the Claude app); only the ↗ opens the chat.
+        onClick = {},
         onLongClick = { onOpen("claude/rename?day=${r.chat.created.toLocalDate()}&uuid=${r.chat.uuid}") },
     ).padding(vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(r.chat.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
             r.turns?.let { Text("$it 輪", fontSize = 12.sp, color = Molly.Muted) }
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, "在 Claude 打開", tint = Molly.Pink,
+                modifier = Modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/chat/${r.chat.uuid}"))) } }
+                    .padding(4.dp))
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(r.range, fontSize = 12.sp, color = Molly.Muted)

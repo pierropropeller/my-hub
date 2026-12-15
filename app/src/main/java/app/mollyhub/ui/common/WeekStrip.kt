@@ -64,6 +64,8 @@ fun WeekStrip(
     counts: Map<LocalDate, Int>,
     onPick: (LocalDate) -> Unit,
     onVisible: (from: LocalDate, to: LocalDate) -> Unit = { _, _ -> },
+    /** A small mark in the cell's top-right corner (時間線: the 生理期 drop). */
+    badge: (@Composable (day: LocalDate) -> Unit)? = null,
     /** What goes under each date instead of the activity dot (the 流水賬 puts the day's net there). */
     below: (@Composable (day: LocalDate, selected: Boolean) -> Unit)? = null,
 ) {
@@ -143,6 +145,7 @@ fun WeekStrip(
                                     .background(if ((counts[d] ?: 0) > 0) Molly.Pink else Molly.Bg)
                             )
                         }
+                        if (badge != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp)) { badge(d) }
                         // Pink line + month name before each 1st; a faint line between weeks.
                         if (d.dayOfMonth == 1) {
                             Box(Modifier.align(Alignment.CenterStart).width(1.5.dp).height(42.dp).background(Molly.Pink))

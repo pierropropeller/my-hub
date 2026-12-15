@@ -17,6 +17,9 @@ class SettingsStore(private val context: Context) {
         const val ICON_APP = "app"
         const val SIDE_LEFT = "left"
         const val SIDE_RIGHT = "right"
+        const val GROUP_ALL = "all"
+        const val GROUP_CATEGORY = "category"
+        const val GROUP_NONE = "none"
     }
 
     private val recordUncategorizedKey = booleanPreferencesKey("record_uncategorized")
@@ -40,6 +43,7 @@ class SettingsStore(private val context: Context) {
     private val takeoverSeededKey = booleanPreferencesKey("takeover_seeded")
     private val iconKindKey = androidx.datastore.preferences.core.stringPreferencesKey("takeover_icon_kind")
     private val iconSideKey = androidx.datastore.preferences.core.stringPreferencesKey("takeover_icon_side")
+    private val groupModeKey = androidx.datastore.preferences.core.stringPreferencesKey("takeover_group_mode")
 
     data class Takeover(
         val enabled: Boolean,
@@ -51,6 +55,8 @@ class SettingsStore(private val context: Context) {
         val iconKind: String = ICON_CATEGORY,
         /** Where it sits: [SIDE_LEFT] (conversation layout) or [SIDE_RIGHT] (classic layout). */
         val iconSide: String = SIDE_LEFT,
+        /** How re-posts are bundled in the shade: [GROUP_ALL], [GROUP_CATEGORY] or [GROUP_NONE]. */
+        val groupMode: String = GROUP_ALL,
     )
 
     val takeover: Flow<Takeover> = context.dataStore.data.map {
@@ -62,6 +68,7 @@ class SettingsStore(private val context: Context) {
             showPending = it[showPendingKey] ?: true,
             iconKind = it[iconKindKey] ?: ICON_CATEGORY,
             iconSide = it[iconSideKey] ?: SIDE_LEFT,
+            groupMode = it[groupModeKey] ?: GROUP_ALL,
         )
     }
     suspend fun takeoverNow() = takeover.first()
@@ -69,6 +76,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setTakeoverMode(v: String) = context.dataStore.edit { it[takeoverModeKey] = v }
     suspend fun setIconKind(v: String) = context.dataStore.edit { it[iconKindKey] = v }
     suspend fun setIconSide(v: String) = context.dataStore.edit { it[iconSideKey] = v }
+    suspend fun setGroupMode(v: String) = context.dataStore.edit { it[groupModeKey] = v }
     suspend fun setShowPending(v: Boolean) = context.dataStore.edit { it[showPendingKey] = v }
     suspend fun setNativeApp(pkg: String, native: Boolean) = context.dataStore.edit {
         val cur = it[nativeAppsKey] ?: app.mollyhub.takeover.TakeoverRules.DEFAULT_NATIVE

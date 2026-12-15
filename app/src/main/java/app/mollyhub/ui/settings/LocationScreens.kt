@@ -214,6 +214,8 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
                 }
             }
 
+            PeriodSection(c)
+
             Text("常去地點", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
             Card {
                 if (places.isEmpty()) {
@@ -248,6 +250,40 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
             )
         }
     }
+}
+
+/** 時間線設定 › 生理期: drops on/off, the mid-cycle marks, default cycle, the Notion Period/Log link. */
+@Composable
+private fun PeriodSection(c: AppContainer) {
+    val scope = rememberCoroutineScope()
+    val p by c.period.settings.collectAsState()
+    val entries by c.period.entries.collectAsState()
+
+    val st = remember(entries, p) { c.period.status() }
+    Text("生理期", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
+    Card {
+        SwitchRow("顯示生理期水滴", "週曆和月曆右上角：紅水滴是經期，虛線水滴是預計", p.show) { on -> c.period.updateSettings { it.copy(show = on) } }
+        Divider()
+        SwitchRow("顯示排卵期", "紫點是中段窗，圈點是排卵日（下次經期前 14 日推算）", p.ovulation) { on -> c.period.updateSettings { it.copy(ovulation = on) } }
+        Divider()
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("預設週期", fontWeight = FontWeight.SemiBold)
+                Text("最近的週期不正常（少過 21 或多過 45 日）又沒有其他記錄時才用。目前用 ${st.cycle} 日",
+                    style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+            }
+            OutlinedIconButton(onClick = { c.period.updateSettings { it.copy(defaultCycle = it.defaultCycle - 1) } }, enabled = p.defaultCycle > 21) {
+                Icon(Icons.Outlined.Remove, "減少")
+            }
+            Text("${p.defaultCycle} 日", color = Molly.Pink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+            OutlinedIconButton(onClick = { c.period.updateSettings { it.copy(defaultCycle = it.defaultCycle + 1) } }, enabled = p.defaultCycle < 45) {
+                Icon(Icons.Outlined.Add, "增加")
+            }
+        }
+    }
+    Text("記錄喺手機，管家用 period_save 記。Notion Period/Log 喺 設定 › 同步與備份 設定，只會由手機推上去；Notion 有、手機冇嘅用「從 Notion 取回」。",
+        style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 4.dp))
+
 }
 
 @Composable

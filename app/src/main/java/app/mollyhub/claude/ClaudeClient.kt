@@ -196,6 +196,7 @@ class ClaudeClient(private val context: Context) {
     suspend fun rename(uuid: String, name: String) {
         call("PUT", "/api/organizations/${orgId()}/chat_conversations/${uuid.trim()}", JSONObject().put("name", name).toString())
         runCatching { cache.rename(uuid.trim(), name) }
+        app.mollyhub.ui.nav.ClaudeDayIndex.renamed(uuid.trim(), name)
     }
 
     /** Deletes a chat for good (claude.ai has no trash). The site sends the chat's fields as the body; uuid is enough. */
@@ -203,7 +204,12 @@ class ClaudeClient(private val context: Context) {
         val id = uuid.trim()
         call("DELETE", "/api/organizations/${orgId()}/chat_conversations/$id", JSONObject().put("uuid", id).toString())
         runCatching { cache.remove(id) }
+        // The 對話 day list drops it straight away, no refetch.
+        app.mollyhub.ui.nav.ClaudeDayIndex.forget(id)
     }
+
+    /** The site's usage page data: five_hour / seven_day { utilization, resets_at }. */
+    suspend fun usage(): JSONObject = getJson("/api/organizations/${orgId()}/usage?via=plan") as JSONObject
 
     /** Name / email for the account card. */
     suspend fun refreshProfile() {

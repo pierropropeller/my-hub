@@ -11,6 +11,8 @@
     <!-- Lets MollyHub run X's web page invisibly to read a tweet's replies when Claude asks. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -93,6 +95,11 @@
             android:label="登入 Claude"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
+            android:name=".grok.GrokLoginActivity"
+            android:exported="false"
+            android:label="登入 Grok"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name=".takeover.NotifTapActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -166,6 +173,28 @@
                 android:resource="@xml/screenshot_service" />
         </service>
 
+        <service
+            android:name=".screenshots.TextGrabTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_text"
+            android:label="抓文字"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".screenshots.TextGrabActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".screenshots.DailyShotReceiver"
             android:exported="false" />
@@ -190,6 +219,8 @@
             </intent-filter>
         </service>
         <receiver android:name=".quotes.QuoteReceiver" android:exported="false" />
+        <receiver android:name=".takeover.CopyCodeReceiver" android:exported="false" />
+        <receiver android:name=".usage.UsageRefreshReceiver" android:exported="false" />
         <receiver android:name=".notifications.AutoClearReceiver" android:exported="false" />
         <receiver android:name=".unreplied.UnrepliedReceiver" android:exported="false" />
         <receiver android:name=".location.ActivityTransitionReceiver" android:exported="false" />

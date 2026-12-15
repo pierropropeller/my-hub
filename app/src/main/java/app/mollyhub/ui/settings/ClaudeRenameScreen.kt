@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -236,9 +237,14 @@ fun ClaudeRenameScreen(c: AppContainer, onBack: () -> Unit, onLogin: () -> Unit,
                             Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(Molly.Surface)
                                 .border(1.5.dp, Molly.Line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (prefix.isNotEmpty()) Text(prefix + if (!useTurns) " " else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Molly.Pink, maxLines = 1)
-                                BasicTextField(texts[ch.uuid] ?: ClaudeTitles.stripPrefix(ch.name), { texts[ch.uuid] = it }, singleLine = true,
+                                val typed = texts[ch.uuid] ?: ClaudeTitles.stripPrefix(ch.name)
+                                BasicTextField(typed, { texts[ch.uuid] = it }, singleLine = true,
                                     textStyle = TextStyle(fontSize = 15.sp, color = Molly.Text), cursorBrush = SolidColor(Molly.Pink),
                                     modifier = Modifier.weight(1f))
+                                // 清空: wipes only the hand-typed text; the prefix stays.
+                                if (typed.isNotEmpty()) Icon(Icons.Outlined.Close, "清空", tint = Molly.Muted,
+                                    modifier = Modifier.padding(start = 6.dp).size(28.dp).clip(CircleShape)
+                                        .clickable { texts[ch.uuid] = "" }.padding(5.dp))
                             }
                             mine[ch.uuid]?.texts?.firstOrNull()?.let {
                                 Text("你：$it", fontSize = 12.sp, color = Molly.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -347,14 +353,17 @@ private fun ChatRow(ch: Chat, m: Mine?, picked: Boolean, open: Boolean, expanded
             }
             val ctx = androidx.compose.ui.platform.LocalContext.current
             Column(Modifier.weight(1f).clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                // Tapping the name opens the chat: claude.ai links go to the Claude app when installed (verified app link), else the browser.
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable {
-                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/chat/${ch.uuid}"))
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) {
+                // Only the small ↗ opens the chat (老大: tapping the name opened it by mistake); the name just expands like the row.
+                // claude.ai links go to the Claude app when installed (verified app link), else the browser.
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(ch.name.ifBlank { "（未命名）" }, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, "在 Claude App 打開", tint = Molly.Pink, modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                    Box(Modifier.size(32.dp).clip(CircleShape).clickable {
+                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/chat/${ch.uuid}"))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, "在 Claude App 打開", tint = Molly.Pink, modifier = Modifier.size(16.dp))
+                    }
                 }
                 val said = when { m?.texts != null -> "你說了 ${m.texts.size} 次"; m?.error != null -> "讀不到訊息"; else -> "數緊…" }
                 Text("${ch.time} 開始 · $said" + if (ClaudeTitles.hasDatePrefix(ch.name)) " · 已有日期前綴" else "", fontSize = 12.sp, color = Molly.Muted)
@@ -368,11 +377,15 @@ private fun ChatRow(ch: Chat, m: Mine?, picked: Boolean, open: Boolean, expanded
                 msgs.isEmpty() -> Text("（沒有你發的訊息）", fontSize = 13.sp, color = Molly.Muted, modifier = Modifier.padding(start = 36.dp))
                 else -> msgs.forEachIndexed { k, t ->
                     val id = "${ch.uuid}:$k"
-                    val long = t.length > 70 || t.count { it == '\n' } > 3
                     val ex = id in expanded
+                    // Offer 展開 only when the 4-line view really cuts text off (a short message with a blank line + status tail
+                    // used to count as "long" and 展開 changed nothing).
+                    var cut by remember(id) { mutableStateOf(false) }
+                    val long = cut || ex
                     Column(Modifier.fillMaxWidth().padding(start = 36.dp).clickable(enabled = long) { if (ex) expanded.remove(id) else expanded.add(id) }) {
-                        Text("你：$t", fontSize = 13.sp, lineHeight = 19.sp, color = Molly.TextDim, maxLines = if (ex || !long) Int.MAX_VALUE else 4,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.drawLeftBar().padding(start = 10.dp, top = 2.dp, bottom = 2.dp))
+                        Text("你：$t", fontSize = 13.sp, lineHeight = 19.sp, color = Molly.TextDim, maxLines = if (ex) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis, onTextLayout = { if (!ex) cut = it.hasVisualOverflow },
+                            modifier = Modifier.drawLeftBar().padding(start = 10.dp, top = 2.dp, bottom = 2.dp))
                         if (long) Text(if (ex) "收起" else "展開全文（${t.length} 字）", fontSize = 11.sp, color = Molly.PinkText, modifier = Modifier.padding(start = 10.dp))
                     }
                 }

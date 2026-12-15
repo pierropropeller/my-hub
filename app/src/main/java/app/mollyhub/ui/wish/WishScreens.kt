@@ -1,6 +1,16 @@
 package app.mollyhub.ui.wish
 
 import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.focus.onFocusChanged
+import app.mollyhub.wish.WishPrefs
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -18,6 +28,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -115,15 +127,10 @@ private val HeartDark = Color(0xFFA3245B)
 private val HeartLight = Color(0xFFF6A9C9)
 private val HeartLine = Color(0xFFC93D78)
 
-/** Lucide names offered first in the cover icon grid (board 49c). */
-private val PRESET_ICONS = listOf(
-    "umbrella", "shopping-bag", "gift", "shirt", "gem", "flower-2", "lamp", "watch", "heart",
-    "star", "book-open", "coffee", "sofa", "headphones", "camera", "palette", "glasses", "cake",
-)
-
 private val day = DateTimeFormatter.ofPattern("M/d")
 private fun date(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(day)
 private fun daysSince(ms: Long) = ((System.currentTimeMillis() - ms) / 86_400_000L).coerceAtLeast(0)
+private fun daysBetween(from: Long, to: Long) = ((to - from) / 86_400_000L).coerceAtLeast(0)
 
 /**
  * 想要程度 heart (board 49b/49c): filled from the bottom by [love] 0–100 with a dark-top → light-bottom gradient;
@@ -201,54 +208,226 @@ private fun Bar(title: String, onBack: () -> Unit, back: androidx.compose.ui.gra
     )
 }
 
-// ───────────────────────── 49a 清單 ─────────────────────────
+// ───────────────────────── 49f 清單 v2 ─────────────────────────
+
+private const val SPROUT = "M7 20h10 M10 20c5.5-2.5.8-6.4 3-10 M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"
+private const val PACKAGE_CHECK = "M12 22V12 M16 17l2 2 4-4 M21 11.127V8a2 2 0 0 0-1-1.729l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 1.32.24 M3.29 7 12 12l8.71-5 M7.5 4.27l8.997 5.148"
+
+/** Category chip colour: the user's tag colour if they picked one, else a swatch by position. */
+internal fun catSwatch(name: String, all: List<String>): TagColors.Swatch {
+    TagColors.of(WISH_COLOR + name)?.let { return it }
+    val order = listOf("粉", "藍", "綠", "紫", "橙", "青", "琥珀", "紅", "橄欖", "灰")
+    val i = all.indexOf(name).coerceAtLeast(0)
+    return TagColors.swatches.first { it.name == order[i % order.size] }
+}
+
+internal const val WISH_COLOR = "物:"
 
 @Composable
-fun WishListScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    val repo = c.wishes
-    val all by repo.dao.observeAll().collectAsState(initial = null)
-    var tab by remember { mutableStateOf("want") }
-    var byLove by remember { mutableStateOf(true) }
-    val want = all.orEmpty().filter { !it.bought }
-    val got = all.orEmpty().filter { it.bought }
-    val list = if (tab == "want") (if (byLove) want.sortedWith(compareByDescending<WishEntity> { it.love }.thenBy { it.createdAt }) else want)
-        else got.sortedByDescending { it.boughtAt }
+internal fun CatTag(name: String, all: List<String>, big: Boolean = false) {
+    val sw = catSwatch(name, all)
+    Text(name, fontSize = if (big) 13.sp else 11.sp, fontWeight = if (big) FontWeight.Bold else null, color = sw.fg, modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(sw.bg).padding(horizontal = 5.dp, vertical = 1.dp))
+}
 
-    Column(Modifier.fillMaxSize()) {
-        Bar("物慾清單", onBack) { TextButton(onClick = { onOpen("wish/edit/0") }) { Text("＋ 想要", fontWeight = FontWeight.Bold) } }
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(tab == "want", { tab = "want" }, label = { Text("想要 ${want.size}") })
-            FilterChip(tab == "got", { tab = "got" }, label = { Text("已入手 ${got.size}") })
-            Spacer(Modifier.weight(1f))
-            if (tab == "want") TextButton(onClick = { byLove = !byLove }) { Text((if (byLove) "最想要" else "最近加") + " ⇅", color = Molly.TextDim) }
-        }
-        val total = (if (tab == "want") want else got).sumOf { WishMoney.hkd(it.price, it.currency) ?: 0.0 }
-        Text(
-            if (tab == "want") (if (want.isEmpty()) "想要但不急的東西，慢慢寫進來" else "加起來大約 HK$%,.0f · 不急，慢慢來".format(total))
-            else "入手了 ${got.size} 件 · 大約 HK$%,.0f".format(total),
-            color = Molly.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
-        LazyColumn(Modifier.background(Molly.Bg), contentPadding = PaddingValues(bottom = 24.dp)) {
-            itemsIndexed(list, key = { _, w -> w.id }) { i, w ->
-                if (i > 0) HorizontalDivider(color = Molly.Line, modifier = Modifier.padding(horizontal = 16.dp))
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpen("wish/${w.id}") }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.let { if (w.bought) it else it }) { WishCover(repo, w, 56.dp, 14.dp) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(w.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(w.note?.takeIf { it.isNotBlank() } ?: "（沒有備註）", color = Molly.TextDim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (w.bought) "入手 ${date(w.boughtAt!!)}" + (if (w.ledgerEntryId != null) " · 連到流水賬" else "") else "想要了 ${daysSince(w.createdAt)} 日",
-                            color = Molly.Muted, fontSize = 11.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(WishMoney.text(w.price, w.currency) ?: "—", fontWeight = FontWeight.Bold)
-                        LoveHeart(w.love, 22.dp)
+/** 新分類 dialog, shared by the list and the editor. */
+@Composable
+internal fun NewCategoryDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+    var t by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("新分類") },
+        text = { OutlinedTextField(t, { t = it }, singleLine = true, placeholder = { Text("例如 衫褲鞋袋、家居、送禮") }, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(enabled = t.isNotBlank(), onClick = { onAdd(t.trim()) }) { Text("加") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun WishListScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit, bought: Boolean = false, pulled: Boolean = false) {
+    val wantView = !bought && !pulled
+    val repo = c.wishes
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val all by repo.dao.observeAll().collectAsState(initial = null)
+    var cats by remember { mutableStateOf(WishPrefs.categories(ctx)) }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var byLove by remember { mutableStateOf(true) }
+    var adding by remember { mutableStateOf(false) }
+    var sel by remember { mutableStateOf(setOf<Long>()) }
+    var tagging by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val selecting = sel.isNotEmpty()
+    androidx.activity.compose.BackHandler(selecting) { sel = emptySet() }
+    LaunchedEffect(Unit) { cats = WishPrefs.categories(ctx) }
+    val want = all.orEmpty().filter { it.wanted }
+    val got = all.orEmpty().filter { it.bought }
+    val gone = all.orEmpty().filter { it.pulled }
+    // Categories typed elsewhere (MCP, older items) still show up as chips.
+    val shownCats = (cats + all.orEmpty().flatMap { it.categoryList }).distinct()
+    val base = if (pulled) gone.sortedByDescending { it.pulledAt }
+        else if (bought) got.sortedByDescending { it.boughtAt }
+        else if (byLove) want.sortedWith(compareByDescending<WishEntity> { it.love }.thenByDescending { it.createdAt }) else want
+    val list = if (picked.isEmpty()) base else base.filter { w -> w.categoryList.any { it in picked } }
+    val total = list.sumOf { WishMoney.hkd(it.price, it.currency) ?: 0.0 }
+    val chosen = all.orEmpty().filter { it.id in sel }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (selecting) Bar("已選 ${sel.size} 件", { sel = emptySet() }, back = Icons.Outlined.Close) {
+                IconButton(onClick = { tagging = true }) { LineIcon(TAG_ICON, 22.dp, Molly.Text) }
+                IconButton(onClick = { deleting = true }) { Icon(Icons.Outlined.Delete, "刪除", tint = Molly.Error) }
+            } else Bar(if (pulled) "已拔草" else if (bought) "已入手" else "物慾清單", onBack) {
+                // 12/15: plain icons, no count badge (a badge reads like something to act on).
+                if (wantView) Box(Modifier.size(48.dp).clickable { onOpen("wish-got") }, contentAlignment = Alignment.Center) {
+                    LineIcon(PACKAGE_CHECK, 24.dp, Molly.Text)
+                } else if (bought) Box(Modifier.size(48.dp).clickable { onOpen("wish-pulled") }, contentAlignment = Alignment.Center) {
+                    LineIcon(SPROUT, 24.dp, Molly.Text)
+                }
+            }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { WishChip("全部", picked.isEmpty(), null) { picked = emptySet() } }
+                items(shownCats.size) { i ->
+                    val n = shownCats[i]
+                    WishChip(n, n in picked, catSwatch(n, shownCats), onLongClick = { onOpen("wish-cats") }) { picked = if (n in picked) picked - n else picked + n }
+                }
+                if (wantView) item {
+                    Box(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Molly.Outline, RoundedCornerShape(10.dp)).clickable { adding = true }
+                        .padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { Text("＋", color = Molly.TextDim) }
+                }
+            }
+            if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val allOn = list.isNotEmpty() && list.all { it.id in sel }
+                Text(if (allOn) "全不選" else "全選", color = Molly.PinkText, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { sel = if (allOn) emptySet() else list.map { it.id }.toSet() }.padding(vertical = 4.dp))
+                Spacer(Modifier.weight(1f))
+                Text("${chosen.size} 件 · ≈ HK$%,.0f".format(chosen.sumOf { WishMoney.hkd(it.price, it.currency) ?: 0.0 }), color = Molly.Muted, fontSize = 12.sp)
+            } else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (wantView) Text((if (byLove) "最想要" else "最近加") + " ▾", color = Molly.PinkText, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { byLove = !byLove }.padding(vertical = 4.dp))
+                Spacer(Modifier.weight(1f))
+                Text(if (list.isEmpty()) "" else "${list.size} 件 · ${if (pulled) "慳咗" else "合共"} ≈ HK$%,.0f".format(total), color = Molly.Muted, fontSize = 12.sp)
+            }
+            if (all != null && list.isEmpty()) Text(
+                if (pulled) "未有拔草的東西" else if (bought) "未有入手的東西" else if (picked.isNotEmpty()) "這些分類未有東西" else "想要但不急的東西，撳右下角 ＋ 慢慢寫進來",
+                color = Molly.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+            LazyColumn(Modifier.background(Molly.Bg), contentPadding = PaddingValues(bottom = 96.dp)) {
+                itemsIndexed(list, key = { _, w -> w.id }) { i, w ->
+                    if (i > 0) HorizontalDivider(color = Molly.Line, modifier = Modifier.padding(horizontal = 16.dp))
+                    val on = w.id in sel
+                    Row(
+                        Modifier.fillMaxWidth().background(if (on) Molly.PinkContainer.copy(alpha = 0.45f) else Color.Transparent)
+                            .combinedClickable(
+                                onClick = { if (selecting) sel = if (on) sel - w.id else sel + w.id else onOpen("wish/${w.id}") },
+                                onLongClick = { sel = sel + w.id },
+                            ).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (selecting) Box(Modifier.size(22.dp).clip(CircleShape).background(if (on) Molly.Pink else Color.Transparent)
+                            .border(1.5.dp, if (on) Molly.Pink else Molly.Faint, CircleShape), contentAlignment = Alignment.Center) {
+                            if (on) Icon(Icons.Outlined.Check, null, Modifier.size(15.dp), tint = Molly.OnPink)
+                        }
+                        Box(Modifier.alpha(if (w.pulled) 0.62f else 1f)) { WishCover(repo, w, 52.dp, 14.dp) }
+                        // 12/15: name / 日數 + 分類 / 備註 (tags no longer sit between two lines of text).
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(w.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(when {
+                                    w.bought -> "入手 ${date(w.boughtAt!!)}" + (if (w.ledgerEntryId != null) " · 連到流水賬" else "")
+                                    w.pulled -> "拔草 ${date(w.pulledAt!!)} · 想要過 ${daysBetween(w.createdAt, w.pulledAt)} 日"
+                                    else -> "想要咗 ${daysSince(w.createdAt)} 日"
+                                }, color = Molly.Muted, fontSize = 11.sp, maxLines = 1)
+                                w.categoryList.forEach { CatTag(it, shownCats) }
+                            }
+                            w.note?.lineSequence()?.firstOrNull { it.isNotBlank() }?.let {
+                                Text(it.trim(), color = Molly.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(WishMoney.text(w.price, w.currency) ?: "—", fontWeight = FontWeight.Bold,
+                                color = if (w.pulled) Molly.Muted else Color.Unspecified,
+                                textDecoration = if (w.pulled) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                            if (!w.pulled) LoveHeart(w.love, 22.dp)
+                        }
                     }
                 }
             }
         }
+        if (wantView && !selecting) Box(
+            Modifier.align(Alignment.BottomEnd).padding(20.dp).size(56.dp).clip(RoundedCornerShape(18.dp)).background(Molly.Pink).clickable { onOpen("wish/edit/0") },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Outlined.Add, "想要", tint = Molly.OnPink) }
+    }
+
+    if (adding) NewCategoryDialog({ adding = false }) { n -> cats = (cats + n).distinct(); WishPrefs.setCategories(ctx, cats); adding = false }
+    if (tagging && chosen.isNotEmpty()) WishTagSheet(chosen, shownCats, onDismiss = { tagging = false }, onNew = { n ->
+        cats = (cats + n).distinct(); WishPrefs.setCategories(ctx, cats)
+    }) { n, add ->
+        scope.launch {
+            chosen.forEach { w ->
+                val l = if (add) (w.categoryList + n).distinct() else w.categoryList - n
+                if (l != w.categoryList) repo.save(w.copy(categories = l.joinToString("\n")))
+            }
+        }
+    }
+    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("刪除 ${chosen.size} 件？") },
+        text = { Text(chosen.joinToString("\n") { "· " + it.name } + "\n\n刪除後不能復原。") },
+        confirmButton = { TextButton(onClick = {
+            deleting = false
+            val gone = chosen
+            sel = emptySet()
+            scope.launch { gone.forEach { repo.delete(it) } }
+        }) { Text("刪除", color = Molly.Error) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text("取消") } })
+}
+
+private const val TAG_ICON = "M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z M7.5 7.5h.01"
+
+/** 49h: categories of the selected items. ✓ all have, — some have; a tap adds to all, or takes it off all when all have it. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun WishTagSheet(items: List<WishEntity>, cats: List<String>, onDismiss: () -> Unit, onNew: (String) -> Unit, onSet: (String, Boolean) -> Unit) {
+    var adding by remember { mutableStateOf(false) }
+    var extra by remember { mutableStateOf(listOf<String>()) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("${items.size} 件的分類", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+            Text("✓ 全部都有 · — 其中一些有 · 撳一下：全部加 → 全部拎走", color = Molly.TextDim, fontSize = 12.sp)
+            val all = (cats + extra).distinct()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                all.forEach { n ->
+                    val have = items.count { n in it.categoryList }
+                    val state = when (have) { 0 -> 0; items.size -> 2; else -> 1 }
+                    val sw = catSwatch(n, all)
+                    Row(Modifier.height(38.dp).clip(RoundedCornerShape(10.dp)).background(if (state == 0) Color.Transparent else sw.bg)
+                        .border(1.dp, if (state == 0) Molly.Outline else sw.fg, RoundedCornerShape(10.dp))
+                        .clickable { onSet(n, state != 2) }.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (state == 2) Icon(Icons.Outlined.Check, null, Modifier.size(15.dp), tint = sw.fg)
+                        if (state == 1) Text("−", color = sw.fg, fontWeight = FontWeight.Bold)
+                        Text(n, color = if (state == 0) Molly.Text else sw.fg, fontSize = 14.sp)
+                    }
+                }
+                Box(Modifier.height(38.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Molly.Outline, RoundedCornerShape(10.dp)).clickable { adding = true }
+                    .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { Text("＋ 新分類", color = Molly.TextDim, fontSize = 14.sp) }
+            }
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink)) {
+                Text("完成", color = Molly.OnPink, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    if (adding) NewCategoryDialog({ adding = false }) { n -> extra = extra + n; onNew(n); onSet(n, true); adding = false }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WishChip(text: String, on: Boolean, sw: TagColors.Swatch?, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    val bg = if (!on) Color.Transparent else sw?.bg ?: Molly.PinkContainer
+    val fg = if (!on) Molly.Text else sw?.fg ?: Molly.Pink
+    Row(
+        Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(bg).border(1.dp, if (on) fg else Molly.Outline, RoundedCornerShape(10.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (on && sw != null) Icon(Icons.Outlined.Check, null, Modifier.size(16.dp), tint = fg)
+        Text(text, color = fg, fontSize = 14.sp)
     }
 }
 
@@ -295,7 +474,15 @@ fun WishItemScreen(c: AppContainer, id: Long, onBack: () -> Unit, onOpen: (Strin
             Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(cur.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("${date(cur.createdAt)} 加的 · " + if (cur.bought) "入手 ${date(cur.boughtAt!!)}" else "想要了 ${daysSince(cur.createdAt)} 日", color = Molly.Muted, fontSize = 12.sp)
+                    if (cur.categoryList.isNotEmpty()) {
+                        val order = remember { WishPrefs.categories(ctx) }
+                        Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { cur.categoryList.forEach { CatTag(it, order, big = true) } }
+                    }
+                    Text("${date(cur.createdAt)} 加的 · " + when {
+                        cur.bought -> "入手 ${date(cur.boughtAt!!)}"
+                        cur.pulled -> "拔草 ${date(cur.pulledAt!!)}"
+                        else -> "想要了 ${daysSince(cur.createdAt)} 日"
+                    }, color = Molly.Muted, fontSize = 12.sp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     LoveHeart(love, 64.dp) { v -> love = v }
@@ -319,10 +506,27 @@ fun WishItemScreen(c: AppContainer, id: Long, onBack: () -> Unit, onOpen: (Strin
                     Text("已入手 ${date(cur.boughtAt!!)}" + (linked?.let { " · 連到「${it.name}」${app.mollyhub.ui.ledger.money(it.amount, it.currency)}" } ?: ""),
                         color = Molly.TextDim, style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = { scope.launch { repo.save(cur.copy(boughtAt = null, ledgerEntryId = null)) } }) { Text("復原，改回想要") }
-                } else Button(
-                    onClick = { buying = true }, modifier = Modifier.fillMaxWidth().height(52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Molly.OnPink),
-                ) { Text("入手了 ✓", fontWeight = FontWeight.Bold) }
+                } else if (cur.pulled) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LineIcon(SPROUT, 18.dp, Molly.Green)
+                        Text("已拔草 ${date(cur.pulledAt!!)} · 想要過 ${daysBetween(cur.createdAt, cur.pulledAt)} 日", color = Molly.Green, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = { scope.launch { repo.save(cur.copy(pulledAt = null)) } }) { Text("復原，改回想要") }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { buying = true }, modifier = Modifier.weight(1f).height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Molly.Pink, contentColor = Molly.OnPink),
+                    ) { Text("入手了 ✓", fontWeight = FontWeight.Bold) }
+                    // 49j: one tap, no confirm (it can be undone from 已拔草).
+                    OutlinedButton(
+                        onClick = { scope.launch { repo.save(cur.copy(pulledAt = System.currentTimeMillis())) } },
+                        modifier = Modifier.height(52.dp), contentPadding = PaddingValues(horizontal = 18.dp),
+                    ) {
+                        LineIcon(SPROUT, 18.dp, Molly.Green)
+                        Spacer(Modifier.width(4.dp))
+                        Text("拔草", color = Molly.Green, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
@@ -390,6 +594,10 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
     var icon by remember { mutableStateOf<String?>(null) }
     var color by remember { mutableStateOf("粉") }
     var photos by remember { mutableStateOf(listOf<String>()) }
+    var wcats by remember { mutableStateOf(listOf<String>()) }
+    var allCats by remember { mutableStateOf(WishPrefs.categories(ctx)) }
+    var addingCat by remember { mutableStateOf(false) }
+    var iconSheet by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var readNote by remember { mutableStateOf<String?>(null) }
     val added = remember { mutableListOf<String>() }
@@ -397,16 +605,16 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
         if (id != 0L) repo.dao.get(id)?.let { w ->
             orig = w; name = w.name; note = w.note.orEmpty(); priceText = w.price?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()
             currency = w.currency; link = w.link.orEmpty(); love = w.love; icon = w.icon; color = w.color; photos = w.photoList
+            wcats = w.categoryList; allCats = (allCats + w.categoryList).distinct()
         }
         loaded = true
     }
-    val presets by produceState(emptyList<app.mollyhub.takeover.LucideIcons.Icon>()) {
-        value = withContext(Dispatchers.IO) {
+    LaunchedEffect(loaded) {
+        if (loaded && icon == null && orig == null) icon = withContext(Dispatchers.IO) {
             val all = app.mollyhub.takeover.LucideIcons.all(ctx).associateBy { it.name }
-            PRESET_ICONS.mapNotNull { all[it] }
+            WishPrefs.recent(ctx).firstNotNullOfOrNull { all[it] }?.path
         }
     }
-    LaunchedEffect(presets) { if (icon == null && orig == null) presets.firstOrNull()?.let { icon = it.path } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)) { uris ->
         if (uris.isNotEmpty()) scope.launch { val names = repo.importPhotos(uris); added += names; photos = photos + names }
     }
@@ -420,6 +628,7 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
         val newId = repo.save(base.copy(
             name = name, note = note.trim().ifBlank { null }, price = priceText.replace(",", "").toDoubleOrNull(), currency = currency,
             link = link.trim().ifBlank { null }, love = love, icon = icon, color = color, photos = photos.joinToString("\n"),
+            categories = wcats.joinToString("\n"),
         ))
         onSaved(if (base.id != 0L) base.id else newId)
     }
@@ -431,7 +640,14 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
         Column(Modifier.weight(1f).imePadding().background(Molly.Bg).verticalScroll(rememberScrollState()).background(Molly.Bg).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Cover + photos.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (photos.isEmpty()) item { IconCover(icon, color, Modifier.size(84.dp).clip(RoundedCornerShape(18.dp)), 38.dp) }
+                // First cell = the cover icon; tap it (pencil badge) for the icon sheet (49d).
+                item {
+                    Box(Modifier.size(84.dp).clickable { iconSheet = true }) {
+                        IconCover(icon, color, Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), 38.dp)
+                        Box(Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp).size(26.dp).clip(CircleShape).background(Molly.Pink),
+                            contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Edit, "揀 icon", Modifier.size(14.dp), tint = Molly.OnPink) }
+                    }
+                }
                 itemsIndexed(photos, key = { _, p -> p }) { i, p ->
                     Box(Modifier.size(84.dp)) {
                         WishPhoto(repo.file(p), Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), maxPx = 300)
@@ -449,25 +665,8 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
                     }
                 }
             }
-            Text(if (photos.isEmpty()) "未有看得上的款？用 icon＋顏色做封面；加了相片就相片優先" else "第一張做封面；相片在詳情頁可以左右掃",
-                color = Molly.Muted, fontSize = 11.sp)
+            Text("撳第一格揀 icon；有相片時相片優先", color = Molly.Muted, fontSize = 11.sp)
 
-            // Cover icon + colour, laid out like 通知「編輯分類」.
-            Text("封面 icon（未有相片時用）", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
-            val sw = TagColors.swatches.firstOrNull { it.name == color } ?: TagColors.swatches[3]
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                presets.forEach { ic -> IconTile(ic.path, ic.path == icon, sw) { icon = ic.path } }
-            }
-            var lq by remember { mutableStateOf("") }
-            val found by produceState(emptyList<app.mollyhub.takeover.LucideIcons.Icon>(), lq) {
-                value = withContext(Dispatchers.IO) { app.mollyhub.takeover.LucideIcons.search(ctx, lq) }
-            }
-            OutlinedTextField(lq, { lq = it }, label = { Text("搜尋更多 icon（Lucide）") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("例如 umbrella、ring、雨傘") },
-                supportingText = { Text(if (lq.isBlank()) "英文名或標籤最準，也認得一些中文字" else if (found.isEmpty()) "找不到" else "${found.size} 個結果") })
-            if (lq.isNotBlank() && found.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                found.forEach { ic -> IconTile(ic.path, ic.path == icon, sw) { icon = ic.path } }
-            }
             Text("顏色", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
             // All ten colours on one row: each takes an equal share of the width.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -477,6 +676,14 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
                 }
             }
             OutlinedTextField(name, { name = it }, label = { Text("名稱 *") }, placeholder = { Text("想要甚麼？") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+            // 分類 (49f): the user's own, several allowed.
+            Text("分類", color = Molly.TextDim, style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                allCats.forEach { n -> WishChip(n, n in wcats, catSwatch(n, allCats)) { wcats = if (n in wcats) wcats - n else wcats + n } }
+                Box(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Molly.Outline, RoundedCornerShape(10.dp)).clickable { addingCat = true }
+                    .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { Text("＋ 新分類", color = Molly.TextDim, fontSize = 14.sp) }
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 LoveHeart(love, 64.dp) { love = it }
@@ -538,6 +745,67 @@ fun WishEditScreen(c: AppContainer, id: Long, onBack: () -> Unit, onSaved: (Long
             Spacer(Modifier.height(24.dp))
         }
     }
+    if (addingCat) NewCategoryDialog({ addingCat = false }) { n ->
+        allCats = (allCats + n).distinct(); WishPrefs.setCategories(ctx, (WishPrefs.categories(ctx) + n).distinct()); wcats = (wcats + n).distinct(); addingCat = false
+    }
+    if (iconSheet) IconSheet(icon, color, onDismiss = { iconSheet = false }) { icon = it; iconSheet = false }
+}
+
+/**
+ * 封面 icon sheet (49d/49e): 8 常用 icons, then a search field. Focusing search lists every icon (scrolls), typing filters it.
+ * Tap = use it and close. Long-press in the full list = add to 常用 (newest first, the oldest drops off).
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun IconSheet(current: String?, color: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val all by produceState(emptyList<app.mollyhub.takeover.LucideIcons.Icon>()) { value = withContext(Dispatchers.IO) { app.mollyhub.takeover.LucideIcons.all(ctx) } }
+    var recent by remember { mutableStateOf(WishPrefs.recent(ctx)) }
+    var q by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(1500); toast = null } }
+    val byName = remember(all) { all.associateBy { it.name } }
+    val found by produceState(emptyList<app.mollyhub.takeover.LucideIcons.Icon>(), q, all) {
+        value = if (q.isBlank()) all else withContext(Dispatchers.IO) { app.mollyhub.takeover.LucideIcons.search(ctx, q, limit = 400) }
+    }
+    val sw = TagColors.swatches.firstOrNull { it.name == color } ?: TagColors.swatches[3]
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = Molly.Surface) {
+        Box {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("封面 icon", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("常用", color = Molly.TextDim, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    recent.mapNotNull { byName[it] }.forEach { ic ->
+                        Box(Modifier.weight(1f).aspectRatio(1f)) { IconTile(ic.path, ic.path == current, sw, Modifier.fillMaxSize()) { onPick(ic.path) } }
+                    }
+                }
+                OutlinedTextField(q, { q = it }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) searching = true },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    placeholder = { Text(if (searching) "打英文或中文即篩，例如 watch／錶" else "搜尋全部 icon") })
+                if (searching) {
+                    Text(if (q.isBlank()) "全部 icon，可以上下碌 · 長按一個加入常用" else if (found.isEmpty()) "找不到" else "${found.size} 個 · 長按一個加入常用",
+                        color = Molly.TextDim, fontSize = 12.sp)
+                    LazyVerticalGrid(GridCells.Fixed(8), Modifier.fillMaxWidth().height(360.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(found.size, key = { found[it].name }) { k ->
+                            val ic = found[k]
+                            Box(Modifier.aspectRatio(1f)) {
+                                IconTile(ic.path, ic.path == current, sw, Modifier.fillMaxSize(), onLongClick = {
+                                    recent = WishPrefs.pushRecent(ctx, ic.name); toast = "已加入常用"
+                                }) { onPick(ic.path) }
+                            }
+                        }
+                    }
+                } else Text("撳一個 icon 即刻用，選單會自動收起。", color = Molly.Muted, fontSize = 11.sp)
+            }
+            toast?.let {
+                Text(it, color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(Color(0xE61F1A1D)).padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
+    }
 }
 
 @Composable
@@ -547,12 +815,13 @@ private fun Seg(text: String, selected: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun IconTile(path: String, selected: Boolean, sw: TagColors.Swatch, onClick: () -> Unit) {
+private fun IconTile(path: String, selected: Boolean, sw: TagColors.Swatch, modifier: Modifier = Modifier.size(40.dp), onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) sw.bg else Molly.Surface)
+        modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) sw.bg else Molly.Surface)
             .border(if (selected) 2.dp else 1.dp, if (selected) Molly.Pink else Molly.Outline, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) { LineIcon(path, 20.dp, if (selected) sw.fg else Molly.TextSoft) }
 }

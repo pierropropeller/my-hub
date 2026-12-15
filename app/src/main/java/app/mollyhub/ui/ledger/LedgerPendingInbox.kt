@@ -10,6 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -228,8 +230,12 @@ fun LedgerInboxScreen(c: AppContainer, onBack: () -> Unit) {
                 Text(item.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { scope.launch { c.ledger.deleteInbox(item.id); viewing = null } }) { Text("刪除", color = Molly.Error) }
             }
-            if (paths.isEmpty()) Text("圖已刪除。", color = Molly.TextDim, modifier = Modifier.padding(16.dp))
-            LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.85f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (item.text != null) {
+                androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    item.text.split('\n').forEach { l -> Text(app.mollyhub.ui.screenshots.moneyLine(l), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) }
+                }
+            } else if (paths.isEmpty()) Text("圖已刪除。", color = Molly.TextDim, modifier = Modifier.padding(16.dp))
+            if (item.text == null) LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.85f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(paths) { p ->
                     val bmp by produceState<android.graphics.Bitmap?>(null, p) {
                         value = withContext(Dispatchers.IO) {
@@ -267,17 +273,23 @@ private fun InboxRow(c: AppContainer, i: LedgerInboxEntity, onClick: () -> Unit)
         value = withContext(Dispatchers.IO) { c.ledger.paths(i).firstOrNull()?.let { BitmapFactory.decodeFile(it, BitmapFactory.Options().apply { inSampleSize = 8 }) } }
     }
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(52.dp, 76.dp).clip(RoundedCornerShape(8.dp)).background(Molly.Placeholder).border(1.dp, Molly.ChipLine, RoundedCornerShape(8.dp))) {
+        if (i.text != null) Box(Modifier.size(52.dp, 76.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color.White)
+            .border(1.dp, Molly.ChipLine, RoundedCornerShape(8.dp)).padding(4.dp)) {
+            Text(i.text.lines().take(10).joinToString("\n"), fontSize = 5.sp, lineHeight = 7.sp, color = androidx.compose.ui.graphics.Color(0xFF3A3238), maxLines = 10)
+        } else Box(Modifier.size(52.dp, 76.dp).clip(RoundedCornerShape(8.dp)).background(Molly.Placeholder).border(1.dp, Molly.ChipLine, RoundedCornerShape(8.dp))) {
             thumb?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(i.title, fontWeight = FontWeight.Bold)
-            Text("${kindLabel(i.kind)} ${i.imageCount} 張 · ${whenText(i.createdAt)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(i.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                if (i.text != null) app.mollyhub.ui.screenshots.TextTag("文字", app.mollyhub.ui.theme.dl(0xFF1C2E4A, 0xFFE3EAFB), app.mollyhub.ui.theme.dl(0xFFAFC8FF, 0xFF2F4FA0))
+            }
+            Text(if (i.text != null) "${i.text.lines().size} 行 · ${whenText(i.createdAt)}" else "${kindLabel(i.kind)} ${i.imageCount} 張 · ${whenText(i.createdAt)}", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
             if (i.status == "todo") Text("等管家讀取", color = Molly.WarnText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             else {
                 Text(i.result ?: "已處理", color = if (i.added > 0) Molly.OkText else Molly.TextDim, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                 val left = i.processedAt?.let { ((it + app.mollyhub.ledger.LedgerRepository.PURGE_AFTER_MS - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0) }
-                Text(if (i.pathsJson == "[]") "圖已刪除" else "$left 天後刪除", fontSize = 11.sp, color = LedgerColors.Muted)
+                Text(if (i.pathsJson == "[]" && i.text == null) "圖已刪除" else "$left 天後刪除", fontSize = 11.sp, color = LedgerColors.Muted)
             }
         }
     }

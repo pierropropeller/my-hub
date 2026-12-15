@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,7 +57,15 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 
 /** What one day cell shows: text under the date, a background tint, a small dot in the corner. */
-data class CalCell(val sub: String = "", val tint: Color? = null, val dot: Color? = null)
+data class CalCell(
+    val sub: String = "", val tint: Color? = null, val dot: Color? = null,
+    /** A small mark in the top-right corner (the 生理期 drop). */
+    val badge: (@Composable () -> Unit)? = null,
+    /** Show this cell on a future day too (predictions); otherwise future days stay blank. */
+    val future: Boolean = false,
+    /** A dashed outline instead of a fill (predicted days). */
+    val dashed: Color? = null,
+)
 
 /** A 最多／最少 row at the bottom. */
 data class CalExtreme(val label: String, val day: LocalDate, val value: String, val color: Color? = null)
@@ -103,11 +112,13 @@ fun CalendarSheet(
     tabs: List<Pair<String, String>> = emptyList(),
     tab: String = "",
     onTab: (String) -> Unit = {},
+    /** How many months past this one can be paged to (for predictions). */
+    aheadMonths: Int = 0,
 ) {
     val today = LocalDate.now()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Molly.Surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MonthSwipe(month, onMonth, between = {
+            MonthSwipe(month, onMonth, aheadMonths = aheadMonths, between = {
                 if (tabs.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Row(Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(Molly.SurfaceHigh).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         tabs.forEach { (id, n) ->
@@ -123,10 +134,12 @@ fun CalendarSheet(
                 MonthGrid(m) { d ->
                     val future = d > today
                     val sel = d == selected
-                    val c = if (future) CalCell() else cell(d)
+                    val c = cell(d).let { if (future && !it.future) CalCell() else it }
                     // Selected = pink ring, no fill; today = thin light-pink ring (board 45f).
+                    Box(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
                         .background(c.tint ?: Color.Transparent)
+                        .then(c.dashed?.let { dashedBox(it) } ?: Modifier)
                         .then(dayRing(d, selected))
                         .clickable(enabled = !future) { onPick(d) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -134,6 +147,8 @@ fun CalendarSheet(
                         if (c.sub.isNotEmpty() || c.dot == null)
                             Text(c.sub, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = Molly.PinkText)
                         c.dot?.let { Box(Modifier.padding(top = 2.dp).size(5.dp).clip(CircleShape).background(it)) }
+                    }
+                    c.badge?.let { b -> Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp)) { b() } }
                     }
                 }
             }
@@ -154,6 +169,13 @@ fun CalendarSheet(
             OutlinedButton(onClick = { onPick(today) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("回到今日", color = Molly.Pink) }
         }
     }
+}
+
+/** A dashed rounded outline (predicted 生理期 days). */
+fun dashedBox(color: Color): Modifier = Modifier.drawBehind {
+    val r = 12.dp.toPx()
+    drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r), style = androidx.compose.ui.graphics.drawscope.Stroke(
+        width = 1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx()))))
 }
 
 private val FIRST_MONTH: YearMonth = YearMonth.of(2016, 1)
@@ -187,8 +209,8 @@ fun MonthGrid(m: YearMonth, day: @Composable (LocalDate) -> Unit) {
  * by month when swiped left/right. [between] sits between the title and the grid (the tabs).
  */
 @Composable
-fun MonthSwipe(month: YearMonth, onMonth: (YearMonth) -> Unit, between: @Composable () -> Unit = {}, grid: @Composable (YearMonth) -> Unit) {
-    val count = ChronoUnit.MONTHS.between(FIRST_MONTH, YearMonth.now()).toInt() + 1
+fun MonthSwipe(month: YearMonth, onMonth: (YearMonth) -> Unit, between: @Composable () -> Unit = {}, aheadMonths: Int = 0, grid: @Composable (YearMonth) -> Unit) {
+    val count = ChronoUnit.MONTHS.between(FIRST_MONTH, YearMonth.now()).toInt() + 1 + aheadMonths
     fun pageOf(m: YearMonth) = ChronoUnit.MONTHS.between(FIRST_MONTH, m).toInt().coerceIn(0, count - 1)
     val pager = rememberPagerState(initialPage = pageOf(month)) { count }
     val scope = rememberCoroutineScope()

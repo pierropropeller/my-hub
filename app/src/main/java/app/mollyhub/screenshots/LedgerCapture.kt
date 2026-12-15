@@ -52,6 +52,10 @@ class LedgerCapture(
     private var height = 0
     private var width = 0
     private var lastThumb: IntArray? = null
+    /** The app refused screenshots (不准截圖): read the screen's text instead of taking pictures. */
+    private var textMode = false
+    private val screens = ArrayList<List<String>>()
+    private var textStatus = ""
 
     fun show() {
         val v = LinearLayout(svc).apply {
@@ -99,6 +103,7 @@ class LedgerCapture(
     private fun refresh() {
         modeBtn.text = if (long) "長截圖 ⇄" else "連續 ⇄"
         status.text = when {
+            textMode -> (if (long) "長截圖 · 改抓文字\n" else "連續 · 改抓文字\n") + "$label 不准截圖 · $textStatus"
             job == null -> if (long) "$label：捲到要截的開頭，按開始" else "$label：按開始後慢慢捲，停下就截"
             long -> "截圖中… ${files.size} 張"
             else -> "已截 ${files.size} 張 · 捲完按完成"
@@ -115,7 +120,10 @@ class LedgerCapture(
 
     private suspend fun runLong() {
         while (scope.isActive && files.size < MAX_FRAMES) {
-            val shot = shoot() ?: break
+            val shot = shoot() ?: run {
+                if (files.isEmpty() && svc.lastGrabSecure) { textMode = true; runLongText() }
+                null
+            } ?: break
             val thumb = FrameCompare.signature(shot)
             if (lastThumb != null && FrameCompare.sameAs(thumb, lastThumb!!)) { shot.recycle(); break } // reached the end
             keep(shot, thumb)
@@ -129,13 +137,57 @@ class LedgerCapture(
         var prev: IntArray? = null
         while (scope.isActive && files.size < MAX_FRAMES) {
             delay(1000)
-            val shot = shoot() ?: continue
+            val shot = shoot() ?: run {
+                if (files.isEmpty() && svc.lastGrabSecure) { textMode = true; runContinuousText() }
+                null
+            } ?: continue
             val thumb = FrameCompare.signature(shot)
             val settled = prev != null && FrameCompare.sameAs(thumb, prev)
             prev = thumb
             if (settled && (lastThumb == null || !FrameCompare.sameAs(thumb, lastThumb!!)) && !FrameCompare.isFlat(thumb)) {
                 keep(shot, thumb); withContext(Dispatchers.Main) { refresh() }
             } else shot.recycle()
+        }
+    }
+
+    // ---- text mode: the app is 不准截圖, so read the screen's text after each scroll ----
+
+    private fun readScreen(): List<String>? {
+        val root = svc.rootInActiveWindow ?: return null
+        if (root.packageName?.toString() != pkg) return null
+        return ScreenTextReader.read(root)
+    }
+
+    private suspend fun textProgress() {
+        val joined = TextLines.join(screens)
+        val p = TextParse.parse(joined, java.time.LocalDate.now())
+        val oldest = p.txns.minOfOrNull { it.date }
+        textStatus = "已捲 ${screens.size} 屏 · 讀到 ${p.txns.size} 筆" + (oldest?.let { " · 到 ${it.monthValue} 月 ${it.dayOfMonth} 日" } ?: "")
+        withContext(Dispatchers.Main) { refresh() }
+    }
+
+    /** Scrolls like 長截圖 does, reading the text each time; stops when a scroll changes nothing. */
+    private suspend fun runLongText() {
+        while (scope.isActive && screens.size < MAX_TEXT_SCREENS) {
+            val lines = readScreen() ?: break
+            if (screens.lastOrNull() == lines) break // reached the end
+            screens += lines
+            textProgress()
+            swipe()
+            delay(900)
+        }
+        // Done: wait for 完成 (the bar stays so the user can check where it stopped).
+        while (scope.isActive) delay(1000)
+    }
+
+    /** You scroll; each time the screen settles on something new, its text is kept. */
+    private suspend fun runContinuousText() {
+        var prev: List<String>? = null
+        while (scope.isActive && screens.size < MAX_TEXT_SCREENS) {
+            val lines = readScreen()
+            if (lines != null && lines == prev && lines != screens.lastOrNull() && lines.isNotEmpty()) { screens += lines; textProgress() }
+            prev = lines
+            delay(1000)
         }
     }
 
@@ -161,8 +213,14 @@ class LedgerCapture(
         files += f
     }
 
-    /** Drags the page up by about a third of the screen. Needs canPerformGestures. */
-    private suspend fun swipe() {
+    private suspend fun swipe() = swipeUp(svc)
+
+    companion object {
+        const val MAX_FRAMES = 25
+        const val MAX_TEXT_SCREENS = 60
+
+        /** Drags the page up by about a third of the screen. Needs canPerformGestures. */
+        suspend fun swipeUp(svc: AccessibilityService) {
         val dm = svc.resources.displayMetrics
         val x = dm.widthPixels * 0.5f
         val path = Path().apply { moveTo(x, dm.heightPixels * 0.68f); lineTo(x, dm.heightPixels * 0.32f) }
@@ -176,12 +234,14 @@ class LedgerCapture(
                 if (!ok && c.isActive) c.resume(Unit)
             }
         }
+        }
     }
 
     private fun finish() {
         val j = job; job = null
         j?.cancel()
         removeBar()
+        if (textMode) { finishText(); return }
         val frames = files.toList()
         if (frames.isEmpty()) { folder.deleteRecursively(); svc.ledgerCaptureEnded(this); return }
         scope.launch {
@@ -194,6 +254,26 @@ class LedgerCapture(
                 } else svc.container.ledger.addInboxFiles(title, pkg, "frames", frames)
                 withContext(Dispatchers.Main) { toast("已加入流水賬收件匣") }
             }.onFailure { Log.w("MollyHub", "saving capture failed", it) }
+            svc.ledgerCaptureEnded(this@LedgerCapture)
+        }
+    }
+
+    /** Saves the joined text and opens 解析結果, where nothing is booked until you confirm. */
+    private fun finishText() {
+        folder.deleteRecursively()
+        val shots = screens.toList()
+        scope.launch {
+            runCatching {
+                val st = svc.container.screenTexts.save(pkg, if (long) "long" else "frames", TextLines.join(shots), screens = shots.size)
+                withContext(Dispatchers.Main) {
+                    if (st == null) toast("讀不到字")
+                    else {
+                        app.mollyhub.ui.nav.PendingRoute.go("shots/text-review/${st.id}")
+                        svc.startActivity(android.content.Intent(svc, app.mollyhub.MainActivity::class.java)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    }
+                }
+            }.onFailure { Log.w("MollyHub", "saving text capture failed", it) }
             svc.ledgerCaptureEnded(this@LedgerCapture)
         }
     }
@@ -248,5 +328,4 @@ class LedgerCapture(
         setOnClickListener { onClick() }
     }
 
-    companion object { const val MAX_FRAMES = 25 }
 }

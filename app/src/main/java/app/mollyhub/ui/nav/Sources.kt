@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -72,7 +72,7 @@ enum class Source(val key: String, val label: String, val icon: ImageVector, val
     TIMELINE("timeline", "時間線", Icons.Outlined.Timeline, "timeline", 0xFFDDF3E5, 0xFF2F7A5A),
     SHOTS("shots", "截圖", Icons.Outlined.PhotoLibrary, "shots", 0xFFE3EAFB, 0xFF2F4FA0),
     LEDGER("ledger", "流水賬", Icons.AutoMirrored.Outlined.ReceiptLong, "ledger", 0xFFFFEBC7, 0xFF8A5A00),
-    CLAUDE("claude", "Claude", Icons.Outlined.AutoAwesome, "claude", 0xFFFBE3D7, 0xFFB5562F),
+    CLAUDE("claude", "對話", Icons.Outlined.Forum, "claude", 0xFFFBE3D7, 0xFFB5562F),
     SETTINGS("settings", "設定", Icons.Outlined.Settings, "settings", 0xFFEFE9EC, 0xFF5E5560);
 
     val isSection get() = this != SETTINGS
