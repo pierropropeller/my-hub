@@ -104,6 +104,8 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
             NotionField("每日截圖資料庫", if (n.screenshotsDb.isBlank()) "未設定" else "每日截圖 · ${shortId(n.screenshotsDb)}", "更改") { editing = "shots" }
             NotionField("流水賬資料庫", if (n.ledgerDb.isBlank()) "未設定（不同步流水賬）" else "流水賬 · ${shortId(n.ledgerDb)}", "更改") { editing = "ledger" }
             NotionField("飲食資料庫", if (n.foodDb.isBlank()) "未設定（流水賬不顯示飲食）" else "Food Log · ${shortId(n.foodDb)} · 只讀取", "更改") { editing = "food" }
+            val period by c.period.settings.collectAsState()
+            NotionField("生理期資料庫", if (period.notionDb.isBlank()) "未設定（不同步生理期）" else "Period/Log · ${shortId(period.notionDb)} · 雙向", "更改") { editing = "period" }
         } else {
             NotionSetup(c, n)
         }
@@ -117,10 +119,10 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
 
     val e = editing
     if (e != null && n != null) {
-        var v by remember(e) { mutableStateOf(when (e) { "token" -> ""; "notif" -> n.notificationsDb; "ledger" -> n.ledgerDb; "food" -> n.foodDb; else -> n.screenshotsDb }) }
+        var v by remember(e) { mutableStateOf(when (e) { "token" -> ""; "period" -> c.period.settings.value.notionDb; "notif" -> n.notificationsDb; "ledger" -> n.ledgerDb; "food" -> n.foodDb; else -> n.screenshotsDb }) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text(when (e) { "token" -> "更換 Integration token"; "notif" -> "通知資料庫連結"; "ledger" -> "流水賬資料庫連結"; "food" -> "飲食資料庫（Food Log）連結"; else -> "每日截圖資料庫連結" }) },
+            title = { Text(when (e) { "token" -> "更換 Integration token"; "period" -> "生理期資料庫（Period/Log）連結"; "notif" -> "通知資料庫連結"; "ledger" -> "流水賬資料庫連結"; "food" -> "飲食資料庫（Food Log）連結"; else -> "每日截圖資料庫連結" }) },
             text = {
                 OutlinedTextField(v, { v = it }, singleLine = true,
                     visualTransformation = if (e == "token") PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
@@ -128,6 +130,12 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
             },
             confirmButton = {
                 TextButton(enabled = v.isNotBlank() || e != "token", onClick = {
+                    if (e == "period") {
+                        c.period.updateSettings { it.copy(notionDb = v.trim()) }
+                        scope.launch { runCatching { c.period.sync() } }
+                        editing = null
+                        return@TextButton
+                    }
                     val next = when (e) { "token" -> n.copy(token = v.trim()); "notif" -> n.copy(notificationsDb = v.trim()); "ledger" -> n.copy(ledgerDb = v.trim()); "food" -> n.copy(foodDb = v.trim()); else -> n.copy(screenshotsDb = v.trim()) }
                     scope.launch { c.config.setNotion(next); if (next.enabled) c.notion.kick(); if (e == "food") runCatching { c.food.pull() } }
                     editing = null
