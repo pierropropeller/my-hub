@@ -398,13 +398,13 @@ private fun AutoClearTag(pkg: String, label: String) {
     androidx.compose.runtime.LaunchedEffect(Unit) { app.mollyhub.notifications.AutoClear.migrate(ctx) }
     val cfg by c.features.autoClear.collectAsState(initial = null)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val rules = cfg?.rules.orEmpty().filter { it.scope != app.mollyhub.data.AutoClearRule.SCOPE_ALL }.sortedBy { it.time }
+    val rules = cfg?.rules.orEmpty().filter { it.scope != app.mollyhub.data.AutoClearRule.SCOPE_ALL }.sortedWith(compareBy({ it.isWifi }, { it.time }))
     Spacer(Modifier.height(12.dp))
     HorizontalDivider(color = Molly.Outline)
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("定時清除", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-        Text(if (rules.isEmpty()) "在 通知設定 › 定時清除 加一個「自選 app」的時間，就可以在這裡勾 $label"
-            else "勾選的時間會把 $label 的通知從通知欄清走，記錄保留",
+        Text(if (rules.isEmpty()) "在 通知設定 › 定時清除 加一個「自選 app」的規則，就可以在這裡勾 $label"
+            else "勾選的規則會把 $label 的通知從通知欄清走，記錄保留",
             style = MaterialTheme.typography.bodySmall, color = Molly.TextDim)
         if (rules.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             rules.forEach { r ->
@@ -416,7 +416,7 @@ private fun AutoClearTag(pkg: String, label: String) {
                         }) }
                         app.mollyhub.notifications.AutoClear.schedule(ctx)
                     }
-                }, label = { Text(r.time + if (r.enabled) "" else "（關）") })
+                }, label = { Text((if (r.isWifi) "離開 ${r.ssid.ifBlank { "Wi-Fi" }}" else r.time) + if (r.enabled) "" else "（關）") })
             }
         }
     }

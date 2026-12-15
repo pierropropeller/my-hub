@@ -219,7 +219,8 @@ private fun Root(container: AppContainer) {
                     app.mollyhub.ui.notifications.NotifSettingsScreen(container, onBack = { nav.popBackStack() },
                         onOpen = { nav.navigate(it) })
                 }
-                composable("notif/auto-clear") { app.mollyhub.ui.notifications.AutoClearScreen(container, onBack = { nav.popBackStack() }) }
+                composable("notif/auto-clear") { app.mollyhub.ui.notifications.AutoClearScreen(container, onBack = { nav.popBackStack() }, onEdit = { nav.navigate("notif/auto-clear/$it") }) }
+                composable("notif/auto-clear/{id}") { e -> app.mollyhub.ui.notifications.AutoClearEditScreen(container, e.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() }) }
                 composable("notif/icon-style") { app.mollyhub.ui.takeover.TakeoverIconScreen(container, onBack = { nav.popBackStack() }) }
                 composable("notif/categories") {
                     CategoriesScreen(container.notifications, container.settings, onBack = { nav.popBackStack() })
@@ -272,9 +273,15 @@ private fun Root(container: AppContainer) {
                 }
                 composable("ledger/full/{mode}?day={day}") { e ->
                     val d = e.arguments?.getString("day")?.toLongOrNull()?.let { java.time.LocalDate.ofEpochDay(it) } ?: java.time.LocalDate.now()
-                    app.mollyhub.ui.ledger.LedgerFullScreen(container, e.arguments?.getString("mode") ?: "cat", d, onBack = { nav.popBackStack() })
+                    app.mollyhub.ui.ledger.LedgerFullScreen(container, e.arguments?.getString("mode") ?: "cat", d, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
+                }
+                composable("ledger/cat?name={name}&kind={kind}&day={day}") { e ->
+                    val d = e.arguments?.getString("day")?.toLongOrNull()?.let { java.time.LocalDate.ofEpochDay(it) } ?: java.time.LocalDate.now()
+                    app.mollyhub.ui.ledger.LedgerCatEntriesScreen(container, e.arguments?.getString("name").orEmpty(), e.arguments?.getString("kind") ?: "m", d,
+                        onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
                 }
                 composable("wish") { app.mollyhub.ui.wish.WishListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+                composable("wish-cats") { app.mollyhub.ui.wish.WishCategoriesScreen(container, onBack = { nav.popBackStack() }) }
                 composable("wish-got") { app.mollyhub.ui.wish.WishListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, bought = true) }
                 composable("wish/{id}") { e ->
                     app.mollyhub.ui.wish.WishItemScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
