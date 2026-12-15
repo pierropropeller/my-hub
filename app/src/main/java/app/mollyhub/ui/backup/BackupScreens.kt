@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -149,7 +150,7 @@ fun ExportScreen(c: AppContainer, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Header("匯出資料", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val s = summary
             if (s != null) {
                 val local = s.notifications - s.notificationsInNotion
@@ -267,7 +268,7 @@ fun ImportScreen(c: AppContainer, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Header("從備份檔匯入", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val m = manifest
             if (m == null) {
                 Text("選之前在「設定 › 同步與備份 › 匯出資料」做好的 .mhub 檔。", style = MaterialTheme.typography.bodyMedium, color = Molly.TextDim, modifier = Modifier.padding(4.dp))
@@ -367,7 +368,7 @@ private fun ImportDone(c: AppContainer, state: BackupProgress, restorePending: I
     val openA11y = app.mollyhub.ui.common.rememberAccessibilityOpener()
     LifecycleResumeEffect(Unit) { perms = perms(); onPauseOrDispose { } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
             Box(Modifier.size(52.dp).clip(CircleShape).background(OkBg), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.CheckCircle, null, tint = Molly.Ok) }
             Spacer(Modifier.width(14.dp))

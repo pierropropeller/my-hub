@@ -64,6 +64,11 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 }
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        app.mollyhub.ui.common.GlobalDay.rollover()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Bar icon colour follows 設定 › 外觀 (set below once the theme is known).
@@ -76,6 +81,15 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             if (container.config.hubNow().serverEnabled && !app.mollyhub.mcp.HubService.status.value.running) app.mollyhub.mcp.HubService.start(this@MainActivity)
             app.mollyhub.location.TrackerService.sync(this@MainActivity)
+        }
+        // While the app stays open across midnight, jump to the new day right at 00:00.
+        lifecycleScope.launch {
+            while (true) {
+                val now = java.time.ZonedDateTime.now()
+                val next = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                kotlinx.coroutines.delay(java.time.Duration.between(now, next).toMillis() + 500)
+                app.mollyhub.ui.common.GlobalDay.rollover()
+            }
         }
         app.mollyhub.ui.theme.Appearance.load(this)
         setContent {
