@@ -38,6 +38,7 @@ class AppContainer(context: Context) {
     val screenTexts = app.mollyhub.screenshots.ScreenTextRepository(context, db, ledger)
     val ticker = app.mollyhub.ledger.Ticker(context, features)
     val food = app.mollyhub.food.FoodRepository(context, db, config)
+    val period = app.mollyhub.period.PeriodRepository(context, config)
     val unreplied = app.mollyhub.unreplied.Unreplied(context, db, features, butler)
     val wishes = app.mollyhub.wish.WishRepository(context, db) { url ->
         val tool = app.mollyhub.taobao.TaobaoTools(context, web, { java.time.Instant.ofEpochMilli(it).toString() }) { _, _ -> org.json.JSONObject() }.tools.first()

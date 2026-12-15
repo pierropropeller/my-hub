@@ -252,7 +252,7 @@ private fun Root(container: AppContainer) {
                 composable("timeline/day") { e ->
                     val parent = remember(e) { nav.getBackStackEntry(Tab.Timeline.route) }
                     val vm: TimelineViewModel = viewModel(parent, factory = viewModelFactory {
-                        initializer { TimelineViewModel(container.timeline, container.location) }
+                        initializer { TimelineViewModel(container.timeline, container.location, container.period) }
                     })
                     TimelineScreen(vm, onOpenMap = { nav.navigate("timeline/map") }, onOpenLocationSettings = { nav.navigate("location-settings") },
                         onOpenSettings = { nav.navigate("location-settings") })
@@ -260,7 +260,7 @@ private fun Root(container: AppContainer) {
                 composable("timeline/map") { e ->
                     val parent = remember(e) { nav.getBackStackEntry(Tab.Timeline.route) }
                     val vm: TimelineViewModel = viewModel(parent, factory = viewModelFactory {
-                        initializer { TimelineViewModel(container.timeline, container.location) }
+                        initializer { TimelineViewModel(container.timeline, container.location, container.period) }
                     })
                     app.mollyhub.ui.timeline.TimelineMapScreen(vm, onBack = { nav.popBackStack() })
                 }
