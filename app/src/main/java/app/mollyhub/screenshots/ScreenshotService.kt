@@ -267,8 +267,14 @@ class ScreenshotService : AccessibilityService() {
             override fun onSuccess(result: ScreenshotResult) {
                 lastGrabSecure = false
                 val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                var bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
                 result.hardwareBuffer.close()
+                // Some secure apps (e.g. iFAST Chat) don't get refused; the shot just comes back black.
+                if (bmp != null && runCatching { FrameCompare.blackedOut(bmp!!) }.getOrDefault(false)) {
+                    Log.i("MollyHub", "screenshot came back black: treating as a secure window")
+                    bmp!!.recycle(); bmp = null
+                    lastGrabSecure = true
+                }
                 if (cont.isActive) cont.resume(bmp?.let { it to at })
             }
             override fun onFailure(errorCode: Int) {
