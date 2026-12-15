@@ -19,7 +19,7 @@ import org.json.JSONArray
 import java.io.File
 
 /** 流水賬: turns payment notifications into entries, keeps the screenshot inbox, and serves the screens and MCP. */
-class LedgerRepository(private val context: Context, private val db: MollyDb, private val features: FeatureStore) {
+class LedgerRepository(private val context: Context, private val db: MollyDb, val features: FeatureStore) {
     val dao = db.ledger()
     private val lock = Mutex()
     private val seedLock = Mutex()

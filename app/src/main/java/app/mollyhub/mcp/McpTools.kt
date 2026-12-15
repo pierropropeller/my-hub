@@ -338,6 +338,34 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
             }))
         },
 
+        Tool("screen_texts_list", "List screen text captures",
+            "Text read from apps that refuse screenshots (bank / wallet apps with FLAG_SECURE), 截圖 › 文字. Newest first; each item gives " +
+                "a preview, how many ledger entries the phone booked from it and whether it went to the 截圖收件匣. Full text with screen_text_get.",
+            schema(sinceP, untilP, "app" to str("App 名稱或套件名"), "text" to str("只要包含這段字的（可省略）"), "limit" to int("最多幾條，預設 30，上限 200"))) { a ->
+            val now = System.currentTimeMillis()
+            val from = parseTime(a.optString("since"), now - 86_400_000L)
+            val to = parseTime(a.optString("until"), now + 1)
+            val app = a.optString("app").takeIf { it.isNotBlank() }
+            val q = a.optString("text").takeIf { it.isNotBlank() }
+            val rows = c.screenTexts.dao.range(from, to, 2000)
+                .filter { app == null || it.packageName == app || it.appLabel?.contains(app, true) == true }
+                .filter { q == null || it.text.contains(q, true) }
+                .take(a.optInt("limit", 30).coerceIn(1, 200))
+            ToolResult.json(JSONObject().put("count", rows.size).put("texts", JSONArray().apply {
+                rows.forEach { s ->
+                    put(JSONObject().put("id", s.id).put("time", t(s.takenAt)).put("app", s.appLabel ?: s.packageName ?: JSONObject.NULL)
+                        .put("trigger", s.trigger).put("lines", s.lineCount).put("screens", s.screens).put("booked", s.booked)
+                        .put("inbox_id", s.inboxId ?: JSONObject.NULL).put("preview", s.lines.take(6).joinToString("\n")))
+                }
+            }))
+        },
+
+        Tool("screen_text_get", "Get a screen text capture", "The full text of one capture from screen_texts_list, top to bottom.",
+            schema("id" to int("文字記錄 id"), required = listOf("id"))) { a ->
+            val s = c.screenTexts.dao.get(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這條文字記錄")
+            ToolResult.text("${t(s.takenAt)} · ${s.appLabel ?: "?"} · ${s.trigger} · ${s.screens} 屏 · 已記 ${s.booked} 筆\n\n${s.text}")
+        },
+
         Tool("screenshot_get", "Get a screenshot", "One screenshot as an image (downscaled), plus its OCR text.",
             schema("id" to int("截圖 id（從 screenshots_list 取得）"), "max_side" to int("長邊像素上限，預設 1000"), required = listOf("id"))) { a ->
             val s = c.db.screenshots().get(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這張截圖")

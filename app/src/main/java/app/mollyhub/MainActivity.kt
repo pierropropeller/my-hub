@@ -122,6 +122,11 @@ private fun Root(container: AppContainer) {
         }
     }
 
+    val pendingRoute by app.mollyhub.ui.nav.PendingRoute.route.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(pendingRoute) {
+        pendingRoute?.let { r -> app.mollyhub.ui.nav.PendingRoute.route.value = null; runCatching { nav.navigate(r) } }
+    }
+
     val context = androidx.compose.ui.platform.LocalContext.current
     remember { app.mollyhub.ui.nav.NavSlots.load(context) }
     val slots by app.mollyhub.ui.nav.NavSlots.slots.collectAsState()
@@ -237,9 +242,10 @@ private fun Root(container: AppContainer) {
             navigation(startDestination = "shots/grid", route = Tab.Screenshots.route) {
                 composable("shots/grid") {
                     val vm: ScreenshotsViewModel = viewModel(factory = viewModelFactory { initializer { ScreenshotsViewModel(container) } })
-                    ScreenshotsScreen(vm, snackbar, onOpenRules = { nav.navigate("shots/rules") })
+                    ScreenshotsScreen(vm, snackbar, onOpenRules = { nav.navigate("shots/rules") }, onOpenText = { nav.navigate("shots/text/$it") })
                 }
-                composable("shots/rules") { ScreenshotRulesScreen(container, onBack = { nav.popBackStack() }, onSplashWords = { nav.navigate("splash-words") }) }
+                composable("shots/rules") { ScreenshotRulesScreen(container, onBack = { nav.popBackStack() }, onSplashWords = { nav.navigate("splash-words") },
+                    onTextRules = { nav.navigate("shots/text-rules") }) }
             }
             navigation(startDestination = "timeline/day", route = Tab.Timeline.route) {
                 composable("timeline/day") { e ->
@@ -320,6 +326,16 @@ private fun Root(container: AppContainer) {
                     preselect = e.arguments?.getString("uuid")) }
             composable("appearance") { app.mollyhub.ui.settings.AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
+            composable("shots/text-rules") { app.mollyhub.ui.screenshots.TextRulesScreen(container, onBack = { nav.popBackStack() }) }
+            composable("shots/text/{id}") { e ->
+                app.mollyhub.ui.screenshots.ScreenTextScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0L,
+                    onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) { launchSingleTop = true } },
+                    onReplace = { r -> nav.navigate(r) { popUpTo("shots/text/{id}") { inclusive = true } } })
+            }
+            composable("shots/text-review/{id}") { e ->
+                app.mollyhub.ui.screenshots.TextReviewScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0L,
+                    onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
+            }
             composable("splash-words") { app.mollyhub.ui.screenshots.SplashWordsScreen(container, onBack = { nav.popBackStack() }) }
             composable("export") { app.mollyhub.ui.backup.ExportScreen(container, onBack = { nav.popBackStack() }) }
             composable("import") { app.mollyhub.ui.backup.ImportScreen(container, onBack = { nav.popBackStack() }) }

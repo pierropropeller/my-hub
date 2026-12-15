@@ -171,6 +171,28 @@
                 android:resource="@xml/screenshot_service" />
         </service>
 
+        <service
+            android:name=".screenshots.TextGrabTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_text"
+            android:label="抓文字"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".screenshots.TextGrabActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".screenshots.DailyShotReceiver"
             android:exported="false" />

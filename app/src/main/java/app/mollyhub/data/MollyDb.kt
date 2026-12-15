@@ -16,7 +16,7 @@ import app.mollyhub.timeline.TimelineDao
     entities = [
         NotificationEntity::class, CategoryEntity::class, AppEntity::class,
         AppSessionEntity::class, DeviceEventEntity::class, HubGapEntity::class,
-        ScreenshotEntity::class,
+        ScreenshotEntity::class, app.mollyhub.screenshots.ScreenTextEntity::class,
         app.mollyhub.x.TweetEntity::class, app.mollyhub.x.ShareEntity::class,
         app.mollyhub.takeover.TakeoverChannelEntity::class, app.mollyhub.takeover.TakeoverRuleEntity::class,
         app.mollyhub.x.ReplyEntity::class, app.mollyhub.x.ReplyJobEntity::class,
@@ -29,9 +29,9 @@ import app.mollyhub.timeline.TimelineDao
         app.mollyhub.unreplied.ChatThreadEntity::class,
         app.mollyhub.wish.WishEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13), AutoMigration(from = 13, to = 14), AutoMigration(from = 14, to = 15), AutoMigration(from = 15, to = 16)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13), AutoMigration(from = 13, to = 14), AutoMigration(from = 14, to = 15), AutoMigration(from = 15, to = 16), AutoMigration(from = 16, to = 17)],
 )
 abstract class MollyDb : RoomDatabase() {
     abstract fun notifications(): NotificationDao
@@ -39,6 +39,7 @@ abstract class MollyDb : RoomDatabase() {
     abstract fun apps(): AppDao
     abstract fun timeline(): TimelineDao
     abstract fun screenshots(): ScreenshotDao
+    abstract fun screenTexts(): app.mollyhub.screenshots.ScreenTextDao
     abstract fun x(): app.mollyhub.x.XDao
     abstract fun xReplies(): app.mollyhub.x.XReplyDao
     abstract fun takeover(): app.mollyhub.takeover.TakeoverDao
