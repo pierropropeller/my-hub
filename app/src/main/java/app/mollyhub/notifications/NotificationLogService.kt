@@ -31,12 +31,15 @@ class NotificationLogService : NotificationListenerService() {
                     // 通知託管: decide first, record with the decision, then cancel / re-post.
                     val decision = runCatching { container.takeover.decide(sbn) }
                         .onFailure { Log.w("MollyHub", "takeover decide failed", it) }.getOrNull()
+                    // 流水賬 runs before the re-post so the re-post can say whether it was recorded.
+                    var ledgerTag: String? = null
                     val row = try {
-                        container.notifications.record(sbn, decision)
+                        container.notifications.record(sbn, decision)?.also { r ->
+                            ledgerTag = runCatching { container.ledger.onNotification(r) }.onFailure { Log.w("MollyHub", "ledger failed", it) }.getOrNull()
+                        }
                     } finally {
-                        container.takeover.apply(this@NotificationLogService, sbn, decision)
+                        container.takeover.apply(this@NotificationLogService, sbn, decision, ledgerTag)
                     }
-                    row?.let { r -> runCatching { container.ledger.onNotification(r) }.onFailure { Log.w("MollyHub", "ledger failed", it) } }
                     row?.let { r -> runCatching { container.unreplied.onRecorded(r) }.onFailure { Log.w("MollyHub", "unreplied failed", it) } }
                 }
                 // Piggy-back the timeline sync on notification traffic (throttled inside).

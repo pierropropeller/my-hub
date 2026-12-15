@@ -86,7 +86,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
     }
 
     /** Does what [decide] said: re-post and/or cancel the original. */
-    suspend fun apply(service: NotificationListenerService, sbn: StatusBarNotification, decision: Decision?) {
+    suspend fun apply(service: NotificationListenerService, sbn: StatusBarNotification, decision: Decision?, ledgerTag: String? = null) {
         if (decision == null) return
         val cfg = settings.takeoverNow()
         try {
@@ -102,7 +102,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
                     val ch = dao.channel(decision.channel)
                     // Never lose a notification: if we can't show ours, keep the original.
                     if (ch == null || !canPost()) return
-                    repost(sbn, ch, cfg)
+                    repost(sbn, ch, cfg, ledgerTag)
                     service.cancelNotification(sbn.key)
                 }
                 is Decision.Junk -> service.cancelNotification(sbn.key)
@@ -176,11 +176,14 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
         dao.deleteChannel(key)
     }
 
-    private fun repost(sbn: StatusBarNotification, ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover) {
+    private fun repost(sbn: StatusBarNotification, ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover, ledgerTag: String? = null) {
         val p = NotificationParser.parse(context, sbn)
         val label = appLabel(sbn.packageName)
         val title = p.conversationTitle ?: p.title ?: label
-        val text = p.messages.lastOrNull()?.let { m -> listOfNotNull(m.sender, m.text).joinToString("：") } ?: p.text ?: p.bigText ?: ""
+        // 流水賬 status in front, e.g. 「【已標記✓課金】HK$229.80 …」.
+        val tag = ledgerTag?.let { "【$it】" }.orEmpty()
+        val text = tag + (p.messages.lastOrNull()?.let { m -> listOfNotNull(m.sender, m.text).joinToString("：") } ?: p.text ?: p.bigText ?: "")
+        val big = p.bigText?.let { tag + it }
         val b = Notification.Builder(context, ensureChannel(ch))
             .setSmallIcon(Icon.createWithBitmap(iconBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS)))
             .setSubText(listOfNotNull(ch?.name ?: "待定", label).joinToString(" · "))
@@ -194,10 +197,10 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             ?: badgeBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS, ch?.color ?: PENDING_COLOR)
         if (cfg.iconSide == SettingsStore.SIDE_LEFT) {
             val id = if (useApp) "th_app_${sbn.packageName}" else "th_${ch?.key ?: "pending"}"
-            asConversation(b, id, if (useApp) label else ch?.name ?: "待定", title, p.bigText ?: text, sbn.postTime, avatar)
+            asConversation(b, id, if (useApp) label else ch?.name ?: "待定", title, big ?: text, sbn.postTime, avatar)
         } else {
             b.setContentTitle(title).setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(p.bigText ?: text))
+                .setStyle(Notification.BigTextStyle().bigText(big ?: text))
                 .setLargeIcon(Icon.createWithBitmap(avatar))
         }
         if (ch?.key == "otp") b.setTimeoutAfter(10 * 60_000L)

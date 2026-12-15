@@ -48,12 +48,15 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
 
     private fun bodyOf(n: NotificationEntity) = listOfNotNull(n.title, n.bigText ?: n.text).joinToString("\n").trim()
 
-    /** Called after each recorded notification. */
-    suspend fun onNotification(n: NotificationEntity) = lock.withLock {
+    /**
+     * Called after each recorded notification. Returns a short ledger status for the re-posted notification
+     * (「已標記✓課金」, 「已標記・未分類」, 「未有記賬規則」), or null when it isn't a payment (not a source, or a 不是收付款 rule).
+     */
+    suspend fun onNotification(n: NotificationEntity): String? = lock.withLock {
         val cfg = features.ledgerNow()
         val fromPay = cfg.takeoverPay && n.takeoverChannel == "pay"
-        if (!fromPay && n.packageName !in sourceApps(cfg)) return@withLock
-        if (dao.byNotification(n.id) != null) return@withLock
+        if (!fromPay && n.packageName !in sourceApps(cfg)) return@withLock null
+        dao.byNotification(n.id)?.let { return@withLock status(it.category) }
         ensureSeeded()
         val text = bodyOf(n)
         val accounts = cfg.accounts.filter { it.mine }
@@ -61,26 +64,31 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
         // ① 記一筆
         for (rule in rules.filter { !it.isSkip }) {
             val x = LedgerParse.apply(rule, text) { party -> accounts.any { it.matches(party) } } ?: continue
-            if (isDuplicate(n.postedAt, x.amount, x.name)) return@withLock
+            if (isDuplicate(n.postedAt, x.amount, x.name)) return@withLock "已記過"
+            val category = x.category ?: cfg.nameCategories[x.name]
             dao.insert(LedgerEntryEntity(
                 at = n.postedAt, name = x.name, amount = x.amount, currency = x.currency,
                 hkd = if (x.currency == "HKD") x.amount else null, direction = x.direction, internal = x.internal,
                 pending = x.pending || (x.currency != "HKD" && x.currency != "CNY"),
-                category = x.category ?: cfg.nameCategories[x.name], account = x.account ?: cfg.accountFor(n.packageName),
+                category = category, account = x.account ?: cfg.accountFor(n.packageName),
                 source = LedgerEntryEntity.SRC_NOTIF, notificationId = n.id, ruleId = rule.id, createdBy = LedgerEntryEntity.BY_RULE,
             ))
             hit(rule.id)
             changed.value = System.currentTimeMillis()
-            return@withLock
+            return@withLock status(category)
         }
         // ② 不是收付款: matched, so it never lands in 未分類.
-        skipRule(rules, text)?.let { hit(it.id); return@withLock }
+        skipRule(rules, text)?.let { hit(it.id); return@withLock null }
         // ③ 都不中 → 未分類
         if (fromPay || LedgerParse.looksLikePayment(text)) {
             dao.insertPending(LedgerPendingEntity(notificationId = n.id, at = n.postedAt, packageName = n.packageName, appLabel = n.appLabel, text = text,
                 channel = n.channelId))
+            return@withLock "未有記賬規則"
         }
+        null
     }
+
+    private fun status(category: String?) = if (category.isNullOrBlank()) "已標記・未分類" else "已標記✓$category"
 
     private suspend fun hit(ruleId: Long) {
         val now = System.currentTimeMillis()
