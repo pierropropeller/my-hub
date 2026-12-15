@@ -200,7 +200,7 @@ fun CheckinPanel(c: AppContainer, onOpen: (String) -> Unit) {
     val shown = when (filter) { 1 -> todo; 2 -> done; else -> spots }
         .sortedWith(compareBy<CheckinSpot> { it.done }.thenBy { if (it.done) -(it.checkedAt ?: 0L) else (repo.distanceNow(it) ?: Int.MAX_VALUE).toLong() })
     if (shown.isEmpty()) Text(
-        if (spots.isEmpty()) "還沒有打卡點。叫 Claude 用 checkin_add 加，或者在這裏的地圖上長按一個位置。" else "沒有符合的打卡點。",
+        if (spots.isEmpty()) "還沒有打卡點。叫 Claude 用 checkin_add 加就可以。" else "沒有符合的打卡點。",
         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(vertical = 12.dp))
     shown.forEach { s ->
         @Suppress("UNUSED_EXPRESSION") fix
