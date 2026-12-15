@@ -40,6 +40,10 @@ data class WishEntity(
     @ColumnInfo(defaultValue = "") val categories: String = "",
     /** 拔草: gave up wanting it (12/15). Null while wanted or bought. */
     val pulledAt: Long? = null,
+    /** Its row in the Notion 物慾 database, once pushed. */
+    val notionPageId: String? = null,
+    /** [updatedAt] at the last push; behind it = needs pushing. */
+    @ColumnInfo(defaultValue = "0") val notionSyncedAt: Long = 0,
 ) {
     val categoryList: List<String> get() = categories.split('\n').filter { it.isNotBlank() }
     val photoList: List<String> get() = photos.split('\n').filter { it.isNotBlank() }
@@ -56,6 +60,9 @@ interface WishDao {
     @Query("SELECT * FROM wishes WHERE id = :id") suspend fun get(id: Long): WishEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(w: WishEntity): Long
     @Query("DELETE FROM wishes WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM wishes WHERE notionSyncedAt < updatedAt ORDER BY id LIMIT :n") suspend fun needingNotion(n: Int): List<WishEntity>
+    @Query("UPDATE wishes SET notionPageId = :page, notionSyncedAt = :at WHERE id = :id") suspend fun markSynced(id: Long, page: String, at: Long)
+    @Query("SELECT * FROM wishes WHERE notionPageId = :page LIMIT 1") suspend fun byNotionPage(page: String): WishEntity?
 }
 
 object WishMoney {
@@ -91,6 +98,9 @@ object WishLove {
 
 /** Wish-list prefs: the user's own categories (49f) and the 常用 cover icons (49d, newest first, max 8). */
 object WishPrefs {
+    /** Notion pages of deleted wishes, archived on the next push. */
+    fun notionTrash(c: Context): List<String> = p(c).getString("notion_trash", null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+    fun setNotionTrash(c: Context, l: List<String>) = p(c).edit().putString("notion_trash", l.distinct().joinToString("\n")).apply()
     const val RECENT_MAX = 8
     val DEFAULT_RECENT = listOf("umbrella", "shopping-bag", "shirt", "footprints", "headphones", "book-open", "camera", "gem")
     private fun p(c: Context) = c.getSharedPreferences("wish", Context.MODE_PRIVATE)

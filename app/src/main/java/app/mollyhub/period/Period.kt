@@ -144,9 +144,9 @@ object PeriodCalc {
 }
 
 /**
- * 生理期 records. The phone keeps the list (a small JSON in prefs, no Room table) and mirrors it both ways with the
- * Notion Period/Log database (名稱 = start date, Date = start–end, Cycle = days to the next start). Rows edited
- * in Notion by hand come back on the next pull; rows saved on the phone (MCP period_save) go up first.
+ * 生理期 records. The phone keeps the list (a small JSON in prefs, no Room table) and copies it one way to the
+ * Notion Period/Log database (名稱 = start date, Date = start–end, Cycle = days to the next start), like 流水賬.
+ * Rows that only Notion has come back through 從 Notion 取回.
  */
 class PeriodRepository(private val context: Context, private val config: ConfigStore) {
     private val prefs get() = context.getSharedPreferences("period", Context.MODE_PRIVATE)
@@ -236,11 +236,23 @@ class PeriodRepository(private val context: Context, private val config: ConfigS
     suspend fun configured(): Boolean = config.notionNow().token.isNotBlank() && NotionClient.parseId(_settings.value.notionDb) != null
 
     suspend fun syncIfStale(maxAgeMs: Long = 10 * 60_000L) {
-        if (System.currentTimeMillis() - pulledAt < maxAgeMs && _entries.value.none { it.dirty }) return
+        if (_entries.value.none { it.dirty }) return
         runCatching { sync() }
     }
 
-    /** Pushes phone changes, then pulls every row. Returns the number of rows in Notion. */
+    private class Schema(val title: String, val date: String, val cycle: String?)
+
+    private fun schema(client: NotionClient, db: String): Schema {
+        val props = client.call("GET", "/databases/$db").getJSONObject("properties")
+        fun ofType(t: String) = props.keys().asSequence().filter { props.getJSONObject(it).optString("type") == t }.toList()
+        return Schema(ofType("title").first(), ofType("date").let { l -> l.firstOrNull { it == "Date" } ?: l.first() },
+            ofType("number").let { l -> l.firstOrNull { it == "Cycle" } ?: l.firstOrNull() })
+    }
+
+    /**
+     * Phone → Notion only (the phone is the original, like 流水賬): pushes rows changed on the phone.
+     * Rows only in Notion come back through 從 Notion 取回. Returns how many rows went up.
+     */
     suspend fun sync(): Int = mutex.withLock {
         withContext(Dispatchers.IO) {
             val token = config.notionNow().token
@@ -248,64 +260,82 @@ class PeriodRepository(private val context: Context, private val config: ConfigS
             if (token.isBlank() || db == null) { _error.value = "未設定 Notion（token 或生理期資料庫）"; return@withContext 0 }
             val client = NotionClient(token)
             runCatching {
-                val props = client.call("GET", "/databases/$db").getJSONObject("properties")
-                fun ofType(t: String) = props.keys().asSequence().filter { props.getJSONObject(it).optString("type") == t }.toList()
-                val title = ofType("title").first()
-                val date = ofType("date").let { l -> l.firstOrNull { it == "Date" } ?: l.first() }
-                val cycle = ofType("number").let { l -> l.firstOrNull { it == "Cycle" } ?: l.firstOrNull() }
-
-                // Push
-                val pushed = ArrayList<PeriodEntry>()
+                if (_entries.value.none { it.dirty }) { _error.value = null; return@runCatching 0 }
+                val sc = schema(client, db)
+                var n = 0
+                val out = ArrayList<PeriodEntry>()
                 for (e in _entries.value) {
-                    if (!e.dirty) { pushed += e; continue }
+                    if (!e.dirty) { out += e; continue }
                     if (e.deleted) {
                         e.notionId?.let { runCatching { client.call("PATCH", "/pages/$it", JSONObject().put("archived", true)) } }
                         continue
                     }
                     val p = JSONObject()
-                        .put(title, JSONObject().put("title", NotionClient.richText(e.start.toString())))
-                        .put(date, JSONObject().put("date", JSONObject().put("start", e.start.toString()).put("end", e.lastDay.toString())))
-                    cycle?.let { p.put(it, JSONObject().put("number", e.cycle ?: JSONObject.NULL)) }
-                    val id = if (e.notionId != null) { client.call("PATCH", "/pages/${e.notionId}", JSONObject().put("properties", p)); e.notionId }
-                        else client.call("POST", "/pages", JSONObject().put("parent", JSONObject().put("database_id", db)).put("properties", p)).getString("id")
-                    pushed += e.copy(notionId = id, dirty = false)
+                        .put(sc.title, JSONObject().put("title", NotionClient.richText(e.start.toString())))
+                        .put(sc.date, JSONObject().put("date", JSONObject().put("start", e.start.toString()).put("end", e.lastDay.toString())))
+                    sc.cycle?.let { p.put(it, JSONObject().put("number", e.cycle ?: JSONObject.NULL)) }
+                    val id = e.notionId?.let { old ->
+                        // Deleted in Notion: the phone is the original, so it goes back as a new row.
+                        runCatching { client.call("PATCH", "/pages/$old", JSONObject().put("properties", p)); old }
+                            .recoverCatching { err -> if (err is app.mollyhub.notion.NotionException && (err.status == 404 || err.status == 400)) null else throw err }.getOrThrow()
+                    } ?: client.call("POST", "/pages", JSONObject().put("parent", JSONObject().put("database_id", db)).put("properties", p)).getString("id")
+                    out += e.copy(notionId = id, dirty = false)
+                    n++
                 }
-
-                // Pull
-                val rows = ArrayList<PeriodEntry>()
-                var cursor: String? = null
-                var guard = 0
-                do {
-                    val body = JSONObject().put("page_size", 100)
-                    cursor?.let { body.put("start_cursor", it) }
-                    val res = client.call("POST", "/databases/$db/query", body)
-                    val arr = res.getJSONArray("results")
-                    for (i in 0 until arr.length()) {
-                        val page = arr.getJSONObject(i)
-                        if (page.optBoolean("archived") || page.optBoolean("in_trash")) continue
-                        val pr = page.getJSONObject("properties")
-                        val d = pr.optJSONObject(date)?.optJSONObject("date") ?: continue
-                        val s = runCatching { LocalDate.parse(d.optString("start").take(10)) }.getOrNull() ?: continue
-                        val en = d.optString("end").takeIf { it.length >= 10 }?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
-                        val c = cycle?.let { pr.optJSONObject(it) }?.takeIf { !it.isNull("number") }?.optDouble("number")?.takeIf { !it.isNaN() }?.toInt()
-                        rows += PeriodEntry(s, en, c, page.getString("id"))
-                    }
-                    cursor = if (res.optBoolean("has_more")) res.optString("next_cursor").ifBlank { null } else null
-                } while (cursor != null && guard++ < 20)
-
-                // Notion is the copy of record for what it has; rows saved on the phone but not yet up stay.
-                val merged = rows + pushed.filter { it.notionId == null }
-                val filled = PeriodCalc.fillCycles(merged)
-                // Cycles that were empty or wrong in Notion go up now (this is what 管家 used to fill by hand).
-                filled.filter { it.dirty && it.notionId != null && cycle != null }.forEach { e ->
-                    client.call("PATCH", "/pages/${e.notionId}", JSONObject().put("properties",
-                        JSONObject().put(cycle!!, JSONObject().put("number", e.cycle ?: JSONObject.NULL))))
-                }
-                store(filled.map { if (it.notionId != null) it.copy(dirty = false) else it })
+                store(out)
                 prefs.edit().putLong("pulled_at", System.currentTimeMillis()).apply()
                 _error.value = null
-                rows.size
+                n
             }.onFailure { _error.value = it.message ?: it.toString() }.getOrThrow()
         }
+    }
+
+    private var restorePending: List<PeriodEntry> = emptyList()
+
+    /** 從 Notion 取回: Notion rows the phone doesn't have (not the same page, and no phone row within 10 days). Returns (rows read, missing). */
+    suspend fun restoreScan(): Pair<Int, Int> = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val token = config.notionNow().token
+            val db = requireNotNull(NotionClient.parseId(_settings.value.notionDb)) { "還沒設定生理期資料庫" }
+            require(token.isNotBlank()) { "還沒連接 Notion" }
+            val client = NotionClient(token)
+            val sc = schema(client, db)
+            val mine = _entries.value
+            val found = ArrayList<PeriodEntry>()
+            var scanned = 0
+            var cursor: String? = null
+            var guard = 0
+            do {
+                val body = JSONObject().put("page_size", 100)
+                cursor?.let { body.put("start_cursor", it) }
+                val res = client.call("POST", "/databases/$db/query", body)
+                val arr = res.getJSONArray("results")
+                for (i in 0 until arr.length()) {
+                    val page = arr.getJSONObject(i)
+                    if (page.optBoolean("archived") || page.optBoolean("in_trash")) continue
+                    scanned++
+                    val id = page.getString("id")
+                    val pr = page.getJSONObject("properties")
+                    val d = pr.optJSONObject(sc.date)?.optJSONObject("date") ?: continue
+                    val st = runCatching { LocalDate.parse(d.optString("start").take(10)) }.getOrNull() ?: continue
+                    val en = d.optString("end").takeIf { it.length >= 10 }?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+                    if (mine.any { it.notionId == id || (!it.deleted && Math.abs(ChronoUnit.DAYS.between(it.start, st)) <= 10) }) continue
+                    if (found.any { Math.abs(ChronoUnit.DAYS.between(it.start, st)) <= 10 }) continue
+                    found += PeriodEntry(st, en, null, id)
+                }
+                cursor = if (res.optBoolean("has_more")) res.optString("next_cursor").ifBlank { null } else null
+            } while (cursor != null && guard++ < 20)
+            restorePending = found
+            scanned to found.size
+        }
+    }
+
+    /** Adds what [restoreScan] found. Cycles are refilled; any that change go up on the next sync. */
+    suspend fun restoreApply(): Int = mutex.withLock {
+        val rows = restorePending
+        restorePending = emptyList()
+        if (rows.isEmpty()) return@withLock 0
+        store(PeriodCalc.fillCycles(_entries.value + rows))
+        rows.size
     }
 }

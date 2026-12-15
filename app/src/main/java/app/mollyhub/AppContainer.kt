@@ -45,4 +45,5 @@ class AppContainer(context: Context) {
         tool.handler(org.json.JSONObject().put("url", url).put("with_image", false)).content.optJSONObject(0)?.optString("text")
             ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
     }
+    val wishNotion = app.mollyhub.wish.WishNotion(context, wishes, config)
 }

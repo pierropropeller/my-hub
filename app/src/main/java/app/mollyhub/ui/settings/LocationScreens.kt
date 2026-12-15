@@ -257,10 +257,8 @@ fun LocationSettingsScreen(c: AppContainer, onBack: () -> Unit, onPermissions: (
 private fun PeriodSection(c: AppContainer) {
     val scope = rememberCoroutineScope()
     val p by c.period.settings.collectAsState()
-    val err by c.period.error.collectAsState()
     val entries by c.period.entries.collectAsState()
-    var syncing by remember { mutableStateOf(false) }
-    var editingDb by remember { mutableStateOf(false) }
+
     val st = remember(entries, p) { c.period.status() }
     Text("生理期", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
     Card {
@@ -282,38 +280,10 @@ private fun PeriodSection(c: AppContainer) {
                 Icon(Icons.Outlined.Add, "增加")
             }
         }
-        Divider()
-        Row(Modifier.fillMaxWidth().clickable { editingDb = true }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Notion Period/Log", fontWeight = FontWeight.SemiBold)
-                val at = c.period.pulledAt.takeIf { it > 0 }?.let { java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) }
-                Text(err?.let { "同步失敗：$it" } ?: listOfNotNull("${entries.count { !it.deleted }} 筆", at?.let { "上次同步 $it" }).joinToString(" · ") + " · 點這裡改連結",
-                    style = MaterialTheme.typography.bodySmall, color = if (err != null) Molly.Warn else Molly.TextDim)
-            }
-            TextButton(enabled = !syncing, onClick = { syncing = true; scope.launch { runCatching { c.period.sync() }; syncing = false } }) {
-                Text(if (syncing) "同步中…" else "立即同步")
-            }
-        }
     }
-    Text("記錄在手機和 Notion 兩邊都可以改：管家用 period_save 記、在 Notion 直接加行也可以。每次有新一次，上一行的 Cycle 會自動填好。",
+    Text("記錄喺手機，管家用 period_save 記。Notion Period/Log 喺 設定 › 同步與備份 設定，只會由手機推上去；Notion 有、手機冇嘅用「從 Notion 取回」。",
         style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.padding(horizontal = 4.dp))
 
-    if (editingDb) {
-        var v by remember { mutableStateOf(p.notionDb) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { editingDb = false },
-            title = { Text("生理期資料庫連結") },
-            text = { androidx.compose.material3.OutlinedTextField(v, { v = it }, singleLine = true, placeholder = { Text("貼上 Notion 資料庫連結") }, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = {
-                TextButton(enabled = app.mollyhub.notion.NotionClient.parseId(v) != null, onClick = {
-                    c.period.updateSettings { it.copy(notionDb = v.trim()) }
-                    editingDb = false
-                    syncing = true; scope.launch { runCatching { c.period.sync() }; syncing = false }
-                }) { Text("儲存") }
-            },
-            dismissButton = { TextButton(onClick = { editingDb = false }) { Text("取消") } },
-        )
-    }
 }
 
 @Composable

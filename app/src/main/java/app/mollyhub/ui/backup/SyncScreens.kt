@@ -104,8 +104,9 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
             NotionField("每日截圖資料庫", if (n.screenshotsDb.isBlank()) "未設定" else "每日截圖 · ${shortId(n.screenshotsDb)}", "更改") { editing = "shots" }
             NotionField("流水賬資料庫", if (n.ledgerDb.isBlank()) "未設定（不同步流水賬）" else "流水賬 · ${shortId(n.ledgerDb)}", "更改") { editing = "ledger" }
             NotionField("飲食資料庫", if (n.foodDb.isBlank()) "未設定（流水賬不顯示飲食）" else "Food Log · ${shortId(n.foodDb)} · 只讀取", "更改") { editing = "food" }
+            NotionField("物慾資料庫", if (n.wishDb.isBlank()) "未設定（不同步物慾清單）" else "物慾 · ${shortId(n.wishDb)}", "更改") { editing = "wish" }
             val period by c.period.settings.collectAsState()
-            NotionField("生理期資料庫", if (period.notionDb.isBlank()) "未設定（不同步生理期）" else "Period/Log · ${shortId(period.notionDb)} · 雙向", "更改") { editing = "period" }
+            NotionField("生理期資料庫", if (period.notionDb.isBlank()) "未設定（不同步生理期）" else "Period/Log · ${shortId(period.notionDb)}", "更改") { editing = "period" }
         } else {
             NotionSetup(c, n)
         }
@@ -114,15 +115,15 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
         NavRow(Icons.Outlined.FileDownload, "匯出資料", if (connected) "打包成 .mhub 檔，Notion 已有的可以不打包" else "打包成 .mhub 檔，換手機或重裝用", first = true) { onOpen("export") }
         NavRow(Icons.Outlined.FileUpload, "從備份檔匯入", "選之前匯出的 .mhub 檔") { onOpen("import") }
         if (connected) NavRow(Icons.Outlined.CloudDownload, "從 Notion 取回", "把 Notion 有、手機沒有的記錄下載回來") { onOpen("notion-restore") }
-        FootNote("手機上的資料是正本，Notion 是副本。已同步到 Notion 的通知和截圖都可以不放進備份檔，匯入時會從 Notion 取回。")
+        FootNote("手機上的資料是正本，Notion 是副本，全部只由手機推上去。Notion 有、手機冇嘅用「從 Notion 取回」。已同步到 Notion 的通知和截圖都可以不放進備份檔。")
     }
 
     val e = editing
     if (e != null && n != null) {
-        var v by remember(e) { mutableStateOf(when (e) { "token" -> ""; "period" -> c.period.settings.value.notionDb; "notif" -> n.notificationsDb; "ledger" -> n.ledgerDb; "food" -> n.foodDb; else -> n.screenshotsDb }) }
+        var v by remember(e) { mutableStateOf(when (e) { "token" -> ""; "period" -> c.period.settings.value.notionDb; "notif" -> n.notificationsDb; "ledger" -> n.ledgerDb; "food" -> n.foodDb; "wish" -> n.wishDb; else -> n.screenshotsDb }) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text(when (e) { "token" -> "更換 Integration token"; "period" -> "生理期資料庫（Period/Log）連結"; "notif" -> "通知資料庫連結"; "ledger" -> "流水賬資料庫連結"; "food" -> "飲食資料庫（Food Log）連結"; else -> "每日截圖資料庫連結" }) },
+            title = { Text(when (e) { "token" -> "更換 Integration token"; "period" -> "生理期資料庫（Period/Log）連結"; "notif" -> "通知資料庫連結"; "ledger" -> "流水賬資料庫連結"; "food" -> "飲食資料庫（Food Log）連結"; "wish" -> "物慾資料庫連結"; else -> "每日截圖資料庫連結" }) },
             text = {
                 OutlinedTextField(v, { v = it }, singleLine = true,
                     visualTransformation = if (e == "token") PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
@@ -136,7 +137,7 @@ fun SyncBackupScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Un
                         editing = null
                         return@TextButton
                     }
-                    val next = when (e) { "token" -> n.copy(token = v.trim()); "notif" -> n.copy(notificationsDb = v.trim()); "ledger" -> n.copy(ledgerDb = v.trim()); "food" -> n.copy(foodDb = v.trim()); else -> n.copy(screenshotsDb = v.trim()) }
+                    val next = when (e) { "token" -> n.copy(token = v.trim()); "notif" -> n.copy(notificationsDb = v.trim()); "ledger" -> n.copy(ledgerDb = v.trim()); "food" -> n.copy(foodDb = v.trim()); "wish" -> n.copy(wishDb = v.trim()); else -> n.copy(screenshotsDb = v.trim()) }
                     scope.launch { c.config.setNotion(next); if (next.enabled) c.notion.kick(); if (e == "food") runCatching { c.food.pull() } }
                     editing = null
                 }) { Text("儲存") }
@@ -218,6 +219,12 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
     val shots by c.notionRestore.status.collectAsState()
     val lst by c.notionLedgerRestore.state.collectAsState()
     val hasLedger by produceState(false) { value = c.config.notionNow().ledgerDb.isNotBlank() }
+    val hasWish by produceState(false) { value = c.config.notionNow().wishDb.isNotBlank() }
+    val hasPeriod = remember { app.mollyhub.notion.NotionClient.parseId(c.period.settings.value.notionDb) != null }
+    val wst by c.wishNotion.state.collectAsState()
+    var wantWish by remember { mutableStateOf(true) }
+    var wantPeriod by remember { mutableStateOf(true) }
+    var pst by remember { mutableStateOf(app.mollyhub.backup.NotifRestoreState()) }
     var wantLedger by remember { mutableStateOf(true) }
     var range by remember { mutableStateOf(st.range ?: "all") }
     var missingShots by remember { mutableStateOf<List<Long>?>(null) }
@@ -231,7 +238,17 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
         val since = when (range) { "m1" -> 30L; "m3" -> 91L; else -> null }?.let { System.currentTimeMillis() - it * 86_400_000L }
         appScope.launch { c.notionNotifRestore.scan(since, range) }
         if (hasLedger) appScope.launch { c.notionLedgerRestore.scan(since, range) }
+        if (hasWish) appScope.launch { c.wishNotion.scan(range) }
+        if (hasPeriod) appScope.launch {
+            pst = app.mollyhub.backup.NotifRestoreState(running = true, range = range)
+            pst = runCatching { c.period.restoreScan() }.fold(
+                { (sc, miss) -> app.mollyhub.backup.NotifRestoreState(scanned = sc, missing = miss, checkedAt = System.currentTimeMillis(), range = range) },
+                { app.mollyhub.backup.NotifRestoreState(error = it.message ?: it.toString(), range = range) })
+        }
     }
+    val wishCompared = wst.range == range && (wst.checkedAt != null || wst.running || wst.error != null || wst.added >= 0)
+    val periodCompared = pst.range == range && (pst.checkedAt != null || pst.running || pst.error != null || pst.added >= 0)
+    val busy = st.running || lst.running || wst.running || pst.running
     val ledgerCompared = lst.range == range && (lst.checkedAt != null || lst.running || lst.error != null || lst.added >= 0)
     val compared = st.range == range && (st.checkedAt != null || st.running || st.error != null || st.added >= 0)
 
@@ -240,12 +257,12 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
         Label("範圍")
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("all" to "全部", "m3" to "近 3 個月", "m1" to "近 1 個月").forEach { (k, label) ->
-                FilterChip(selected = range == k, onClick = { if (!st.running && !lst.running) { range = k; c.notionNotifRestore.reset(); c.notionLedgerRestore.reset() } }, label = { Text(label) })
+                FilterChip(selected = range == k, onClick = { if (!busy) { range = k; c.notionNotifRestore.reset(); c.notionLedgerRestore.reset(); c.wishNotion.reset(); pst = app.mollyhub.backup.NotifRestoreState() } }, label = { Text(label) })
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Label("比對結果") }
-            TextButton(enabled = !st.running && !lst.running, onClick = { compare() }, modifier = Modifier.padding(end = 8.dp)) {
+            TextButton(enabled = !busy, onClick = { compare() }, modifier = Modifier.padding(end = 8.dp)) {
                 Text(if (compared) "重新比對" else "比對 Notion")
             }
         }
@@ -298,17 +315,29 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
             }
             if (lst.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         }
+        if (hasWish) {
+            Divider(false)
+            RestoreRow("物慾清單", "件", wantWish, { wantWish = it }, wishCompared, wst)
+        }
+        if (hasPeriod) {
+            Divider(false)
+            RestoreRow("生理期", "次", wantPeriod, { wantPeriod = it }, periodCompared, pst)
+        }
         FootNote("取回的通知會按現在的分類規則重新歸類。Notion 沒有存 package 名，會用 App 名稱對回；對不上的放進「未分類」。")
         val ledgerN = if (hasLedger && wantLedger && ledgerCompared) lst.missing else 0
-        val total = ledgerN + (if (wantNotifs && compared) st.missing else 0) + (if (wantShots) ms else 0)
+        val wishN = if (hasWish && wantWish && wishCompared) wst.missing.coerceAtLeast(0) else 0
+        val periodN = if (hasPeriod && wantPeriod && periodCompared) pst.missing.coerceAtLeast(0) else 0
+        val total = ledgerN + wishN + periodN + (if (wantNotifs && compared) st.missing else 0) + (if (wantShots) ms else 0)
         Spacer(Modifier.height(8.dp))
         Button(
-            enabled = !st.running && !lst.running && total > 0,
+            enabled = !busy && total > 0,
             onClick = {
                 appScope.launch {
                     if (wantShots && ms > 0) { c.notionRestore.enqueue(missingShots!!); queuedShots = ms; missingShots = emptyList() }
                     if (wantNotifs && st.missing > 0) c.notionNotifRestore.apply()
                     if (ledgerN > 0) c.notionLedgerRestore.apply()
+                    if (wishN > 0) c.wishNotion.apply()
+                    if (periodN > 0) { val k = c.period.restoreApply(); pst = pst.copy(added = k, missing = 0); runCatching { c.period.sync() } }
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp),
@@ -316,4 +345,23 @@ fun NotionRestoreScreen(c: AppContainer, onBack: () -> Unit) {
         Text("期間可以離開此頁", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
+}
+
+@Composable
+private fun RestoreRow(title: String, unit: String, want: Boolean, onWant: (Boolean) -> Unit, compared: Boolean, s: app.mollyhub.backup.NotifRestoreState) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = want, onCheckedChange = onWant)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(when {
+                !compared -> "按「比對 Notion」後顯示"
+                s.error != null -> "讀不到：${s.error}"
+                s.running -> "比對中…"
+                s.added >= 0 -> "已取回 ${s.added} $unit"
+                else -> "Notion ${s.scanned} $unit · 手機已有 ${s.scanned - s.missing} $unit"
+            }, style = MaterialTheme.typography.bodySmall, color = if (s.error != null) Molly.Warn else Molly.TextDim)
+        }
+        Text(if (compared) "+${s.missing.coerceAtLeast(0)}" else "—", color = Molly.Pink, fontWeight = FontWeight.ExtraBold)
+    }
+    if (s.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
 }

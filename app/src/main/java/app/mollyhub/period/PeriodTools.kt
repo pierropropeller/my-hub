@@ -57,7 +57,7 @@ class PeriodTools(private val c: AppContainer, private val schema: (Array<out Pa
         Tool("period_status", "Period status and prediction",
             "生理期：最新一次、而家第幾日、預計下次、中段窗／排卵日／黃體期（按下次經期前 14 日推算，只係日曆估算）。" +
                 "預測規則：最新 start + cycle；cycle = 剛完成嗰個（21–45 日內），否則其餘最近最多 6 個有效 cycle 嘅中位數，冇就用預設 32。" +
-                "date 可以問某一日（預設今日）。會先同 Notion Period/Log 同步一次。",
+                "date 可以問某一日（預設今日）。記錄以手機為準（Notion Period/Log 只係副本）。",
             schema(arrayOf("date" to str("要問嘅日子 YYYY-MM-DD，預設今日")), emptyList())) { a ->
             runCatching { repo.syncIfStale() }
             val d = date(a.optString("date")) ?: LocalDate.now()
