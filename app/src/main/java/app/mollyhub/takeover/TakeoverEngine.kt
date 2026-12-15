@@ -204,6 +204,21 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
                 .setLargeIcon(Icon.createWithBitmap(avatar))
         }
         if (ch?.key == "otp") b.setTimeoutAfter(10 * 60_000L)
+        // No Android-guessed buttons (it read the footer address as "Open map"); ours instead.
+        b.setAllowSystemGeneratedContextualActions(false)
+        val haystack = listOfNotNull(p.title, p.text, p.bigText, p.subText).joinToString("\n")
+        findCode(haystack)?.let { code ->
+            val pi = PendingIntent.getBroadcast(context, ("code:" + sbn.key).hashCode(),
+                Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.EXTRA_CODE, code),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(Notification.Action.Builder(null as Icon?, "複製驗證碼 $code", pi).build())
+        }
+        findLink(haystack)?.let { url ->
+            val pi = PendingIntent.getActivity(context, ("link:" + sbn.key).hashCode(),
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(Notification.Action.Builder(null as Icon?, "打開連結", pi).build())
+        }
         b.extras.putString(EXTRA_ORIGINAL_KEY, sbn.key)
         val groupKey = groupKeyFor(ch, cfg)
         if (groupKey != null) b.setGroup(groupKey).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
@@ -386,6 +401,20 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             })
             return bmp
         }
+
+        private val CODE_HINT = Regex("(?i)驗證碼|验证码|認證碼|密碼|密码|校驗碼|動態碼|otp|one[- ]time|verification|security code|passcode|\\bcode\\b|確認碼|認証コード|確認コード")
+        private val CODE = Regex("(?<![\\d\\-:/.,$])(\\d{4,8})(?![\\d\\-:/.,%])")
+
+        /** A one-time code: only when the text talks about a code; a 4–8 digit number not part of a date, time or amount. */
+        fun findCode(text: String): String? {
+            if (!CODE_HINT.containsMatchIn(text)) return null
+            return CODE.findAll(text).map { it.groupValues[1] }
+                .firstOrNull { !(it.length == 4 && it.toInt() in 1990..2099) }
+        }
+
+        private val LINK = Regex("https?://[^\\s<>\"'）)]+")
+
+        fun findLink(text: String): String? = LINK.find(text)?.value?.trimEnd('.', ',', '。', '，')
 
         fun inputOf(n: NotificationEntity) = RuleInput(
             packageName = n.packageName, channelId = n.channelId, title = n.title, text = n.text,
