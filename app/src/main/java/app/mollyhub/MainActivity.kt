@@ -283,6 +283,7 @@ private fun Root(container: AppContainer) {
                 composable("wish") { app.mollyhub.ui.wish.WishListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                 composable("wish-cats") { app.mollyhub.ui.wish.WishCategoriesScreen(container, onBack = { nav.popBackStack() }) }
                 composable("wish-got") { app.mollyhub.ui.wish.WishListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, bought = true) }
+                composable("wish-pulled") { app.mollyhub.ui.wish.WishListScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, pulled = true) }
                 composable("wish/{id}") { e ->
                     app.mollyhub.ui.wish.WishItemScreen(container, e.arguments?.getString("id")?.toLongOrNull() ?: 0, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
                 }

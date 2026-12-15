@@ -38,10 +38,14 @@ data class WishEntity(
     val source: String = "me",
     /** User-made categories (board 49f), newline separated; an item can have several. */
     @ColumnInfo(defaultValue = "") val categories: String = "",
+    /** 拔草: gave up wanting it (12/15). Null while wanted or bought. */
+    val pulledAt: Long? = null,
 ) {
     val categoryList: List<String> get() = categories.split('\n').filter { it.isNotBlank() }
     val photoList: List<String> get() = photos.split('\n').filter { it.isNotBlank() }
     val bought: Boolean get() = boughtAt != null
+    val pulled: Boolean get() = pulledAt != null && boughtAt == null
+    val wanted: Boolean get() = boughtAt == null && pulledAt == null
 }
 
 @Dao
