@@ -89,7 +89,6 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
     val runtime by HubService.status.collectAsState()
     val notion by c.config.notion.collectAsState(initial = null)
     val notionStatus by c.notion.status.collectAsState()
-    val quotes by c.settings.quotes.collectAsState(initial = null)
     var tick by remember { mutableStateOf(0) }
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
 
@@ -124,11 +123,13 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 listOfNotNull(if (u.idleOn) "等 ${u.idleHours} 小時交俾 bot" else null, if (u.dailyOn) "每日 ${u.dailyTime} 摘要" else null)
                     .joinToString(" · ").ifEmpty { "睇邊啲聊天未回，叫 bot 幫你 draft" }
             }) { onOpen("unreplied") }
-            NavRow(Icons.Outlined.NotificationsActive, "常駐通知", buildString {
-                val q = quotes
-                if (q?.walkSteps == true) append("走路時顯示步數，")
-                append(if (q?.on == true) "其他時候輪換摘錄" else "其他時候顯示運作狀態")
-            }) { onOpen("quotes") }
+            val places by app.mollyhub.remind.PlaceRemind.load(context).collectAsState()
+            NavRow(Icons.Outlined.NotificationsActive, "通知", buildString {
+                append("常駐通知")
+                val n = places.rules.count { it.enabled }
+                append(if (n > 0) " · 地點提醒 $n 條" else " · 地點提醒")
+                append(" · 出問題時通知我")
+            }) { onOpen("notif-hub") }
             NavRow(Icons.Outlined.Palette, "外觀", when (app.mollyhub.ui.theme.Appearance.mode) {
                 app.mollyhub.ui.theme.Appearance.LIGHT -> "淺色"; app.mollyhub.ui.theme.Appearance.DARK -> "深色"; else -> "跟隨系統"
             }) { onOpen("appearance") }

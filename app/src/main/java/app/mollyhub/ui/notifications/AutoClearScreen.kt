@@ -304,7 +304,7 @@ fun AutoClearEditScreen(c: AppContainer, id: String, onBack: () -> Unit) {
 /** 選 Wi-Fi (board 42c): nearby networks first, then ones seen before. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WifiPickSheet(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+internal fun WifiPickSheet(current: String, onDismiss: () -> Unit, hint: String = "手機掃不到這個 Wi-Fi，就當你離開了，不用連上", onPick: (String) -> Unit) {
     val context = LocalContext.current
     val can = remember { AutoClearWifi.canScan(context) }
     val list by produceState(emptyList<AutoClearWifi.Nearby>()) {
@@ -315,7 +315,7 @@ private fun WifiPickSheet(current: String, onDismiss: () -> Unit, onPick: (Strin
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("選 Wi-Fi", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 20.dp))
-            Text("手機掃不到這個 Wi-Fi，就當你離開了，不用連上", style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             if (list.isEmpty()) FootNote(if (can) "正在掃描附近的 Wi-Fi…" else "要先開位置權限和定位才掃得到附近的 Wi-Fi。")
             list.forEachIndexed { i, n ->
@@ -331,7 +331,7 @@ private fun WifiPickSheet(current: String, onDismiss: () -> Unit, onPick: (Strin
                     RadioButton(selected = n.ssid == current, onClick = { onPick(n.ssid) })
                 }
             }
-            Text("掃描附近 Wi-Fi 要開位置權限和定位，軌跡已經開了。螢幕關著時 Android 掃得比較少，所以可能晚幾分鐘才發現你離開了。",
+            Text("掃描附近 Wi-Fi 要開位置權限和定位，軌跡已經開了。螢幕關著時 Android 掃得比較少，所以可能晚幾分鐘才發現。",
                 style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
                 modifier = Modifier.padding(16.dp).fillMaxWidth().border(1.dp, Molly.ChipLine, RoundedCornerShape(14.dp)).padding(12.dp))
         }

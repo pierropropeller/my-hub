@@ -44,7 +44,7 @@ object AutoClearWifi {
     }
 
     /** Fresh scan: ssid → best level, plus the newest scan time (wall ms), or null when nothing usable. */
-    private fun read(c: Context, askScan: Boolean): Pair<Map<String, Int>, Long>? {
+    internal fun read(c: Context, askScan: Boolean): Pair<Map<String, Int>, Long>? {
         if (!canScan(c)) return null
         val wm = c.applicationContext.getSystemService(WifiManager::class.java) ?: return null
         val now = System.currentTimeMillis()
@@ -80,6 +80,15 @@ object AutoClearWifi {
     }
 
     fun isNearby(c: Context, ssid: String): Boolean? = read(c, askScan = false)?.first?.containsKey(ssid)
+
+    /** Adds networks from a scan to the 曾經見過 list (used by 地點提醒 too). */
+    internal fun noteSeen(c: Context, near: Collection<String>) {
+        if (near.isEmpty()) return
+        val seen = seen(c)
+        val t = System.currentTimeMillis()
+        near.forEach { seen[it] = t }
+        saveSeen(c, seen)
+    }
 
     /** Runs about once a minute while the notification listener is alive. */
     suspend fun tick(c: Context) {

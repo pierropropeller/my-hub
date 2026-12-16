@@ -352,6 +352,9 @@ private fun Root(container: AppContainer) {
                     startDay = e.arguments?.getString("day")?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
                     preselect = e.arguments?.getString("uuid")) }
             composable("appearance") { app.mollyhub.ui.settings.AppearanceScreen(onBack = { nav.popBackStack() }) }
+            composable("notif-hub") { app.mollyhub.ui.settings.NotifHubScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
+            composable("place-remind") { app.mollyhub.ui.settings.PlaceRemindListScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate("place-remind/$it") }) }
+            composable("place-remind/{id}") { e -> app.mollyhub.ui.settings.PlaceRemindEditScreen(container, e.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() }) }
             composable("quotes") { app.mollyhub.ui.settings.QuotesScreen(container, onBack = { nav.popBackStack() }) }
             composable("shots/text-rules") { app.mollyhub.ui.screenshots.TextRulesScreen(container, onBack = { nav.popBackStack() }) }
             composable("shots/text/{id}") { e ->

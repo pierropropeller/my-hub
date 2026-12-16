@@ -1,6 +1,7 @@
 package app.mollyhub.location
 
 import android.Manifest
+import app.mollyhub.remind.PlaceRemind
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -204,6 +205,7 @@ class TrackerService : Service(), SensorEventListener {
         }
         if (mock) return
         runCatching { app.container.checkins.onFix(l.latitude, l.longitude, l.time) }
+        PlaceRemind.onFix(l.latitude, l.longitude, l.time)
         recent.addLast(l)
         while (recent.size > 1 && l.time - recent.first().time > 6 * 60_000L) recent.removeFirst()
         val anchor = stillAnchor

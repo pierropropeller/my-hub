@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -220,6 +221,7 @@
         </service>
         <receiver android:name=".quotes.QuoteReceiver" android:exported="false" />
         <receiver android:name=".checkin.CheckinReceiver" android:exported="false" />
+        <receiver android:name=".remind.PlaceRemindReceiver" android:exported="false" />
         <receiver android:name=".takeover.CopyCodeReceiver" android:exported="false" />
         <receiver android:name=".usage.UsageRefreshReceiver" android:exported="false" />
         <receiver android:name=".notifications.AutoClearReceiver" android:exported="false" />

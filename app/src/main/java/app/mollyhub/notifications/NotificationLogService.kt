@@ -62,6 +62,7 @@ class NotificationLogService : NotificationListenerService() {
         if (wifiLoop?.isActive != true) wifiLoop = scope.launch {
             while (true) {
                 runCatching { AutoClearWifi.tick(this@NotificationLogService) }.onFailure { Log.w("MollyHub", "wifi clear failed", it) }
+                runCatching { app.mollyhub.remind.PlaceRemind.tick(this@NotificationLogService) }.onFailure { Log.w("MollyHub", "place remind failed", it) }
                 kotlinx.coroutines.delay(60_000)
             }
         }

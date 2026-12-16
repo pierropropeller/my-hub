@@ -138,7 +138,7 @@ class HubService : Service() {
         while (true) {
             val on = app.mollyhub.ui.common.Permissions.screenshotServiceEnabled(this)
             val wanted = runCatching { container.config.screenshotsNow().enabled }.getOrDefault(false)
-            if (wanted && !on && !warned) {
+            if (wanted && !on && !warned && app.mollyhub.remind.NotifAlerts.on(this, app.mollyhub.remind.NotifAlerts.SCREENSHOT)) {
                 val open = PendingIntent.getActivity(this, 3,
                     if (app.mollyhub.ui.common.A11yDisclosure.accepted(this)) app.mollyhub.ui.common.A11yDisclosure.settingsIntent()
                     else Intent(this, app.mollyhub.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
