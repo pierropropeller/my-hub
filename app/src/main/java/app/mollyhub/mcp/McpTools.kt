@@ -396,6 +396,7 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         app.mollyhub.bili.BiliTools(c.bili, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.ledger.LedgerTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.food.FoodTools(c) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.period.PeriodTools(c.period) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.unreplied.UnrepliedTools(c.unreplied, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.wish.WishTools(c.wishes, ::t) { p, r -> schema(*p, required = r) }.tools
 }
