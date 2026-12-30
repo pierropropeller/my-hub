@@ -396,6 +396,10 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         app.mollyhub.bili.BiliTools(c.bili, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.ledger.LedgerTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.food.FoodTools(c) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.checkin.CheckinTools(
+            c.checkin, { c.db.location().lastRealPoint()?.let { it.lat to it.lng } },
+            { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().toString() },
+        ) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.period.PeriodTools(c.period) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.unreplied.UnrepliedTools(c.unreplied, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.wish.WishTools(c.wishes, ::t) { p, r -> schema(*p, required = r) }.tools
