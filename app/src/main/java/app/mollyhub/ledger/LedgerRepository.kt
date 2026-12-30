@@ -66,7 +66,7 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
                 at = n.postedAt, name = x.name, amount = x.amount, currency = x.currency,
                 hkd = if (x.currency == "HKD") x.amount else null, direction = x.direction, internal = x.internal,
                 pending = x.pending || (x.currency != "HKD" && x.currency != "CNY"),
-                category = x.category, account = x.account ?: cfg.accountFor(n.packageName),
+                category = x.category ?: cfg.nameCategories[x.name], account = x.account ?: cfg.accountFor(n.packageName),
                 source = LedgerEntryEntity.SRC_NOTIF, notificationId = n.id, ruleId = rule.id, createdBy = LedgerEntryEntity.BY_RULE,
             ))
             hit(rule.id)
@@ -144,6 +144,19 @@ class LedgerRepository(private val context: Context, private val db: MollyDb, pr
         val id = dao.insert(e.copy(createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis(), notionSyncedAt = null))
         changed.value = System.currentTimeMillis()
         return id
+    }
+
+    /**
+     * Sets one entry's category from 記錄詳情. With [always], every later entry with the same name gets it too,
+     * and earlier ones that still have no category are filled in now.
+     */
+    suspend fun setCategory(id: Long, category: String, always: Boolean) {
+        val e = dao.get(id) ?: return
+        update(e.copy(category = category))
+        if (always && e.name.isNotBlank()) {
+            features.updateLedger { it.copy(nameCategories = it.nameCategories + (e.name to category)) }
+            dao.uncategorisedNamed(e.name).forEach { o -> update(o.copy(category = category)) }
+        }
     }
 
     suspend fun update(e: LedgerEntryEntity) {

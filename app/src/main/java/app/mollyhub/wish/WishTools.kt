@@ -25,6 +25,7 @@ class WishTools(
         .put("days_wanted", ((System.currentTimeMillis() - w.createdAt) / 86_400_000L))
         .put("bought", w.bought).put("bought_at", w.boughtAt?.let(t) ?: JSONObject.NULL)
         .put("ledger_entry_id", w.ledgerEntryId ?: JSONObject.NULL).put("source", w.source)
+        .put("categories", JSONArray(w.categoryList))
 
     private val fields = arrayOf(
         "note" to str("備註"),

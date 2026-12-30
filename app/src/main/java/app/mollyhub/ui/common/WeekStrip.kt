@@ -171,3 +171,26 @@ data class StripSpan(val from: LocalDate, val to: LocalDate) {
             else StripSpan(mondayOf(from).minusWeeks(2), mondayOf(to).plusWeeks(3))
     }
 }
+
+/** Highlight colours for a week's highest value (board 51g): 通知 red, 步數／對話 green like 流水賬. */
+object StripColors {
+    @Composable fun red() = if (Molly.light) androidx.compose.ui.graphics.Color(0xFFC62828) else androidx.compose.ui.graphics.Color(0xFFFF8A80)
+    @Composable fun green() = if (Molly.light) androidx.compose.ui.graphics.Color(0xFF1E7B4A) else androidx.compose.ui.graphics.Color(0xFF9BE3B4)
+}
+
+/** True when [d] holds the highest value of its Monday–Sunday week (ties all count; zero never does). */
+fun <T : Comparable<T>> isWeekMax(values: Map<LocalDate, T>, d: LocalDate): Boolean {
+    val v = values[d] ?: return false
+    val mon = mondayOf(d)
+    val week = (0L..6L).mapNotNull { values[mon.plusDays(it)] }
+    val max = week.maxOrNull() ?: return false
+    return v == max && (v as? Number)?.toDouble() != 0.0
+}
+
+/** The small value under a date in the week strip. */
+@Composable
+fun StripValue(text: String, isMax: Boolean, selected: Boolean, maxColor: androidx.compose.ui.graphics.Color) {
+    Text(text.ifEmpty { " " }, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false,
+        fontWeight = if (isMax) FontWeight.Bold else FontWeight.Normal,
+        color = when { isMax -> maxColor; selected -> Molly.PinkText; else -> Molly.Muted })
+}

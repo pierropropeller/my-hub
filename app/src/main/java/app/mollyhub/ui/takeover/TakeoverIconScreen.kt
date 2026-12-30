@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -98,7 +99,27 @@ fun TakeoverIconScreen(c: AppContainer, onBack: () -> Unit) {
                 }
             }
         }
-        FootNote("頂部那個白色小圖示由系統固定，只能是分類圖示。點代發的通知會跳到原 app 的對應頁面。")
+        Label("通知欄分組")
+        val group = cfg?.groupMode ?: SettingsStore.GROUP_ALL
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Molly.Card)) {
+            listOf(
+                SettingsStore.GROUP_ALL to ("全部收成一組" to "所有代發通知疊在一起，在標題列一滑就全部清走"),
+                SettingsStore.GROUP_CATEGORY to ("按分類分組" to "每個分類一組，可以只清走某一類"),
+                SettingsStore.GROUP_NONE to ("不分組" to "每則通知獨立顯示，要逐條滑走"),
+            ).forEach { (key, t) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { scope.launch { c.settings.setGroupMode(key) } }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(selected = group == key, onClick = { scope.launch { c.settings.setGroupMode(key) } })
+                    Column(Modifier.weight(1f)) {
+                        Text(t.first, fontWeight = FontWeight.Bold)
+                        Text(t.second, color = Molly.TextDim, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        FootNote("頂部那個白色小圖示由系統固定，只能是分類圖示。點代發的通知會跳到原 app 的對應頁面。分組設定只影響之後新來的通知。")
     }
 }
 

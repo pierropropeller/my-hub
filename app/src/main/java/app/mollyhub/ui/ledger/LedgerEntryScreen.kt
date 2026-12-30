@@ -23,6 +23,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -126,7 +129,16 @@ private fun View(c: AppContainer, e: LedgerEntryEntity, onOpen: (String) -> Unit
         Text((e.hkd?.takeIf { e.currency != "HKD" }?.let { "≈ ${money(it)} · " } ?: if (e.pending) "待結算港幣 · " else "") + timeOf(e.at).format(dtf),
             color = Molly.TextDim, style = MaterialTheme.typography.bodyMedium)
     }
-    InfoRow("分類", first = true) { if (e.internal) CategoryChip("內部轉帳") else e.category?.let { CategoryChip(it) } ?: Text("未分", color = LedgerColors.Muted) }
+    var pickCat by remember { mutableStateOf(false) }
+    InfoRow("分類", first = true) {
+        if (e.internal) CategoryChip("內部轉帳")
+        else Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { pickCat = true }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            e.category?.let { CategoryChip(it) } ?: UncategorisedChip()
+            Icon(Icons.Outlined.Edit, "改分類", tint = LedgerColors.Muted, modifier = Modifier.size(15.dp))
+        }
+    }
+    if (pickCat) CategorySheet(c, e) { pickCat = false }
     InfoRow("帳戶") { Text(e.account ?: "—", fontWeight = FontWeight.SemiBold) }
     InfoRow("幣種") {
         Text(when (e.currency) {
@@ -175,6 +187,72 @@ private fun View(c: AppContainer, e: LedgerEntryEntity, onOpen: (String) -> Unit
     }
     OutlinedButton(onClick = onDelete, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).height(48.dp)) {
         Text("刪除這筆", color = Molly.Error, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** 未分類 = yellow dashed chip (board 40a-1). */
+@Composable
+private fun UncategorisedChip() {
+    val c = if (Molly.light) Color(0xFF8A5A00) else Color(0xFFF7D08A)
+    Text("未分類", color = c, fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
+        modifier = Modifier.dashedBorder(c, 6.dp).padding(horizontal = 6.dp, vertical = 1.dp))
+}
+
+private fun Modifier.dashedBorder(color: Color, radius: androidx.compose.ui.unit.Dp) = drawBehind {
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx(),
+        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+    drawRoundRect(color, style = stroke, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx()))
+}
+
+/** Board 40a-1: one tap picks and saves; the checkbox also files later entries with this name the same way. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun CategorySheet(c: AppContainer, e: LedgerEntryEntity, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val cfg by c.features.ledger.collectAsState(initial = LedgerConfig())
+    var always by remember { mutableStateOf(true) }
+    var adding by remember { mutableStateOf(false) }
+    fun pick(cat: String) = scope.launch { c.ledger.setCategory(e.id, cat, always && e.name.isNotBlank()); onDone() }
+    ModalBottomSheet(onDismissRequest = onDone, containerColor = Molly.Surface) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("改分類", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                cfg.categories.forEach { name ->
+                    val (bg, fg) = LedgerColors.category(name)
+                    val sel = name == e.category
+                    Box(Modifier.height(34.dp).clip(RoundedCornerShape(9.dp)).background(bg)
+                        .border(2.dp, if (sel) Molly.Text else Color.Transparent, RoundedCornerShape(9.dp))
+                        .clickable { pick(name) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Text(name, color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+                Box(Modifier.height(34.dp).clip(RoundedCornerShape(9.dp)).dashedBorder(LedgerColors.Muted, 9.dp)
+                    .clickable { adding = true }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                    Text("＋ 新分類", color = Molly.TextDim, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+            if (e.name.isNotBlank()) {
+                HorizontalDivider(color = LedgerColors.Line)
+                Row(Modifier.fillMaxWidth().clickable { always = !always }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.material3.Checkbox(always, { always = it }, modifier = Modifier.size(24.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("以後「${e.name}」都分到這個分類", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("之前同名但未分類的也會一併分好", color = LedgerColors.Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+            Text("點一下就改好，不用按儲存。", color = LedgerColors.Muted, fontSize = 12.sp)
+        }
+    }
+    if (adding) {
+        var t by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { adding = false }, title = { Text("新分類") },
+            text = { OutlinedTextField(t, { t = it }, singleLine = true, placeholder = { Text("例如 寵物") }) },
+            confirmButton = { TextButton(enabled = t.isNotBlank(), onClick = {
+                val n = t.trim(); adding = false
+                scope.launch { c.features.updateLedger { it.copy(categories = (it.categories + n).distinct()) }; pick(n) }
+            }) { Text("加入並選用") } },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("取消") } })
     }
 }
 

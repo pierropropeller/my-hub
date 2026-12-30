@@ -30,6 +30,9 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE postedAt >= :from AND postedAt < :to ORDER BY postedAt DESC, id DESC")
     fun observeRange(from: Long, to: Long): Flow<List<NotificationEntity>>
 
+    @Query("SELECT packageName, MAX(appLabel) AS appLabel, COUNT(*) AS count FROM notifications WHERE postedAt >= :from GROUP BY packageName ORDER BY count DESC")
+    suspend fun appCounts(from: Long): List<AppCount>
+
     @Query("SELECT categoryId, COUNT(*) AS count FROM notifications WHERE postedAt >= :from AND postedAt < :to GROUP BY categoryId")
     fun observeCategoryCounts(from: Long, to: Long): Flow<List<CategoryCount>>
 

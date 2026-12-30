@@ -108,7 +108,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("時間線", fontWeight = FontWeight.SemiBold) },
+            title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.TIMELINE) },
             actions = {
                 IconButton(onClick = vm::toggleMonth) { Icon(Icons.Outlined.CalendarMonth, "月曆") }
                 IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Tune, "時間線設定") }
@@ -139,8 +139,9 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
 
         WeekStrip(s.date, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onVisible = vm::stripVisible) { d, sel ->
             val st = s.weekSteps[d]
+            val top = app.mollyhub.ui.common.isWeekMax(s.weekSteps, d)
             Text(st?.let(::kSteps) ?: " ", fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                color = if (sel) Molly.PinkText else Molly.Muted)
+                color = if (top) app.mollyhub.ui.common.StripColors.green() else if (sel) Molly.PinkText else Molly.Muted)
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
