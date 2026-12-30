@@ -49,6 +49,10 @@ object StatusNotification {
     }
 
     private fun build(context: Context): Notification {
+        // Usage is read in the background (at most every 5 min) and re-posts when it arrives.
+        app.mollyhub.usage.AiUsage.refresh(context)
+        val usage = app.mollyhub.usage.AiUsage.short(context)
+        val usageLines = app.mollyhub.usage.AiUsage.detail(context)
         // Running fine needs no words; only something switched on but not working is shown.
         val problems = listOfNotNull(hub?.takeIf { !hubOk }, tracker?.takeIf { !trackerOk })
         val status = problems.joinToString(" · ").ifEmpty { null }
@@ -60,16 +64,34 @@ object StatusNotification {
             .setOnlyAlertOnce(true)
         val q = quote
         val walk = steps
+        /** Main text + a blank line + the usage lines, with 100% in red. */
+        fun big(main: String): CharSequence {
+            if (usageLines == null) return main
+            val text = "$main\n\n$usageLines"
+            val sp = android.text.SpannableString(text)
+            Regex("100%").findAll(text).forEach {
+                sp.setSpan(android.text.style.ForegroundColorSpan(0xFFE5534B.toInt()), it.range.first, it.range.last + 1, 0)
+            }
+            return sp
+        }
         if (walk != null) {
-            b.setContentTitle(walk).setContentText(status ?: "走路中")
+            val main = status ?: "走路中"
+            b.setContentTitle(walk).setContentText(main).setSubText(usage).setStyle(Notification.BigTextStyle().bigText(big(main)))
         } else if (q == null) {
-            b.setContentTitle("MollyHub")
-            if (status != null) b.setContentText(status).setStyle(Notification.BigTextStyle().bigText(problems.joinToString("\n")))
+            b.setContentTitle("MollyHub").setSubText(usage)
+            val main = problems.joinToString("\n")
+            if (status != null) b.setContentText(status)
+            else if (usage != null) b.setContentText(usageLines?.lineSequence()?.firstOrNull())
+            if (status != null || usageLines != null) b.setStyle(Notification.BigTextStyle().bigText(if (status != null) big(main) else usageLines))
         } else {
             val next = PendingIntent.getBroadcast(context, 1, Intent(context, app.mollyhub.quotes.QuoteReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
-            b.setContentText(q).setSubText(status)
-                .setStyle(Notification.BigTextStyle().bigText(q))
+            b.setContentText(q).setSubText(listOfNotNull(usage, status).joinToString(" · ").ifEmpty { null })
+                .setStyle(Notification.BigTextStyle().bigText(big(q)))
                 .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "換一句", next).build())
+        }
+        if (usage != null) {
+            val reload = PendingIntent.getBroadcast(context, 2, Intent(context, app.mollyhub.usage.UsageRefreshReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "刷新用量", reload).build())
         }
         return b.build()
     }

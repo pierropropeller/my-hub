@@ -1,121 +1,141 @@
 package app.mollyhub.checkin
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.location.Location
+import android.content.Context
 import android.util.Base64
 import app.mollyhub.mcp.Tool
 import app.mollyhub.mcp.ToolResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 
+/** MCP tools for 打卡點: Claude adds places 老大 wants to visit, with reference pictures by URL. */
 class CheckinTools(
-    private val store: CheckinStore,
-    private val here: suspend () -> Pair<Double, Double>?,
+    private val context: Context,
+    private val repo: CheckinRepository,
     private val t: (Long) -> String,
     private val schema: (Array<out Pair<String, JSONObject>>, List<String>) -> JSONObject,
 ) {
-    private fun prop(type: String, d: String) = JSONObject().put("type", type).put("description", d)
-    private fun strings(d: String) = JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", d)
+    private fun str(desc: String) = JSONObject().put("type", "string").put("description", desc)
+    private fun num(desc: String) = JSONObject().put("type", "number").put("description", desc)
+    private fun bool(desc: String) = JSONObject().put("type", "boolean").put("description", desc)
+    private fun strs(desc: String) = JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", desc)
 
-    private fun names(o: JSONObject, k: String) = o.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
-    private fun done(o: JSONObject) = o.has("checkedAt") && !o.isNull("checkedAt")
+    private fun JSONObject.strings(k: String): List<String> = optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } }
+        ?: optString(k).split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
 
-    private fun json(o: JSONObject, at: Pair<Double, Double>?): JSONObject {
-        val d = at?.let { val r = FloatArray(1); Location.distanceBetween(it.first, it.second, o.getDouble("lat"), o.getDouble("lng"), r); r[0].toInt() }
-        val out = JSONObject().put("id", o.getLong("id")).put("name", o.getString("name")).put("lat", o.getDouble("lat")).put("lng", o.getDouble("lng"))
-            .put("address", o.opt("address") ?: JSONObject.NULL).put("note", o.optString("note")).put("tags", o.optJSONArray("tags") ?: JSONArray())
-            .put("reference_images", names(o, "refPhotos").size).put("added_by", o.optString("source"))
-            .put("added_at", t(o.optLong("addedAt"))).put("status", if (done(o)) "done" else "todo").put("distance_m", d ?: JSONObject.NULL)
-        if (done(o)) out.put("checkin", JSONObject().put("at", t(o.getLong("checkedAt"))).put("photos", names(o, "myPhotos").size)
-            .put("feel", o.opt("feel") ?: JSONObject.NULL).put("note", o.optString("checkNote")).put("distance_m", o.opt("checkDistM") ?: JSONObject.NULL))
-        return out
+    private fun spotJson(s: CheckinSpot) = JSONObject().put("id", s.id).put("name", s.name).put("lat", s.lat).put("lng", s.lng)
+        .put("address", s.address ?: JSONObject.NULL).put("note", s.note).put("tags", JSONArray(s.tags))
+        .put("reference_images", s.refPhotos.size).put("added_by", s.source).put("added_at", t(s.addedAt))
+        .put("status", if (s.done) "done" else "todo")
+        .put("distance_m", repo.distanceNow(s) ?: JSONObject.NULL)
+        .apply {
+            if (s.done) put("checkin", JSONObject().put("at", t(s.checkedAt!!)).put("photos", s.myPhotos.size)
+                .put("feel", s.feel ?: JSONObject.NULL).put("note", s.checkNote).put("distance_m", s.checkDistM ?: JSONObject.NULL))
+        }
+
+    private suspend fun geocode(q: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            android.location.Geocoder(context).getFromLocationName(q, 1)?.firstOrNull()?.let { it.latitude to it.longitude }
+        }.getOrNull()
     }
 
-    private fun image(name: String): JSONObject? {
-        val bmp = BitmapFactory.decodeFile(store.photo(name).path, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return null
-        val out = java.io.ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 70, out)
-        return JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+    private suspend fun reverse(lat: Double, lng: Double): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            android.location.Geocoder(context).getFromLocation(lat, lng, 1)?.firstOrNull()?.getAddressLine(0)
+        }.getOrNull()
     }
 
-    /** Reads lat/lng, or geocodes the address. Null when neither works. */
-    private suspend fun place(a: JSONObject): Pair<Double, Double>? {
-        val p = if (a.has("lat") && a.has("lng")) a.optDouble("lat") to a.optDouble("lng")
-        else a.optString("address").takeIf { it.isNotBlank() }?.let { store.geocode(it) }
-        return p?.takeIf { it.first in -90.0..90.0 && it.second in -180.0..180.0 }
-    }
-
-    private val common = arrayOf(
-        "lat" to prop("number", "緯度（WGS84）"), "lng" to prop("number", "經度"),
-        "address" to prop("string", "地址；沒有 lat/lng 時用來找座標"), "note" to prop("string", "備註"), "tags" to strings("標籤（整組換）"),
-    )
+    private fun thumb(f: java.io.File, max: Int = 768): JSONObject? = runCatching {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.path, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= max) sample *= 2
+        val bm = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val bytes = ByteArrayOutputStream().also { bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
+        JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
+    }.getOrNull()
 
     val tools = listOf(
-        Tool("checkin_add", "Add a check-in spot (打卡點)", "在老大的時間線地圖加一個打卡點（想去的地方）。最好給 lat/lng；image_urls 是參考圖網址（最多 6 張）。",
-            schema(arrayOf("name" to prop("string", "名稱"), *common, "image_urls" to strings("參考圖網址")), listOf("name"))) { a ->
-            val name = a.optString("name").trim()
-            if (name.isEmpty()) return@Tool ToolResult.error("name 不可以空白")
-            val p = place(a) ?: return@Tool ToolResult.error("找不到座標，請給 lat/lng")
-            val photos = names(a, "image_urls").take(6).mapNotNull { store.download(it) }
-            val row = store.edit { list ->
-                val now = System.currentTimeMillis()
-                var id = now
-                while (list.any { it.getLong("id") == id }) id++
-                JSONObject().put("id", id).put("name", name).put("lat", p.first).put("lng", p.second)
-                    .put("address", a.optString("address").takeIf { it.isNotBlank() } ?: JSONObject.NULL).put("note", a.optString("note"))
-                    .put("tags", a.optJSONArray("tags") ?: JSONArray()).put("refPhotos", JSONArray(photos)).put("source", "claude")
-                    .put("addedAt", now).put("alert", true).put("checkedAt", JSONObject.NULL).put("myPhotos", JSONArray())
-                    .put("feel", JSONObject.NULL).put("checkNote", "").put("checkDistM", JSONObject.NULL).put("alertDay", JSONObject.NULL)
-                    .also { list.add(it) }
+        Tool("checkin_add", "Add a check-in spot (打卡點)",
+            "在老大的時間線地圖加一個打卡點（想去的地方）。最好給 lat/lng（WGS84）；只給 address 會用手機的地理編碼，店名未必找得到。" +
+                "image_urls：參考圖的網址（網上找到的圖、推文圖片等），手機會下載存起來；聊天裏的圖片傳不過來。note 是備註（老大之後也可以自己改）。" +
+                "走到附近（預設 200 m）手機會提醒，老大可以拍照或直接打卡。",
+            schema(arrayOf(
+                "name" to str("名稱，例如店名"),
+                "lat" to num("緯度"), "lng" to num("經度"),
+                "address" to str("地址；沒有 lat/lng 時用來找座標"),
+                "note" to str("備註：為甚麼去、推介甚麼、幾點去最好"),
+                "tags" to strs("標籤，例如 咖啡、景點"),
+                "image_urls" to strs("參考圖網址（最多 6 張）"),
+            ), listOf("name"))) { a ->
+            val name = a.optString("name").trim().ifEmpty { return@Tool ToolResult.error("要有 name") }
+            val address = a.optString("address").trim().ifEmpty { null }
+            var lat = a.optDouble("lat", Double.NaN); var lng = a.optDouble("lng", Double.NaN)
+            if (lat.isNaN() || lng.isNaN()) {
+                val q = address ?: name
+                val p = geocode(q) ?: return@Tool ToolResult.error("找不到「$q」的座標，請給 lat/lng")
+                lat = p.first; lng = p.second
             }
-            ToolResult.json(JSONObject().put("saved", json(row, here())))
+            if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return@Tool ToolResult.error("座標不對")
+            val urls = a.strings("image_urls").take(6)
+            val photos = urls.mapNotNull { repo.downloadPhoto(it) }
+            val s = repo.add(CheckinSpot(id = 0, name = name, lat = lat, lng = lng, address = address ?: reverse(lat, lng),
+                note = a.optString("note").trim(), tags = a.strings("tags"), refPhotos = photos, source = "claude"))
+            ToolResult.json(JSONObject().put("ok", true).put("spot", spotJson(s))
+                .put("images_saved", photos.size).put("images_failed", urls.size - photos.size))
         },
-        Tool("checkin_list", "List check-in spots", "打卡點列表。status = all（預設）、todo、done。",
-            schema(arrayOf("status" to prop("string", "all、todo、done"), "query" to prop("string", "名稱、備註、標籤包含的字")), emptyList())) { a ->
+        Tool("checkin_list", "List check-in spots",
+            "打卡點列表：未打卡（todo）／已打卡（done，附打卡時間、相片數、現場感覺 正／普通／伏、備註）。distance_m = 老大現在離那裏多遠（有定位時）。",
+            schema(arrayOf("status" to str("all（預設）、todo、done"), "query" to str("名稱、備註、標籤包含的字")), emptyList())) { a ->
             val st = a.optString("status").ifBlank { "all" }
-            val q = a.optString("query")
-            val at = here()
-            val rows = store.all().filter { st == "all" || (st == "done") == done(it) }
-                .filter { o -> q.isBlank() || (listOf(o.optString("name"), o.optString("note")) + names(o, "tags")).any { it.contains(q, true) } }
-            ToolResult.json(JSONObject().put("count", rows.size).put("spots", JSONArray().apply { rows.forEach { put(json(it, at)) } }))
+            val q = a.optString("query").trim()
+            val list = repo.spots.value
+                .filter { when (st) { "todo" -> !it.done; "done" -> it.done; else -> true } }
+                .filter { q.isEmpty() || it.name.contains(q, true) || it.note.contains(q, true) || it.tags.any { g -> g.contains(q, true) } }
+                .sortedByDescending { it.checkedAt ?: it.addedAt }
+            ToolResult.json(JSONObject().put("count", list.size).put("spots", JSONArray().apply { list.forEach { put(spotJson(it)) } }))
         },
-        Tool("checkin_get", "Get one check-in spot with pictures", "一個打卡點的資料，連參考圖和打卡相片。",
-            schema(arrayOf("id" to prop("integer", "打卡點 id"), "images" to prop("boolean", "要不要附圖片，預設 true")), listOf("id"))) { a ->
-            val o = store.all().firstOrNull { it.getLong("id") == a.getLong("id") } ?: return@Tool ToolResult.error("沒有這個打卡點")
-            val data = json(o, here())
-            val content = JSONArray().put(JSONObject().put("type", "text").put("text", data.toString()))
-            if (a.optBoolean("images", true)) (names(o, "refPhotos") + names(o, "myPhotos")).take(8).forEach { n -> image(n)?.let { content.put(it) } }
+        Tool("checkin_get", "Get one check-in spot with pictures",
+            "一個打卡點的資料，連圖片：參考圖和老大打卡時拍的相片（縮小）。",
+            schema(arrayOf("id" to num("打卡點 id"), "images" to bool("要不要附圖片，預設 true")), listOf("id"))) { a ->
+            val s = repo.get(a.optLong("id")) ?: return@Tool ToolResult.error("找不到這個打卡點")
+            val content = JSONArray().put(JSONObject().put("type", "text").put("text", spotJson(s).toString()))
+            if (a.optBoolean("images", true)) withContext(Dispatchers.IO) {
+                s.refPhotos.take(4).forEach { f -> thumb(repo.file(f))?.let { content.put(JSONObject().put("type", "text").put("text", "參考圖")); content.put(it) } }
+                s.myPhotos.take(4).forEach { f -> thumb(repo.file(f))?.let { content.put(JSONObject().put("type", "text").put("text", "老大拍的")); content.put(it) } }
+            }
             ToolResult(content)
         },
-        Tool("checkin_update", "Edit a check-in spot", "改打卡點；add_image_urls 再加參考圖，clear_images 清走舊參考圖。不會改打卡記錄。",
-            schema(arrayOf("id" to prop("integer", "打卡點 id"), "name" to prop("string", "新名稱"), *common,
-                "add_image_urls" to strings("再加參考圖網址"), "clear_images" to prop("boolean", "先清走舊參考圖")), listOf("id"))) { a ->
-            val id = a.getLong("id")
-            if (store.all().none { it.getLong("id") == id }) return@Tool ToolResult.error("沒有這個打卡點")
-            val p = if (a.has("lat") || a.has("lng") || a.has("address")) place(a) else null
-            if ((a.has("lat") || a.has("lng")) && p == null) return@Tool ToolResult.error("lat/lng 要一齊給，而且要有效")
-            val added = names(a, "add_image_urls").take(6).mapNotNull { store.download(it) }
-            val cleared = mutableListOf<String>()
-            val row = store.edit { list ->
-                list.firstOrNull { it.getLong("id") == id }?.also { o ->
-                    listOf("name", "note", "address").forEach { k -> if (a.has(k) && (k != "name" || a.getString(k).isNotBlank())) o.put(k, a.getString(k)) }
-                    if (a.has("tags")) o.put("tags", a.getJSONArray("tags"))
-                    p?.let { o.put("lat", it.first).put("lng", it.second) }
-                    var refs = names(o, "refPhotos")
-                    if (a.optBoolean("clear_images")) { cleared += refs; refs = emptyList() }
-                    o.put("refPhotos", JSONArray(refs + added))
-                }
-            } ?: return@Tool ToolResult.error("沒有這個打卡點")
-            cleared.forEach { store.photo(it).delete() }
-            ToolResult.json(JSONObject().put("saved", json(row, here())))
+        Tool("checkin_update", "Edit a check-in spot",
+            "改打卡點：名稱、座標、地址、備註、標籤（整組換）、加參考圖（add_image_urls）、clear_images 清走舊參考圖。不會改打卡記錄。",
+            schema(arrayOf(
+                "id" to num("打卡點 id"), "name" to str("新名稱"), "lat" to num("緯度"), "lng" to num("經度"),
+                "address" to str("地址"), "note" to str("備註（整段換）"), "tags" to strs("標籤（整組換）"),
+                "add_image_urls" to strs("再加參考圖網址"), "clear_images" to bool("先清走舊參考圖"),
+            ), listOf("id"))) { a ->
+            val id = a.optLong("id")
+            repo.get(id) ?: return@Tool ToolResult.error("找不到這個打卡點")
+            val added = a.strings("add_image_urls").take(6).mapNotNull { repo.downloadPhoto(it) }
+            val s = repo.update(id) { s ->
+                var n = s
+                a.optString("name").trim().takeIf { it.isNotEmpty() }?.let { n = n.copy(name = it) }
+                if (a.has("lat") && a.has("lng")) n = n.copy(lat = a.getDouble("lat"), lng = a.getDouble("lng"))
+                if (a.has("address")) n = n.copy(address = a.optString("address").trim().ifEmpty { null })
+                if (a.has("note")) n = n.copy(note = a.optString("note").trim())
+                if (a.has("tags")) n = n.copy(tags = a.strings("tags"))
+                n.copy(refPhotos = (if (a.optBoolean("clear_images")) emptyList() else n.refPhotos) + added)
+            }!!
+            ToolResult.json(JSONObject().put("ok", true).put("spot", spotJson(s)))
         },
-        Tool("checkin_delete", "Delete check-in spots", "刪走打卡點（連參考圖和老大的相片）。老大叫你刪才刪。",
-            schema(arrayOf("ids" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "integer")).put("description", "打卡點 id")), listOf("ids"))) { a ->
-            val ids = a.getJSONArray("ids").let { j -> List(j.length()) { j.getLong(it) } }.toSet()
-            val gone = store.edit { list -> list.filter { it.getLong("id") in ids }.also { list.removeAll(it) } }
-            gone.forEach { o -> (names(o, "refPhotos") + names(o, "myPhotos")).forEach { store.photo(it).delete() } }
-            ToolResult.json(JSONObject().put("deleted", gone.size))
+        Tool("checkin_delete", "Delete check-in spots",
+            "刪走打卡點（連參考圖和老大的相片）。老大叫你刪才刪。",
+            schema(arrayOf("ids" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "number")).put("description", "打卡點 id")), listOf("ids"))) { a ->
+            val ids = a.optJSONArray("ids")?.let { arr -> (0 until arr.length()).map { arr.getLong(it) } } ?: listOf(a.optLong("ids"))
+            ToolResult.json(JSONObject().put("ok", true).put("deleted", repo.delete(ids.toSet())))
         },
     )
 }

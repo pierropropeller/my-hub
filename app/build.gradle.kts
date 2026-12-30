@@ -18,7 +18,7 @@ android {
         applicationId = "io.molly.hub"
         minSdk = 31
         targetSdk = 36
-        versionCode = 66
+        versionCode = 99
         versionName = "0.26"
         // The phone is arm64; skipping other ABIs keeps the APK (and the bundled cloudflared) small.
         ndk { abiFilters += "arm64-v8a" }
@@ -49,9 +49,6 @@ android {
 
     buildTypes {
         debug {
-            // Installs next to the real app, so a restore build can be tried without touching its data.
-            applicationIdSuffix = ".test"
-            versionNameSuffix = "-test"
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
