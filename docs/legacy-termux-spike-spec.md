@@ -13,6 +13,7 @@
 |---|---|---|
 | 0.1 | 2026-07-21 | 初稿。三層架構（Pixel → 樹莓派 Hub → MCP） |
 | 0.2 | 2026-07-21 | **手機本身就係 Hub**，取消樹莓派。§6.2 黑名單收窄。新增 §7.1 Android 背景存活。§9 開放問題已由 Molly 回答 |
+| 0.3 | 2026-12-30 | Repo 改為公開：因為 Molly 冇錢了，只能開源。原本「Repo 一律 private」不再適用 |
 
 ---
 
@@ -203,7 +204,7 @@ Claude **冇任何**改變裝置狀態嘅能力 —— 只讀。
 
 - MCP server 必須要 bearer token 先答，**唔可以裸奔**。Tunnel URL 一旦洩漏等於全世界睇到你部電話
 - Token 存喺 Android Keystore，**唔准明文放喺 Tasker 變數或 repo**
-- Repo 一律 private
+- Repo 改為公開：因為 Molly 冇錢了，只能開源（2026-12-30）。原本寫「Repo 一律 private」
 - 建議用 named tunnel（固定 domain + Cloudflare Access），唔好用 quick tunnel（URL 每次重啟都變，而且完全公開）
 
 ### 6.6 位置
@@ -261,7 +262,7 @@ Quick Settings tile 一㩒 → 立即 `off`。**唔使開 app、唔使確認。*
 | 2 | App denylist / allowlist | 唔需要複雜清單。銀行類已有 FLAG_SECURE 自動黑屏；其餘由 GUI 自行調節 |
 | 3 | Session 提示 | 唔需要成本提示。要嘅係 GUI 睇到所有已緩存圖片 + 一鍵清除 |
 | 4 | P3 接邊啲 source | 押後。Digital Vault 未成形，暫不規劃 |
-| 5 | 邊個實作 | **交程生**（Claude Code）。開新 private GitHub repo |
+| 5 | 邊個實作 | **交程生**（Claude Code）。開新 private GitHub repo。2026-12-30 改為公開：因為 Molly 冇錢了，只能開源 |
 
 ---
 
