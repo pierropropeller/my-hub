@@ -11,3 +11,4 @@
 - 第 4 批：food_log_save 已寫（手機先存再推 Notion；按時間推算餐別嘅時段係自己定嘅），未 compile
 - 第 5 批：週期紀錄 + period_status/list/save/delete 已寫（prefs "period"，格式同 0.25.9）。未做：UI、中段窗、由 Notion 拉返；Notion 頁 title 用 start 日期係自己定。未 compile
 - 第 6 批：打卡點儲存（files/checkin/spots.json）+ checkin_add/list/get/update/delete 已寫。未做：地圖上嘅打卡點、走近提醒、拍照打卡、直接打卡。未 compile
+- 第 7 批（部分）：定時清除嘅「離開 Wi-Fi」條件已寫（每 5 分鐘掃）。未做：設定 UI、通知詳情勾選、MollyHub 自己嘅地點提醒／提醒管理頁。未 compile
