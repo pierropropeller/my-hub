@@ -1,5 +1,6 @@
 package app.mollyhub.wish
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -34,7 +35,14 @@ data class WishEntity(
     val ledgerEntryId: Long? = null,
     /** me | mcp */
     val source: String = "me",
+    @ColumnInfo(defaultValue = "''") val categories: String = "",
+    val pulledAt: Long? = null,
+    val notionPageId: String? = null,
+    @ColumnInfo(defaultValue = "0") val notionSyncedAt: Long = 0,
 ) {
+    val categoryList: List<String> get() = categories.split('\n').filter { it.isNotBlank() }
+    /** 拔草: no longer wanted (buying it wins over this). */
+    val pulled: Boolean get() = pulledAt != null && boughtAt == null
     val photoList: List<String> get() = photos.split('\n').filter { it.isNotBlank() }
     val bought: Boolean get() = boughtAt != null
 }
