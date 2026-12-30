@@ -141,12 +141,113 @@ private class TrackOverlay(private val context: Context, private val segs: List<
     }
 }
 
+
+/** A 打卡點 on the map: square photo pin, pink border when nearby, green ✓ once checked in. */
+data class MapPin(val id: Long, val lat: Double, val lng: Double, val done: Boolean, val near: Boolean, val photo: File?)
+
+/** Square photo pins; pins that would overlap stack into one with a "+N" count (tap zooms in). */
+private class PinsOverlay(private val context: Context, private val pins: List<MapPin>, private val sizeDp: Int, private val onPin: ((Long) -> Unit)?) : Overlay() {
+    private val d = context.resources.displayMetrics.density
+    private val size = sizeDp * d
+    private val border = (if (sizeDp <= 28) 2f else 2.5f) * d
+    private val radius = maxOf(5f, sizeDp * 0.2f) * d
+    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(3 * d, 0f, d, 0x55000000) }
+    private val pinkP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK_LIGHT; setShadowLayer(3 * d, 0f, d, 0x55000000) }
+    private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFD9E8.toInt() }
+    private val green = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E7B4A.toInt() }
+    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 1.8f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK_LIGHT; alpha = 40 }
+    private val haloRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PINK_LIGHT; alpha = 110; style = Paint.Style.STROKE; strokeWidth = 1.5f * d }
+    private val countBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4A0F2C.toInt() }
+    private val countText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 11 * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
+    private val bitmaps = HashMap<String, android.graphics.Bitmap?>()
+    private class Drawn(val pin: MapPin, val x: Float, val y: Float, val members: List<MapPin>)
+    private var drawn: List<Drawn> = emptyList()
+
+    private fun bitmap(f: File): android.graphics.Bitmap? = bitmaps.getOrPut(f.path) {
+        runCatching {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(f.path, o)
+            var sample = 1
+            while (minOf(o.outWidth, o.outHeight) / (sample * 2) >= 168) sample *= 2
+            android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull()
+    }
+
+    override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
+        if (shadow) return
+        val pt = Point()
+        // Nearby first, then not-done, so they win the top of a stack.
+        val placed = mutableListOf<Drawn>()
+        pins.sortedWith(compareBy({ !it.near }, { it.done })).forEach { p ->
+            mv.projection.toPixels(GeoPoint(p.lat, p.lng), pt)
+            val hit = placed.indexOfFirst { kotlin.math.abs(it.x - pt.x) < size * 0.8f && kotlin.math.abs(it.y - pt.y) < size * 0.8f }
+            if (hit >= 0) placed[hit] = Drawn(placed[hit].pin, placed[hit].x, placed[hit].y, placed[hit].members + p)
+            else placed += Drawn(p, pt.x.toFloat(), pt.y.toFloat(), listOf(p))
+        }
+        drawn = placed
+        placed.asReversed().forEach { dr -> drawPin(c, dr) }
+    }
+
+    private fun drawPin(c: Canvas, dr: Drawn) {
+        val p = dr.pin; val x = dr.x; val y = dr.y
+        if (p.near) { c.drawCircle(x, y, 22 * d, halo); c.drawCircle(x, y, 22 * d, haloRing) }
+        c.drawCircle(x, y, 3 * d, if (p.done) green else pinkP)
+        val frame = if (p.near) pinkP else white
+        val bw = if (p.near) border + 0.5f * d else border
+        val bottom = y - 9 * d
+        val box = RectF(x - size / 2 - bw, bottom - size - 2 * bw, x + size / 2 + bw, bottom)
+        // pointer
+        val tri = android.graphics.Path().apply { moveTo(x - 6 * d, bottom - 1); lineTo(x + 6 * d, bottom - 1); lineTo(x, bottom + 7 * d); close() }
+        c.drawPath(tri, frame)
+        c.drawRoundRect(box, radius + bw, radius + bw, frame)
+        val inner = RectF(box.left + bw, box.top + bw, box.right - bw, box.bottom - bw)
+        val bm = p.photo?.let(::bitmap)
+        c.save()
+        c.clipPath(android.graphics.Path().apply { addRoundRect(inner, radius, radius, android.graphics.Path.Direction.CW) })
+        if (bm != null) {
+            // centre-crop
+            val s = maxOf(inner.width() / bm.width, inner.height() / bm.height)
+            val w = bm.width * s; val h = bm.height * s
+            c.drawBitmap(bm, null, RectF(inner.centerX() - w / 2, inner.centerY() - h / 2, inner.centerX() + w / 2, inner.centerY() + h / 2), null)
+            if (p.done) c.drawColor(0x22FFFFFF)
+        } else c.drawRect(inner, placeholder)
+        c.restore()
+        if (p.done) {
+            val r = 8 * d; val cx = box.right - 1 * d; val cy = box.top + 1 * d
+            c.drawCircle(cx, cy, r + 1.5f * d, white); c.drawCircle(cx, cy, r, green)
+            c.drawPath(android.graphics.Path().apply { moveTo(cx - 3.5f * d, cy); lineTo(cx - 1 * d, cy + 2.6f * d); lineTo(cx + 3.8f * d, cy - 2.6f * d) }, tick)
+        }
+        if (dr.members.size > 1) {
+            val label = "+${dr.members.size - 1}"
+            val w = maxOf(20 * d, countText.measureText(label) + 10 * d)
+            val r = RectF(box.left - 6 * d, box.top - 6 * d, box.left - 6 * d + w, box.top + 12 * d)
+            c.drawRoundRect(r, 9 * d, 9 * d, countBg)
+            c.drawText(label, r.centerX(), r.centerY() + 4 * d, countText)
+        }
+    }
+
+    override fun onSingleTapConfirmed(e: MotionEvent, mv: MapView): Boolean {
+        val tap = onPin ?: return false
+        val hit = drawn.firstOrNull { dr ->
+            e.x in (dr.x - size / 2 - 8 * d)..(dr.x + size / 2 + 8 * d) && e.y in (dr.y - size - 20 * d)..(dr.y + 6 * d)
+        } ?: return false
+        if (dr_isStack(hit)) {
+            mv.controller.animateTo(GeoPoint(hit.pin.lat, hit.pin.lng), (mv.zoomLevelDouble + 2).coerceAtMost(19.0), 350L)
+        } else tap(hit.pin.id)
+        return true
+    }
+    private fun dr_isStack(dr: Drawn) = dr.members.size > 1
+}
+
 private class MapState {
     var style: app.mollyhub.data.TrackStyle? = null
     var light: Boolean? = null
     var loc: DayLocation? = null
     var highlight: DayAnalysis.P? = null
     var framed: Any? = null
+    var pins: List<MapPin>? = null
+    var pinDp: Int = 0
 }
 
 /**
@@ -161,6 +262,9 @@ fun DayMap(
     labels: Boolean = false,
     highlight: DayAnalysis.P? = null,
     paddingDp: Float = 28f,
+    pins: List<MapPin> = emptyList(),
+    pinDp: Int = 40,
+    onPin: ((Long) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val map = remember {
@@ -190,8 +294,10 @@ fun DayMap(
     val style by features.trackStyle.collectAsState(initial = app.mollyhub.data.TrackStyle())
     Box(modifier) {
         AndroidView({ map }, Modifier.fillMaxSize(), update = { mv ->
-            if (state.loc === loc && state.highlight == highlight && state.style == style && state.light == lightMap) return@AndroidView
-            state.style = style; state.light = lightMap
+            if (state.loc === loc && state.highlight == highlight && state.style == style && state.light == lightMap && state.pins == pins && state.pinDp == pinDp) return@AndroidView
+            // Only the 打卡點 changed (a new fix, a check-in): redraw without moving the map.
+            val onlyPins = state.loc === loc && state.highlight == highlight && state.style == style && state.light == lightMap && state.framed != null
+            state.style = style; state.light = lightMap; state.pins = pins; state.pinDp = pinDp
             // The banner re-frames as new fixes come in; the full map only when the day changes, so panning sticks.
             val dayKey: Any? = if (interactive) loc.day.realPoints.firstOrNull()?.at else loc.day.realPoints.firstOrNull()?.at to loc.day.realPoints.size
             val sameDay = state.framed == dayKey
@@ -209,13 +315,16 @@ fun DayMap(
                 }
             }
             mv.overlays += DotsOverlay(ctx, loc.stays.map { it.stay to it.name }, labels, highlight, lightMap)
+            if (pins.isNotEmpty()) mv.overlays += PinsOverlay(ctx, pins, pinDp, onPin)
 
             // Frame the day once per day; while scrubbing keep the user's zoom.
-            if (!sameDay || highlight == null) {
+            if (!onlyPins && (!sameDay || highlight == null)) {
                 state.framed = dayKey
                 // Every place dot counts too, so a day across the border (Shenzhen + HK) shows all of it.
-                val pts = loc.day.realPoints.map { GeoPoint(it.lat, it.lng) } + loc.stays.map { GeoPoint(it.stay.lat, it.stay.lng) } +
+                val track = loc.day.realPoints.map { GeoPoint(it.lat, it.lng) } + loc.stays.map { GeoPoint(it.stay.lat, it.stay.lng) } +
                     (if (loc.settings.showMock) loc.day.mockSegments.flatten().map { GeoPoint(it.lat, it.lng) } else emptyList())
+                // A day with no track (only 打卡點 to show) frames the pins instead.
+                val pts = track.ifEmpty { if (interactive) pins.map { GeoPoint(it.lat, it.lng) } else emptyList() }
                 val frame = {
                     when {
                         pts.isEmpty() -> Unit

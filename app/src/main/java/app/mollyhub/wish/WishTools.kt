@@ -23,18 +23,13 @@ class WishTools(
         .put("link", w.link ?: JSONObject.NULL).put("love", w.love).put("love_label", WishLove.label(w.love))
         .put("photos", w.photoList.size).put("added", t(w.createdAt))
         .put("days_wanted", ((System.currentTimeMillis() - w.createdAt) / 86_400_000L))
+        .put("status", if (w.bought) "bought" else if (w.pulled) "pulled" else "want")
         .put("bought", w.bought).put("bought_at", w.boughtAt?.let(t) ?: JSONObject.NULL)
+        .put("pulled_at", (if (w.pulled) w.pulledAt else null)?.let(t) ?: JSONObject.NULL)
         .put("ledger_entry_id", w.ledgerEntryId ?: JSONObject.NULL).put("source", w.source)
-        .put("status", status(w)).put("categories", JSONArray(w.categoryList))
-
-    private fun status(w: WishEntity) = if (w.bought) "bought" else if (w.pulled) "pulled" else "want"
-
-    private fun categoryText(a: JSONObject): String = a.optJSONArray("categories")?.let { arr ->
-        (0 until arr.length()).map { arr.optString(it).replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
-    }.orEmpty()
+        .put("categories", JSONArray(w.categoryList))
 
     private val fields = arrayOf(
-        "categories" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "分類，可以多個；會整組取代"),
         "note" to str("備註"),
         "price" to num("大約價錢（數字）"),
         "currency" to str("HKD（預設）、CNY、JPY、TWD、USD、EUR、GBP、KRW、THB、MOP、SGD"),
@@ -47,7 +42,7 @@ class WishTools(
             "老大的物慾清單：想要但不急的東西（不是流水賬，不計入支出）。status=want（預設）/bought（已入手）/pulled（已拔草＝不想要了）/all。love 0–100 = 想要程度。",
             schema(arrayOf("status" to str("want | bought | pulled | all，預設 want")), emptyList())) { a ->
             val st = a.optString("status").ifBlank { "want" }
-            val list = repo.dao.all().filter { st == "all" || status(it) == st }
+            val list = repo.dao.all().filter { when (st) { "all" -> true; "bought" -> it.bought; "pulled" -> it.pulled; else -> it.wanted } }
             ToolResult.json(JSONObject().put("count", list.size)
                 .put("approx_total_hkd", Math.round(list.sumOf { WishMoney.hkd(it.price, it.currency) ?: 0.0 }))
                 .put("wishes", JSONArray().apply { list.sortedByDescending { it.love }.forEach { put(json(it)) } }))
@@ -59,7 +54,7 @@ class WishTools(
             val w = WishEntity(
                 name = name, note = a.optString("note").ifBlank { null },
                 price = if (a.has("price")) a.optDouble("price") else null, currency = WishMoney.normalize(a.optString("currency")),
-                link = a.optString("link").ifBlank { null }, love = a.optInt("love", 50).coerceIn(0, 100), source = "mcp", categories = categoryText(a),
+                link = a.optString("link").ifBlank { null }, love = a.optInt("love", 50).coerceIn(0, 100), source = "mcp",
             )
             val id = repo.save(w)
             ToolResult.json(JSONObject().put("saved", json(repo.dao.get(id)!!)))
@@ -67,7 +62,8 @@ class WishTools(
         Tool("wish_update", "Edit a 物慾清單 item",
             "改一件物慾：只改有填的欄位。bought=true 標記入手（可填 ledger_entry_id 連到流水賬那一筆），bought=false 復原。pulled=true 拔草（不想要了），pulled=false 改回想要。",
             schema(arrayOf("id" to int("物慾 id"), "name" to str("名稱"), *fields,
-                "bought" to bool("true = 入手了，false = 改回想要"), "pulled" to bool("true = 拔草（不想要了），false = 改回想要"), "ledger_entry_id" to int("入手那一筆流水賬的 id（可省略）")), listOf("id"))) { a ->
+                "bought" to bool("true = 入手了，false = 改回想要"), "ledger_entry_id" to int("入手那一筆流水賬的 id（可省略）"),
+                "pulled" to bool("true = 拔草（不想要了），false = 改回想要")), listOf("id"))) { a ->
             var w = repo.dao.get(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這件")
             if (a.has("name")) w = w.copy(name = a.getString("name").trim().ifBlank { w.name })
             if (a.has("note")) w = w.copy(note = a.optString("note").ifBlank { null })
@@ -76,9 +72,8 @@ class WishTools(
             if (a.has("link")) w = w.copy(link = a.optString("link").ifBlank { null })
             if (a.has("love")) w = w.copy(love = a.optInt("love").coerceIn(0, 100))
             if (a.has("bought")) w = if (a.getBoolean("bought")) w.copy(boughtAt = w.boughtAt ?: System.currentTimeMillis(),
-                ledgerEntryId = if (a.has("ledger_entry_id")) a.optLong("ledger_entry_id") else w.ledgerEntryId) else w.copy(boughtAt = null, ledgerEntryId = null)
-            if (a.has("categories")) w = w.copy(categories = categoryText(a))
-            if (a.has("pulled")) w = w.copy(pulledAt = if (a.getBoolean("pulled")) w.pulledAt ?: System.currentTimeMillis() else null)
+                ledgerEntryId = if (a.has("ledger_entry_id")) a.optLong("ledger_entry_id") else w.ledgerEntryId, pulledAt = null) else w.copy(boughtAt = null, ledgerEntryId = null)
+            if (a.has("pulled")) w = if (a.getBoolean("pulled")) w.copy(pulledAt = w.pulledAt ?: System.currentTimeMillis(), boughtAt = null, ledgerEntryId = null) else w.copy(pulledAt = null)
             repo.save(w)
             ToolResult.json(JSONObject().put("saved", json(repo.dao.get(w.id)!!)))
         },

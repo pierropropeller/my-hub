@@ -96,7 +96,7 @@ fun MapBanner(loc: DayLocation?, onOpen: () -> Unit, onSetup: () -> Unit) {
         if (!cfg.enabled && loc.day.totalSteps == 0L) return
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-                .background(Molly.Surface).padding(horizontal = 14.dp, vertical = 10.dp),
+                .background(Molly.Surface).clickable(onClick = onOpen).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(if (cfg.enabled) Icons.Outlined.Place else Icons.AutoMirrored.Outlined.DirectionsWalk, null, tint = Molly.Pink, modifier = Modifier.size(18.dp))
@@ -116,7 +116,13 @@ fun MapBanner(loc: DayLocation?, onOpen: () -> Unit, onSetup: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(132.dp)
             .clip(RoundedCornerShape(20.dp)).background(Molly.MapBg),
     ) {
-        DayMap(loc, interactive = false, modifier = Modifier.fillMaxSize(), paddingDp = 22f)
+        val container = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.mollyhub.MollyHubApp).container
+        val ckSpots by container.checkins.spots.collectAsStateWithLifecycle()
+        val ckSettings by container.checkins.settings.collectAsStateWithLifecycle()
+        val ckFix by container.checkins.lastFix.collectAsStateWithLifecycle()
+        val day = loc.day.realPoints.firstOrNull()?.at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() } ?: java.time.LocalDate.now()
+        val pins = remember(ckSpots, ckSettings, ckFix, day) { app.mollyhub.ui.checkin.mapPins(container.checkins, ckSpots, ckSettings, day) }
+        DayMap(loc, interactive = false, modifier = Modifier.fillMaxSize(), paddingDp = 22f, pins = pins, pinDp = minOf(ckSettings.pinDp, 28))
         Box(Modifier.fillMaxSize().clickable(onClick = onOpen))
         Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (cfg.steps || loc.day.totalSteps > 0) Chip("%,d 步".format(loc.day.totalSteps), Molly.OnPinkContainer, Icons.AutoMirrored.Outlined.DirectionsWalk)
@@ -224,8 +230,15 @@ fun RenamePlaceDialog(current: String, onDismiss: () -> Unit, onSave: (String) -
 
 /** Full-screen map: the day's track, steps per hour with a scrubber, and the list of places. */
 @Composable
-fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
+fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val container = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.mollyhub.MollyHubApp).container
+    val ckRepo = container.checkins
+    val ckSpots by ckRepo.spots.collectAsStateWithLifecycle()
+    val ckSettings by ckRepo.settings.collectAsStateWithLifecycle()
+    val ckFix by ckRepo.lastFix.collectAsStateWithLifecycle()
+    val pins = remember(ckSpots, ckSettings, ckFix, s.date) { app.mollyhub.ui.checkin.mapPins(ckRepo, ckSpots, ckSettings, s.date) }
+    var spotsTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val loc = s.location
     var renaming by remember { mutableStateOf<NamedStay?>(null) }
     renaming?.let { st -> RenamePlaceDialog(st.place?.name ?: "", onDismiss = { renaming = null }) { n -> vm.nameStay(st.stay, n); renaming = null } }
@@ -244,7 +257,8 @@ fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
             sheet = (sheetDp - with(density) { dy.toDp() }).coerceIn(minSheet, maxSheet).value
         }
         if (loc != null) DayMap(loc, interactive = true, labels = true, highlight = highlight,
-            modifier = Modifier.fillMaxWidth().height((maxHeight - sheetDp + 28.dp).coerceAtLeast(160.dp)), paddingDp = 48f)
+            modifier = Modifier.fillMaxWidth().height((maxHeight - sheetDp + 28.dp).coerceAtLeast(160.dp)), paddingDp = 48f,
+            pins = pins, pinDp = ckSettings.pinDp, onPin = { onOpen("checkin/$it") })
         Row(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(chipBg)) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = Molly.Text) }
@@ -269,6 +283,18 @@ fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
                     .padding(top = 10.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Molly.Outline))
                 }
+                // 當日軌跡 | 打卡點 N
+                Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, Molly.ChipBorder, RoundedCornerShape(20.dp))) {
+                    listOf(false to "當日軌跡", true to "打卡點 ${ckSpots.size}").forEach { (k, label) ->
+                        val on = spotsTab == k
+                        Box(Modifier.weight(1f).fillMaxSize().background(if (on) Molly.PinkContainer else Color.Transparent).clickable { spotsTab = k },
+                            contentAlignment = Alignment.Center) {
+                            Text(label, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = if (on) Molly.OnPinkContainer else Molly.TextDim)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (spotsTab) { app.mollyhub.ui.checkin.CheckinPanel(container, onOpen); return@item }
                 if (loc == null) return@item
                 Row(Modifier.fillMaxWidth()) {
                     Big("步數", "%,d".format(loc.day.totalSteps), Modifier.weight(1f))
@@ -289,7 +315,7 @@ fun TimelineMapScreen(vm: TimelineViewModel, onBack: () -> Unit) {
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            if (loc != null) items(loc.stays.reversed(), key = { it.stay.start }) { st ->
+            if (loc != null && !spotsTab) items(loc.stays.reversed(), key = { it.stay.start }) { st ->
                 StopRow(loc.stays.indexOf(st) + 1, st, still = loc.stillThere && st === loc.stays.last(), onRename = { renaming = st })
             }
             item { Text("地圖 © OpenStreetMap contributors", fontSize = 10.sp, color = Molly.TextDim, modifier = Modifier.padding(vertical = 12.dp)) }

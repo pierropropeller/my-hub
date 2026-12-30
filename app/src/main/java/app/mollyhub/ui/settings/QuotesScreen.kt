@@ -151,6 +151,8 @@ fun QuotesScreen(c: AppContainer, onBack: () -> Unit) {
                 }
             }
 
+            AiUsageCard()
+
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("也從 Notion 資料庫抽", fontWeight = FontWeight.SemiBold)
@@ -210,5 +212,51 @@ private fun Stepper(title: String, value: String, canDown: Boolean, canUp: Boole
         OutlinedIconButton(onClick = onDown, enabled = canDown) { Icon(Icons.Outlined.Remove, "減少") }
         Text(value, color = Molly.Pink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
         OutlinedIconButton(onClick = onUp, enabled = canUp) { Icon(Icons.Outlined.Add, "增加") }
+    }
+}
+
+/** 52a: which AI usage the notification header shows (「C 13% · G 100%」). */
+@Composable
+private fun AiUsageCard() {
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
+    Text("AI 用量", color = Molly.Pink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
+    androidx.compose.runtime.key(tick) {
+        Card {
+            val rows = listOf(
+                Triple("claude", "Claude 用量", app.mollyhub.claude.ClaudeClient.loggedIn()),
+                Triple("grok", "Grok 用量", app.mollyhub.grok.GrokClient.loggedIn()),
+            )
+            rows.forEach { (key, name, loggedIn) ->
+                val on = if (key == "claude") app.mollyhub.usage.AiUsage.claudeOn(context) else app.mollyhub.usage.AiUsage.grokOn(context)
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            when {
+                                !loggedIn -> if (key == "claude") "要先登入 claude.ai" else "要先登入 grok.com"
+                                key == "claude" -> "已登入 · 顯示當前＋本週"
+                                else -> "已登入 · 顯示本週"
+                            },
+                            style = MaterialTheme.typography.bodySmall, color = if (loggedIn) Molly.TextDim else Molly.Warn,
+                        )
+                    }
+                    if (!loggedIn) {
+                        TextButton(onClick = {
+                            val cls = if (key == "claude") app.mollyhub.claude.ClaudeLoginActivity::class.java else app.mollyhub.grok.GrokLoginActivity::class.java
+                            context.startActivity(android.content.Intent(context, cls))
+                        }) { Text("登入") }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = on, onCheckedChange = { app.mollyhub.usage.AiUsage.set(context, key, it); tick++ })
+                }
+            }
+            Text(
+                "常駐通知每次刷新（換摘錄、步數、按「刷新用量」）就順手讀一次，最多每 5 分鐘一次。",
+                style = MaterialTheme.typography.bodySmall, color = Molly.TextDim,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            )
+        }
     }
 }

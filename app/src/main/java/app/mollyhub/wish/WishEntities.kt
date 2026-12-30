@@ -1,5 +1,6 @@
 package app.mollyhub.wish
 
+import android.content.Context
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
@@ -35,16 +36,20 @@ data class WishEntity(
     val ledgerEntryId: Long? = null,
     /** me | mcp */
     val source: String = "me",
-    @ColumnInfo(defaultValue = "''") val categories: String = "",
+    /** User-made categories (board 49f), newline separated; an item can have several. */
+    @ColumnInfo(defaultValue = "") val categories: String = "",
+    /** 拔草: gave up wanting it (12/15). Null while wanted or bought. */
     val pulledAt: Long? = null,
+    /** Its row in the Notion 物慾 database, once pushed. */
     val notionPageId: String? = null,
+    /** [updatedAt] at the last push; behind it = needs pushing. */
     @ColumnInfo(defaultValue = "0") val notionSyncedAt: Long = 0,
 ) {
     val categoryList: List<String> get() = categories.split('\n').filter { it.isNotBlank() }
-    /** 拔草: no longer wanted (buying it wins over this). */
-    val pulled: Boolean get() = pulledAt != null && boughtAt == null
     val photoList: List<String> get() = photos.split('\n').filter { it.isNotBlank() }
     val bought: Boolean get() = boughtAt != null
+    val pulled: Boolean get() = pulledAt != null && boughtAt == null
+    val wanted: Boolean get() = boughtAt == null && pulledAt == null
 }
 
 @Dao
@@ -55,6 +60,9 @@ interface WishDao {
     @Query("SELECT * FROM wishes WHERE id = :id") suspend fun get(id: Long): WishEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(w: WishEntity): Long
     @Query("DELETE FROM wishes WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM wishes WHERE notionSyncedAt < updatedAt ORDER BY id LIMIT :n") suspend fun needingNotion(n: Int): List<WishEntity>
+    @Query("UPDATE wishes SET notionPageId = :page, notionSyncedAt = :at WHERE id = :id") suspend fun markSynced(id: Long, page: String, at: Long)
+    @Query("SELECT * FROM wishes WHERE notionPageId = :page LIMIT 1") suspend fun byNotionPage(page: String): WishEntity?
 }
 
 object WishMoney {
@@ -86,4 +94,20 @@ object WishLove {
         love >= 30 -> "有啲想"
         else -> "一點點"
     }
+}
+
+/** Wish-list prefs: the user's own categories (49f) and the 常用 cover icons (49d, newest first, max 8). */
+object WishPrefs {
+    /** Notion pages of deleted wishes, archived on the next push. */
+    fun notionTrash(c: Context): List<String> = p(c).getString("notion_trash", null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+    fun setNotionTrash(c: Context, l: List<String>) = p(c).edit().putString("notion_trash", l.distinct().joinToString("\n")).apply()
+    const val RECENT_MAX = 8
+    val DEFAULT_RECENT = listOf("umbrella", "shopping-bag", "shirt", "footprints", "headphones", "book-open", "camera", "gem")
+    private fun p(c: Context) = c.getSharedPreferences("wish", Context.MODE_PRIVATE)
+    fun categories(c: Context): List<String> = p(c).getString("cats", null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+    fun setCategories(c: Context, list: List<String>) = p(c).edit().putString("cats", list.distinct().joinToString("\n")).apply()
+    fun recent(c: Context): List<String> = p(c).getString("recent", null)?.split('\n')?.filter { it.isNotBlank() } ?: DEFAULT_RECENT
+    /** First in, last out: the new one goes first and the oldest drops off past [RECENT_MAX]. */
+    fun pushRecent(c: Context, name: String): List<String> =
+        (listOf(name) + recent(c).filter { it != name }).take(RECENT_MAX).also { p(c).edit().putString("recent", it.joinToString("\n")).apply() }
 }

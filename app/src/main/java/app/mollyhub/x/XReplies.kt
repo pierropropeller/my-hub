@@ -307,6 +307,7 @@ class XReplies(private val context: Context, private val db: MollyDb) {
     }
 
     private fun notifyTap(ref: XParse.TweetRef) {
+        if (!app.mollyhub.remind.NotifAlerts.on(context, app.mollyhub.remind.NotifAlerts.X_REPLIES)) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "抓推文留言", NotificationManager.IMPORTANCE_HIGH))
         val pi = PendingIntent.getActivity(context, ref.id.hashCode(), XRepliesActivity.intent(context, ref),
