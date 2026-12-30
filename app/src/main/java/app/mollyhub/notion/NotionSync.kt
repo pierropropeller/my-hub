@@ -69,8 +69,9 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
         val client = NotionClient(c.token.trim())
         val lines = mutableListOf<String>()
         runCatching { client.call("GET", "/users/me") }.onFailure { return@withContext "金鑰無效：${it.message}" }
-        listOf("通知資料庫" to c.notificationsDb, "截圖資料庫" to c.screenshotsDb, "流水賬資料庫" to c.ledgerDb, "飲食資料庫" to c.foodDb).forEach { (label, link) ->
-            if ((label == "流水賬資料庫" || label == "飲食資料庫") && link.isBlank()) return@forEach
+        listOf("通知資料庫" to c.notificationsDb, "截圖資料庫" to c.screenshotsDb, "流水賬資料庫" to c.ledgerDb, "飲食資料庫" to c.foodDb, "物慾資料庫" to c.wishDb,
+            "生理期資料庫" to (context.applicationContext as app.mollyhub.MollyHubApp).container.period.settings.value.notionDb).forEach { (label, link) ->
+            if (label in setOf("流水賬資料庫", "飲食資料庫", "物慾資料庫", "生理期資料庫") && link.isBlank()) return@forEach
             if (link.isBlank()) { lines += "$label：未填"; return@forEach }
             val id = NotionClient.parseId(link)
             if (id == null) { lines += "$label：連結看不懂"; return@forEach }
@@ -91,6 +92,9 @@ class NotionSync(private val context: Context, private val db: MollyDb, private 
                 NotionClient.parseId(c.notificationsDb)?.let { pushed += pushNotifications(client, it) }
                 NotionClient.parseId(c.screenshotsDb)?.let { pushed += pushScreenshots(client, it) }
                 NotionClient.parseId(c.ledgerDb)?.let { pushed += pushLedger(client, it) }
+                val box = (context.applicationContext as app.mollyhub.MollyHubApp).container
+                NotionClient.parseId(c.wishDb)?.let { pushed += box.wishNotion.push(client, it) }
+                if (box.period.configured()) pushed += box.period.sync()
             }.exceptionOrNull()
             // 飲食 goes the other way: pick up what 管家 added to the Food Log (every run, about every 15 minutes).
             if (NotionClient.parseId(c.foodDb) != null) (context.applicationContext as app.mollyhub.MollyHubApp).container.food.pullIfStale(10 * 60_000L)

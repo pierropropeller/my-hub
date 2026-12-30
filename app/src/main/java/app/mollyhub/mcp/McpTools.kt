@@ -41,7 +41,7 @@ class Tool(
     val handler: suspend (JSONObject) -> ToolResult,
 )
 
-/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets, bili_video_save saves Bilibili videos, butler_send messages the user's bots, the takeover_* rule tools edit 通知託管 rules, the ledger_* tools write the 流水賬 and chats_mark marks chats as dealt with. */
+/** All MCP tools. Read-only, except that x_tweet_fetch saves tweets, bili_video_save saves Bilibili videos, butler_send messages the user's bots, the takeover_* rule tools edit 通知託管 rules, the ledger_* tools write the 流水賬 and chats_mark marks chats as dealt with and claude_chats_rename renames 老大's claude.ai chats. */
 class McpTools(private val context: Context, private val c: AppContainer, private val startedAt: Long) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -316,36 +316,6 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
             ToolResult.text(sb.toString())
         },
 
-        Tool("screen_texts_list", "List screen text captures",
-            "Text read from apps that refuse screenshots (bank / wallet apps with FLAG_SECURE), 截圖 › 文字. Newest first; each item gives a preview, how many ledger entries the phone booked from it and whether it went to the 截圖收件匣. Full text with screen_text_get.",
-            schema(sinceP, untilP, "app" to str("App 名稱或套件名"), "text" to str("只要包含這段字的（可省略）"), "limit" to int("最多幾條，預設 30，上限 200"))) { a ->
-            val now = System.currentTimeMillis()
-            val from = parseTime(a.optString("since"), now - 86_400_000L)
-            val to = parseTime(a.optString("until"), now + 1)
-            val app = a.optString("app").takeIf { it.isNotBlank() }
-            val q = a.optString("text").takeIf { it.isNotBlank() }
-            val rows = c.db.screenTexts().range(from, to, 2000)
-                .filter { app == null || it.packageName == app || it.appLabel?.contains(app, true) == true }
-                .filter { q == null || it.text.contains(q, true) }
-                .take(a.optInt("limit", 30).coerceIn(1, 200))
-            ToolResult.json(JSONObject().put("count", rows.size).put("texts", JSONArray().apply {
-                rows.forEach { s ->
-                    put(JSONObject().put("id", s.id).put("time", t(s.takenAt))
-                        .put("app", s.appLabel ?: s.packageName ?: JSONObject.NULL)
-                        .put("trigger", s.trigger).put("lines", s.lineCount).put("screens", s.screens)
-                        .put("booked", s.booked).put("inbox_id", s.inboxId ?: JSONObject.NULL)
-                        .put("preview", s.text.lineSequence().take(6).joinToString("\n")))
-                }
-            }))
-        },
-
-        Tool("screen_text_get", "Get a screen text capture", "The full text of one capture from screen_texts_list, top to bottom.",
-            schema("id" to int("文字記錄 id（從 screen_texts_list 取得）"), required = listOf("id"))) { a ->
-            val s = c.db.screenTexts().get(a.getLong("id"))
-                ?: return@Tool ToolResult.text("沒有這條文字記錄")
-            ToolResult.text("${t(s.takenAt)} · ${s.appLabel ?: "?"} · ${s.trigger} · ${s.screens} 屏 · 已記 ${s.booked} 筆\n\n${s.text}")
-        },
-
         Tool("screenshots_list", "List screenshots",
             "Screenshots MollyHub took, newest first, with on-device OCR text and the screen's own text (accessibility tree) when available. Shots taken when an app opened come in a short burst; opened_offset_s says how many seconds after opening each was taken (the earliest ones show the feed before the app refreshed it). Read the text first; fetch the image with screenshot_get only when needed.",
             schema(sinceP, untilP, "app" to str("App 名稱或套件名"), "text" to str("只要畫面文字或 OCR 包含這段字的截圖（可省略）"), "limit" to int("最多幾張，預設 30，上限 200"))) { a ->
@@ -366,6 +336,34 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
                         .put("opened_offset_s", s.openedAt?.let { o -> (s.takenAt - o) / 1000.0 } ?: JSONObject.NULL))
                 }
             }))
+        },
+
+        Tool("screen_texts_list", "List screen text captures",
+            "Text read from apps that refuse screenshots (bank / wallet apps with FLAG_SECURE), 截圖 › 文字. Newest first; each item gives " +
+                "a preview, how many ledger entries the phone booked from it and whether it went to the 截圖收件匣. Full text with screen_text_get.",
+            schema(sinceP, untilP, "app" to str("App 名稱或套件名"), "text" to str("只要包含這段字的（可省略）"), "limit" to int("最多幾條，預設 30，上限 200"))) { a ->
+            val now = System.currentTimeMillis()
+            val from = parseTime(a.optString("since"), now - 86_400_000L)
+            val to = parseTime(a.optString("until"), now + 1)
+            val app = a.optString("app").takeIf { it.isNotBlank() }
+            val q = a.optString("text").takeIf { it.isNotBlank() }
+            val rows = c.screenTexts.dao.range(from, to, 2000)
+                .filter { app == null || it.packageName == app || it.appLabel?.contains(app, true) == true }
+                .filter { q == null || it.text.contains(q, true) }
+                .take(a.optInt("limit", 30).coerceIn(1, 200))
+            ToolResult.json(JSONObject().put("count", rows.size).put("texts", JSONArray().apply {
+                rows.forEach { s ->
+                    put(JSONObject().put("id", s.id).put("time", t(s.takenAt)).put("app", s.appLabel ?: s.packageName ?: JSONObject.NULL)
+                        .put("trigger", s.trigger).put("lines", s.lineCount).put("screens", s.screens).put("booked", s.booked)
+                        .put("inbox_id", s.inboxId ?: JSONObject.NULL).put("preview", s.lines.take(6).joinToString("\n")))
+                }
+            }))
+        },
+
+        Tool("screen_text_get", "Get a screen text capture", "The full text of one capture from screen_texts_list, top to bottom.",
+            schema("id" to int("文字記錄 id"), required = listOf("id"))) { a ->
+            val s = c.screenTexts.dao.get(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這條文字記錄")
+            ToolResult.text("${t(s.takenAt)} · ${s.appLabel ?: "?"} · ${s.trigger} · ${s.screens} 屏 · 已記 ${s.booked} 筆\n\n${s.text}")
         },
 
         Tool("screenshot_get", "Get a screenshot", "One screenshot as an image (downscaled), plus its OCR text.",
@@ -396,11 +394,11 @@ class McpTools(private val context: Context, private val c: AppContainer, privat
         app.mollyhub.bili.BiliTools(c.bili, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.ledger.LedgerTools(c, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.food.FoodTools(c) { p, r -> schema(*p, required = r) }.tools +
-        app.mollyhub.checkin.CheckinTools(
-            c.checkin, { c.db.location().lastRealPoint()?.let { it.lat to it.lng } },
-            { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().toString() },
-        ) { p, r -> schema(*p, required = r) }.tools +
-        app.mollyhub.period.PeriodTools(c.period) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.period.PeriodTools(c) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.checkin.CheckinTools(context, c.checkins, ::t) { p, r -> schema(*p, required = r) }.tools +
         app.mollyhub.unreplied.UnrepliedTools(c.unreplied, ::parseTime, ::t) { p, r -> schema(*p, required = r) }.tools +
-        app.mollyhub.wish.WishTools(c.wishes, ::t) { p, r -> schema(*p, required = r) }.tools
+        app.mollyhub.wish.WishTools(c.wishes, ::t) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.claude.ClaudeTools(c.claude) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.grok.GrokTools(c.grok) { p, r -> schema(*p, required = r) }.tools +
+        app.mollyhub.usage.UsageTools(context) { p, r -> schema(*p, required = r) }.tools
 }

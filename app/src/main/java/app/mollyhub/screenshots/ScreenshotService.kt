@@ -35,8 +35,6 @@ class ScreenshotService : AccessibilityService() {
         kotlinx.coroutines.CoroutineExceptionHandler { _, e -> Log.w("MollyHub", "screenshot service error", e) })
     private var foreground: String? = null
     private var lastIntervalShot = 0L
-    private var foregroundAt = 0L
-    private val lastText = HashMap<String, String>()
     private var ticker: Job? = null
     internal val container get() = (application as MollyHubApp).container
     private var ledgerCapture: LedgerCapture? = null
@@ -61,6 +59,10 @@ class ScreenshotService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            onContentChanged(event.packageName?.toString())
+            return
+        }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || pkg == "com.android.systemui" || "inputmethod" in pkg) return
@@ -68,14 +70,97 @@ class ScreenshotService : AccessibilityService() {
         if (pkg == foreground) return
         foreground = pkg
         val openedAt = System.currentTimeMillis()
-        foregroundAt = openedAt
         // The interval clock starts when the app comes to the front, so the first interval shot comes
         // N minutes in instead of right next to the on-open burst.
         lastIntervalShot = openedAt
         lastKept = null
         burst?.cancel()
-        burst = scope.launch { openBurst(pkg, openedAt) }
+        textJob?.cancel()
+        currentOpenedAt = openedAt
+        val texts = container.screenTexts.config.cfg.value
+        burst = if (pkg in texts.apps) scope.launch { if (texts.onOpen) textOnOpen(pkg, openedAt) }
+        else scope.launch { openBurst(pkg, openedAt) }
     }
+
+    // ---- 抓文字: apps that refuse screenshots ----
+
+    @Volatile private var currentOpenedAt: Long? = null
+    private var textJob: Job? = null
+    @Volatile private var lastTextAt = 0L
+
+    /** Waits for the app's own screen to fill in (up to [READY_WAIT_MS]), lets it settle, then reads it. */
+    private suspend fun textOnOpen(pkg: String, openedAt: Long) {
+        while (System.currentTimeMillis() - openedAt < READY_WAIT_MS) {
+            if (foreground != pkg) return
+            val root = rootInActiveWindow
+            if (root?.packageName?.toString() == pkg && ScreenTextReader.read(root).size >= 5) break
+            delay(200)
+        }
+        delay(800)
+        if (foreground == pkg) captureText(pkg, "open", openedAt)
+    }
+
+    /** Screen changed in a 抓文字 app: read it once things are quiet for 1.5 s, at most once every 2 s. */
+    private fun onContentChanged(pkg: String?) {
+        if (pkg == null || pkg != foreground) return
+        val cfg = container.screenTexts.config.cfg.value
+        if (!cfg.onChange || pkg !in cfg.apps) return
+        textJob?.cancel()
+        textJob = scope.launch {
+            delay(1_500)
+            val wait = lastTextAt + 2_000 - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            if (foreground == pkg) captureText(pkg, "change", currentOpenedAt)
+        }
+    }
+
+    /** Reads the screen of [pkg] (the app in front) and saves it as a 抓文字 record. */
+    suspend fun captureText(pkg: String?, trigger: String, openedAt: Long? = currentOpenedAt): ScreenTextEntity? {
+        val p = pkg ?: foreground ?: return null
+        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return null
+        val root = rootInActiveWindow ?: return null
+        if (root.packageName?.toString() != p) return null
+        val lines = ScreenTextReader.read(root)
+        lastTextAt = System.currentTimeMillis()
+        val st = container.screenTexts.save(p, trigger, lines, openedAt = openedAt) ?: return null
+        runCatching { container.screenTexts.autoProcess(st) }.onFailure { Log.w("MollyHub", "screen text booking failed", it) }
+        return st
+    }
+
+    /** 快捷開關: one screen, or (long-press) the whole page scrolled to the end. Runs after the shade has closed. */
+    fun captureTextFromTile(page: Boolean) {
+        scope.launch {
+            delay(700)
+            val pkg = foreground ?: return@launch
+            if (!page) {
+                val st = captureText(pkg, "manual")
+                toastMain(if (st == null) "這個畫面讀不到新的字" else "已抓文字 ${st.lineCount} 行")
+                return@launch
+            }
+            toastMain("整頁抓文字中…")
+            val screens = ArrayList<List<String>>()
+            while (screens.size < LedgerCapture.MAX_FRAMES) {
+                val root = rootInActiveWindow ?: break
+                if (root.packageName?.toString() != pkg) break
+                val lines = ScreenTextReader.read(root)
+                if (screens.lastOrNull() == lines) break // reached the end
+                screens += lines
+                LedgerCapture.swipeUp(this@ScreenshotService)
+                delay(900)
+            }
+            val st = container.screenTexts.save(pkg, "page", TextLines.join(screens), screens = screens.size, openedAt = currentOpenedAt)
+            st?.let { runCatching { container.screenTexts.autoProcess(it) } }
+            toastMain(if (st == null) "讀不到字" else "已抓整頁 ${st.lineCount} 行（${screens.size} 屏）")
+        }
+    }
+
+    private suspend fun toastMain(s: String) = kotlinx.coroutines.withContext(Dispatchers.Main) {
+        android.widget.Toast.makeText(this@ScreenshotService, s, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** The last screenshot refusal was a secure (不准截圖) screen. */
+    @Volatile var lastGrabSecure = false
+        private set
 
     private var burst: Job? = null
     /** Signature of the last frame saved for the app in front; an interval shot of the same screen is skipped. */
@@ -117,7 +202,10 @@ class ScreenshotService : AccessibilityService() {
             if (foreground != pkg) return
             if (splashShowing(words) || rootInActiveWindow?.packageName?.toString().let { it != null && it != pkg }) continue
             hideFlash() // never let the marker end up in a frame
-            val shot = grab() ?: continue
+            val shot = grab() ?: run {
+                if (lastGrabSecure) { refusedSecure(pkg, openedAt); return }
+                null
+            } ?: continue
             if (splashShowing(words)) continue
             val sig = FrameCompare.signature(shot.first)
             if (FrameCompare.isFlat(sig) || (last != null && FrameCompare.sameAs(sig, last))) continue
@@ -174,15 +262,24 @@ class ScreenshotService : AccessibilityService() {
     private suspend fun grab(): Pair<Bitmap, Long>? = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
         if (!getSystemService(PowerManager::class.java).isInteractive) { cont.resume(null); return@suspendCancellableCoroutine }
         val at = System.currentTimeMillis()
+        lastGrabSecure = false
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
+                lastGrabSecure = false
                 val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                var bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
                 result.hardwareBuffer.close()
+                // Some secure apps (e.g. iFAST Chat) don't get refused; the shot just comes back black.
+                if (bmp != null && runCatching { FrameCompare.blackedOut(bmp!!) }.getOrDefault(false)) {
+                    Log.i("MollyHub", "screenshot came back black: treating as a secure window")
+                    bmp!!.recycle(); bmp = null
+                    lastGrabSecure = true
+                }
                 if (cont.isActive) cont.resume(bmp?.let { it to at })
             }
             override fun onFailure(errorCode: Int) {
                 Log.i("MollyHub", "screenshot failed: $errorCode")
+                lastGrabSecure = errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
                 if (cont.isActive) cont.resume(null)
             }
         })
@@ -208,7 +305,10 @@ class ScreenshotService : AccessibilityService() {
         val pkg = foreground
         scope.launch {
             if (trigger != "manual" && getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return@launch
-            val shot = grab() ?: return@launch
+            val shot = grab() ?: run {
+                if (lastGrabSecure && pkg != null) refusedSecure(pkg, if (trigger == "open") currentOpenedAt else null)
+                return@launch
+            }
             if (trigger == "interval") {
                 val sig = FrameCompare.signature(shot.first)
                 val prev = lastKept
@@ -221,38 +321,13 @@ class ScreenshotService : AccessibilityService() {
         }
     }
 
-    /** 抓文字: this screen, or (whole) scroll down and collect up to 25 screens. */
-    fun grabText(whole: Boolean) {
-        scope.launch {
-            delay(700) // let the notification shade close
-            val pkg = foreground ?: return@launch
-            val screens = ArrayList<List<String>>()
-            if (whole) showFlash("整頁抓文字中…").also { delay(600); hideFlash() }
-            while (screens.size < (if (whole) 25 else 1)) {
-                val root = rootInActiveWindow ?: break
-                if (root.packageName?.toString() != pkg) break
-                val lines = TextGrab.lines(root)
-                if (screens.lastOrNull() == lines) break
-                screens.add(lines)
-                if (whole) { TextGrab.swipe(this@ScreenshotService); delay(900) }
-            }
-            val lines = TextGrab.merge(screens).map { it.trim() }.filter { it.isNotEmpty() }
-            val text = lines.joinToString("\n")
-            val message = if (text.isEmpty() || lastText[pkg] == text) "這個畫面讀不到新的字" else {
-                lastText[pkg] = text
-                val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
-                val now = System.currentTimeMillis()
-                container.db.screenTexts().insert(ScreenTextEntity(
-                    takenAt = now, packageName = pkg, appLabel = label, trigger = if (whole) "page" else "manual",
-                    text = text, lineCount = lines.size, screens = screens.size, openedAt = foregroundAt, booked = 0, inboxId = null,
-                ))
-                container.db.screenTexts().prune(now - 30L * 86_400_000L)
-                if (whole) "已抓整頁 ${lines.size} 行（${screens.size} 屏）" else "已抓文字 ${lines.size} 行"
-            }
-            showFlash(message)
-            delay(1200)
-            hideFlash()
-        }
+    /**
+     * The system refused a screenshot because the screen is secure. Note it (for 「建議加入」 in 抓文字) and keep
+     * the screen's text instead, so the moment isn't lost.
+     */
+    private suspend fun refusedSecure(pkg: String, openedAt: Long?) {
+        container.screenTexts.config.noteRefused(pkg)
+        captureText(pkg, "secure", openedAt)
     }
 
     override fun onInterrupt() {}

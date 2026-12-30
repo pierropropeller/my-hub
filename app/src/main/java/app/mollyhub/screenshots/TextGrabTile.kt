@@ -9,7 +9,10 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 
-/** 快捷開關「抓文字」：撳一下抓這一屏，長按抓整頁。 */
+/**
+ * Quick settings tile 「抓文字」. Tap: read the screen under the shade once. Long-press (the system opens this
+ * tile's preferences activity): scroll the page to the end and read it all.
+ */
 class TextGrabTile : TileService() {
     override fun onStartListening() {
         qsTile?.apply {
@@ -19,27 +22,27 @@ class TextGrabTile : TileService() {
         }
     }
 
-    @Suppress("DEPRECATION")
     override fun onClick() {
-        val intent = Intent(this, TextGrabActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // The shade has to close first, so go through a see-through activity that collapses it.
+        val i = Intent(this, TextGrabActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         } else {
-            startActivityAndCollapse(intent)
+            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
+            startActivityAndCollapse(i)
         }
     }
 }
 
-/** Invisible: closes the shade, hands over to the accessibility service and finishes. */
+/** No UI: hands the request to the accessibility service and gets out of the way at once. */
 class TextGrabActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val whole = intent?.action == "android.service.quicksettings.action.QS_TILE_PREFERENCES"
+        val page = intent?.action == TileService.ACTION_QS_TILE_PREFERENCES
         val svc = ScreenshotService.instance
         if (svc == null) Toast.makeText(this, "請先在無障礙設定開啟 MollyHub 截圖服務", Toast.LENGTH_LONG).show()
-        else svc.grabText(whole)
+        else svc.captureTextFromTile(page)
         finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 }

@@ -311,14 +311,14 @@ class LedgerTools(
 
         Tool("ledger_inbox_list", "List ledger screenshot inbox",
             "Screenshots of bank / wallet transaction lists waiting to be read (截圖收件匣). Read each with ledger_inbox_get, compare with " +
-                "ledger_list around those dates to skip what's already recorded, add the rest with ledger_add(inbox_id=…), then ledger_inbox_done.",
+                "ledger_list around those dates to skip what's already recorded, add the rest with ledger_add(inbox_id=…), then ledger_inbox_done. " +
+                "kind=text items are text read from apps that refuse screenshots (no images; ledger_inbox_get returns the text).",
             schema(arrayOf("status" to str("todo（預設）或 done")), emptyList())) { a ->
             val rows = dao.inboxList(if (a.optString("status") == "done") "done" else "todo", 100)
             ToolResult.json(JSONObject().put("count", rows.size).put("items", JSONArray().apply {
                 rows.forEach { i ->
                     put(JSONObject().put("id", i.id).put("time", t(i.createdAt)).put("title", i.title).put("app", i.packageName ?: JSONObject.NULL)
-                        .put("kind", i.kind).put("images", repo.paths(i).size).put("status", i.status).put("result", i.result ?: JSONObject.NULL)
-                        .put("has_text", i.text != null))
+                        .put("kind", i.kind).put("images", repo.paths(i).size).put("lines", i.text?.lines()?.size ?: JSONObject.NULL).put("status", i.status).put("result", i.result ?: JSONObject.NULL))
                 }
             }))
         },
@@ -328,7 +328,7 @@ class LedgerTools(
                 "each call returns up to 4).",
             schema(arrayOf("id" to int("收件匣 id"), "part" to int("第幾批，從 0 開始"), "width" to int("每張寬度上限，預設 900")), listOf("id"))) { a ->
             val i = dao.inbox(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這個項目")
-            i.text?.let { return@Tool ToolResult.text("${i.title} · ${t(i.createdAt)}\n\n$it") }
+            i.text?.let { txt -> return@Tool ToolResult.text("${i.title} · ${t(i.createdAt)} · 文字（App 不准截圖，讀的是畫面文字，由上而下）\n\n$txt") }
             val paths = repo.paths(i)
             if (paths.isEmpty()) return@Tool ToolResult.error("圖片已刪除（處理完 30 天後自動刪）")
             val width = a.optInt("width", 900).coerceIn(400, 1400)

@@ -33,7 +33,6 @@ object AutoClear {
     suspend fun schedule(context: Context) {
         val app = context.applicationContext as MollyHubApp
         val cfg = app.container.features.autoClearNow()
-        WifiLeave.schedule(context, cfg)
         val am = context.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(context, REQ, Intent(context, AutoClearReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

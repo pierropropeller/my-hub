@@ -71,6 +71,7 @@ object TaobaoGuard {
 
     /** Tells the user Taobao wants a human check; tapping opens the page in MollyHub to drag the slider by hand. */
     fun notifyVerify(context: Context, url: String?) {
+        if (!app.mollyhub.remind.NotifAlerts.on(context, app.mollyhub.remind.NotifAlerts.TAOBAO)) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "淘寶驗證", NotificationManager.IMPORTANCE_DEFAULT))
         val i = Intent(context, TaobaoLoginActivity::class.java)
