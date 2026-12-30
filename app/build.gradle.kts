@@ -49,6 +49,9 @@ android {
 
     buildTypes {
         debug {
+            // Installs next to the real app, so a restore build can be tried without touching its data.
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
             signingConfig = signingConfigs.getByName("debug")
         }
         release {

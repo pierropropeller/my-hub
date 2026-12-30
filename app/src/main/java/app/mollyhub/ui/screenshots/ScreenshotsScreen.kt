@@ -113,7 +113,7 @@ fun triggerLabel(t: String) = when (t) { "open" -> "開啟時"; "interval" -> "�
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onOpenRules: () -> Unit) {
+fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onOpenRules: () -> Unit, onOpenTexts: () -> Unit) {
     val s by vm.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -142,6 +142,7 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
                     IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); monthMode = true }) {
                         Icon(Icons.Outlined.CalendarMonth, "月曆")
                     }
+                    TextButton(onClick = onOpenTexts) { Text("文字") }
                     IconButton(onClick = onOpenRules) { Icon(Icons.Outlined.Tune, "截圖規則") }
                 },
             )

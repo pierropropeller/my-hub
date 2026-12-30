@@ -171,8 +171,9 @@ private fun Root(container: AppContainer) {
             navigation(startDestination = "shots/grid", route = Tab.Screenshots.route) {
                 composable("shots/grid") {
                     val vm: ScreenshotsViewModel = viewModel(factory = viewModelFactory { initializer { ScreenshotsViewModel(container) } })
-                    ScreenshotsScreen(vm, snackbar, onOpenRules = { nav.navigate("shots/rules") })
+                    ScreenshotsScreen(vm, snackbar, onOpenRules = { nav.navigate("shots/rules") }, onOpenTexts = { nav.navigate("shots/texts") })
                 }
+                composable("shots/texts") { app.mollyhub.ui.screenshots.TextCapturesScreen(container, onBack = { nav.popBackStack() }) }
                 composable("shots/rules") { ScreenshotRulesScreen(container, onBack = { nav.popBackStack() }, onSplashWords = { nav.navigate("splash-words") }) }
             }
             navigation(startDestination = "timeline/day", route = Tab.Timeline.route) {
