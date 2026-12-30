@@ -8,3 +8,4 @@
 - versionCode 仲係 66，故意唔加：全部補完先好升（要 > 99），免得半成品冚咗手機個版
 - app/debug.keystore 同 APK 簽名一致
 - 第 3 批（部分）：wish tools 加分類／拔草；收件匣 tool 識讀 text。未做：物慾清單 UI（分類、拔草；拔草咗嘅而家喺 app 入面仍然當「想要」）、Notion 同步、抓文字自動記賬／入收件匣
+- 第 4 批：food_log_save 已寫（手機先存再推 Notion；按時間推算餐別嘅時段係自己定嘅），未 compile

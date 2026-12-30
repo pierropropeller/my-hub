@@ -57,6 +57,10 @@ interface FoodDao {
     @Query("SELECT * FROM food_meal WHERE notionId = :notionId")
     suspend fun byNotion(notionId: String): FoodMealEntity?
 
+    /** Saved on the phone, not yet in Notion. */
+    @Query("SELECT * FROM food_meal WHERE notionId IS NULL ORDER BY id")
+    suspend fun unsynced(): List<FoodMealEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMeal(m: FoodMealEntity): Long
 

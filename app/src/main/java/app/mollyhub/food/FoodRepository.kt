@@ -66,7 +66,7 @@ class FoodRepository(private val context: Context, private val db: MollyDb, priv
                     val m = meal(p, schema) ?: continue
                     seen += m.notionId!!
                     val old = dao.byNotion(m.notionId)
-                    dao.insertMeal(m.copy(id = old?.id ?: 0))
+                    dao.insertMeal(m.copy(id = old?.id ?: 0, time = m.time ?: old?.time))
                 }
                 // Rows deleted in Notion go away here too.
                 dao.notionIdsSince(from.toEpochDay()).filter { it !in seen }.takeIf { it.isNotEmpty() }?.let { dao.deleteMeals(it) }
@@ -133,6 +133,8 @@ class FoodRepository(private val context: Context, private val db: MollyDb, priv
             slot = s.slot?.let { text(props.optJSONObject(it)) }, how = s.how?.let { text(props.optJSONObject(it)) },
             title = text(props.optJSONObject(s.title)).orEmpty(),
             foodsJson = rel(s.foods), peopleJson = rel(s.people),
+            time = s.date?.let { props.optJSONObject(it)?.optJSONObject("date")?.optString("start") }
+                ?.takeIf { it.length >= 16 }?.substring(11, 16),
             editedAt = runCatching { java.time.Instant.parse(page.optString("last_edited_time")).toEpochMilli() }.getOrDefault(0L),
         )
     }
@@ -183,6 +185,57 @@ class FoodRepository(private val context: Context, private val db: MollyDb, priv
             val m = requireNotNull(meal(page, s)) { "Notion 回傳的頁面沒有日期" }
             dao.insertMeal(m).let { m.copy(id = it) }
         }
+
+    /** Saves a meal on the phone first, then tries to send it to Notion. */
+    suspend fun saveLocal(m: FoodMealEntity): FoodMealEntity {
+        val id = dao.insertMeal(m)
+        runCatching { pushPending() }.onFailure { _status.value = it.message }
+        return dao.unsynced().firstOrNull { it.id == id } ?: m.copy(id = id)
+    }
+
+    /** Sends meals that only exist on the phone. Safe to call again after a failure. */
+    suspend fun pushPending() = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val c = config.notionNow()
+            val logId = NotionClient.parseId(c.foodDb) ?: return@withContext
+            if (c.token.isBlank()) return@withContext
+            val waiting = dao.unsynced()
+            if (waiting.isEmpty()) return@withContext
+            val client = NotionClient(c.token)
+            val s = schema(client, logId)
+            fun rel(json: String) = JSONObject().put("relation", JSONArray().apply { ids(json).forEach { put(JSONObject().put("id", it)) } })
+            for (m in waiting) {
+                val day = LocalDate.ofEpochDay(m.epochDay)
+                val start = m.time?.let {
+                    java.time.ZonedDateTime.of(day, java.time.LocalTime.parse(it), java.time.ZoneId.systemDefault())
+                        .format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+                } ?: day.toString()
+                val props = JSONObject().put(s.title, JSONObject().put("title", NotionClient.richText(m.title)))
+                s.date?.let { props.put(it, JSONObject().put("date", JSONObject().put("start", start))) }
+                m.slot?.let { v -> s.slot?.let { props.put(it, JSONObject().put("select", JSONObject().put("name", v))) } }
+                m.how?.let { v -> s.how?.let { props.put(it, JSONObject().put("select", JSONObject().put("name", v))) } }
+                s.foods?.let { props.put(it, rel(m.foodsJson)) }
+                s.people?.let { props.put(it, rel(m.peopleJson)) }
+                val page = client.call("POST", "/pages", JSONObject().put("parent", JSONObject().put("database_id", logId)).put("properties", props))
+                dao.insertMeal(m.copy(notionId = page.getString("id")))
+            }
+        }
+    }
+
+    /** Creates a Food List or Food Contact row for a name the user agreed to add. */
+    suspend fun create(name: String, person: Boolean): String = withContext(Dispatchers.IO) {
+        val c = config.notionNow()
+        val logId = requireNotNull(NotionClient.parseId(c.foodDb)) { "還沒設定飲食資料庫" }
+        val client = NotionClient(c.token)
+        val s = schema(client, logId)
+        val db = requireNotNull(if (person) s.peopleDb else s.foodsDb) { "Food Log 沒有連到對應的清單" }
+        val props = client.call("GET", "/databases/$db").getJSONObject("properties")
+        val t = props.keys().asSequence().first { props.getJSONObject(it).optString("type") == "title" }
+        val page = client.call("POST", "/pages", JSONObject().put("parent", JSONObject().put("database_id", db))
+            .put("properties", JSONObject().put(t, JSONObject().put("title", NotionClient.richText(name)))))
+        if (person) dao.upsertContacts(listOf(contact(page))) else dao.upsertItems(listOf(item(page)))
+        page.getString("id")
+    }
 
     companion object {
         /** Plain text of a Notion property value: title, rich_text, select, multi_select, formula, rollup. */
