@@ -152,7 +152,7 @@ class McpHttpServer(
                     .put("protocolVersion", if (asked in supported) asked else "2025-06-18")
                     .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))
                     .put("serverInfo", JSONObject().put("name", "mollyhub").put("version", version))
-                    .put("instructions", "MollyHub：老大手機上的長期記錄（通知、時間線〔App 使用、位置軌跡、步數〕、截圖與 OCR）。除了通知託管規則（takeover_rule_*、takeover_reclassify）可以改，其餘唯讀；另外 butler_send 可以替你傳話給老大的 bot（管家、郭波…，用 butler_recipients 查）。想知道哪些聊天還沒回、每個對話最後說了甚麼，用 chats_latest / chats_unreplied。有人貼 B站 連結（b23.tv、bili2233.cn、BV 號）就用 bili_* 工具「看」影片：bili_video_fetch（資料）、bili_subtitles（字幕／AI字幕／語音轉文字）、bili_danmaku（彈幕）、bili_video_frames（畫面）、bili_video_save（存原片），不要去讀網頁。X／Twitter 連結用 x_tweet_fetch、x_video_frames；淘寶連結用 taobao_item_fetch。時間都是手機的本地時區。資料缺漏時先叫 hub_status 看權限和空檔。"))
+                    .put("instructions", "MollyHub：老大手機上的長期記錄（通知、時間線〔App 使用、位置軌跡、步數〕、截圖與 OCR）。除了通知託管規則（takeover_rule_*、takeover_reclassify）可以改，其餘唯讀；另外 butler_send 可以替你傳話給老大的 bot（管家、郭波…，用 butler_recipients 查）。想知道哪些聊天還沒回、每個對話最後說了甚麼，用 chats_latest / chats_unreplied。有人貼 B站 連結（b23.tv、bili2233.cn、BV 號）就用 bili_* 工具「看」影片：bili_video_fetch（資料）、bili_subtitles（字幕／AI字幕／語音轉文字）、bili_danmaku（彈幕）、bili_video_frames（畫面）、bili_video_save（存原片），不要去讀網頁。X／Twitter 連結用 x_tweet_fetch、x_video_frames；淘寶連結用 taobao_item_fetch。老大要整理 claude.ai 對話標題時用 claude_chats_list（給日期，會附輪數、前綴和老大自己的訊息）再 claude_chats_rename。時間都是手機的本地時區。資料缺漏時先叫 hub_status 看權限和空檔。"))
             }
             "ping" -> ok(JSONObject())
             "tools/list" -> ok(JSONObject().put("tools", JSONArray().apply {

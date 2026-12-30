@@ -157,7 +157,7 @@ fun NotificationsScreen(
             )
         } else {
             TopAppBar(
-                title = { Text("通知記錄", fontWeight = FontWeight.SemiBold) },
+                title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.NOTIF) },
                 actions = {
                     IconButton(onClick = vm::openSearch) { Icon(Icons.Outlined.Search, "搜尋") }
                     IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); calendar = true }) { Icon(Icons.Outlined.CalendarMonth, "月曆") }
@@ -186,7 +186,10 @@ fun NotificationsScreen(
             }
         }
 
-        WeekStrip(s.date, s.dayCounts, onPick = vm::selectDate, onVisible = vm::stripVisible)
+        WeekStrip(s.date, s.dayCounts, onPick = vm::selectDate, onVisible = vm::stripVisible) { d, sel ->
+            app.mollyhub.ui.common.StripValue(s.dayCounts[d]?.takeIf { it > 0 }?.let { "$it 條" } ?: "",
+                app.mollyhub.ui.common.isWeekMax(s.dayCounts, d), sel, app.mollyhub.ui.common.StripColors.red())
+        }
 
         val total = s.categoryCounts.values.sum()
         LazyRow(
@@ -194,15 +197,24 @@ fun NotificationsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(vertical = 6.dp),
         ) {
+            // Board 51g: the picked tab takes its category's own tag colour; 「全部」 picked = dark.
             item {
-                FilterChip(selected = s.selectedCategory == null, onClick = { vm.selectCategory(null) }, label = { Text("全部 $total") })
+                val on = s.selectedCategory == null
+                FilterChip(selected = on, onClick = { vm.selectCategory(null) }, label = { Text("全部 $total") },
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = Molly.Text, selectedLabelColor = Molly.Bg),
+                    border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(true, on, selectedBorderColor = Molly.Text))
             }
             items(s.categories.filter { (s.categoryCounts[it.id] ?: 0) > 0 || it.id == s.selectedCategory }
                 .sortedByDescending { s.categoryCounts[it.id] ?: 0 }, key = { it.id }) { c ->
+                val (bg, fg) = app.mollyhub.ui.common.notifTagColors(c.id)
+                val on = s.selectedCategory == c.id
                 FilterChip(
-                    selected = s.selectedCategory == c.id,
-                    onClick = { vm.selectCategory(if (s.selectedCategory == c.id) null else c.id) },
+                    selected = on,
+                    onClick = { vm.selectCategory(if (on) null else c.id) },
                     label = { Text("${c.name} ${s.categoryCounts[c.id] ?: 0}") },
+                    leadingIcon = { Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(fg)) },
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = bg, selectedLabelColor = fg),
+                    border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(true, on, selectedBorderColor = bg),
                 )
             }
         }

@@ -88,6 +88,11 @@
             android:label="登入 B站"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
+            android:name=".claude.ClaudeLoginActivity"
+            android:exported="false"
+            android:label="登入 Claude"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name=".takeover.NotifTapActivity"
             android:exported="false"
             android:excludeFromRecents="true"

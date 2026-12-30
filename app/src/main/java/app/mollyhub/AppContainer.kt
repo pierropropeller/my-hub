@@ -23,6 +23,8 @@ class AppContainer(context: Context) {
     val xReplies = app.mollyhub.x.XReplies(context, db)
     val web = app.mollyhub.web.WebCaptures(context)
     val bili by lazy { app.mollyhub.bili.BiliRepository(context) }
+    val claude by lazy { app.mollyhub.claude.ClaudeClient(context) }
+    val claudeDays by lazy { app.mollyhub.claude.ClaudeDays(claude) }
     val backup = app.mollyhub.backup.BackupManager(context, this)
     val location = app.mollyhub.location.LocationRepository(context, db, settings)
     val quotes = app.mollyhub.quotes.QuoteTicker(context, settings, config)
