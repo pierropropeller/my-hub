@@ -189,5 +189,26 @@
         <receiver android:name=".unreplied.UnrepliedReceiver" android:exported="false" />
         <receiver android:name=".location.ActivityTransitionReceiver" android:exported="false" />
         <receiver android:name=".location.TrackerWatchdogReceiver" android:exported="false" />
+        <service
+            android:name=".screenshots.TextGrabTile"
+            android:label="抓文字"
+            android:icon="@android:drawable/ic_menu_edit"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".screenshots.TextGrabActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

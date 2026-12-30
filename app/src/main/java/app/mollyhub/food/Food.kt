@@ -26,6 +26,7 @@ data class FoodMealEntity(
     /** Notion page ids of Food Contact rows (同邊個), JSON array. */
     val peopleJson: String = "[]",
     val editedAt: Long = 0,
+    val time: String? = null,
 )
 
 /** Food List row (name, 類型, 陣營). */
