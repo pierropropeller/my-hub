@@ -12,3 +12,4 @@
 - 第 5 批：週期紀錄 + period_status/list/save/delete 已寫（prefs "period"，格式同 0.25.9）。未做：UI、中段窗、由 Notion 拉返；Notion 頁 title 用 start 日期係自己定。未 compile
 - 第 6 批：打卡點儲存（files/checkin/spots.json）+ checkin_add/list/get/update/delete 已寫。未做：地圖上嘅打卡點、走近提醒、拍照打卡、直接打卡。未 compile
 - 第 7 批（部分）：定時清除嘅「離開 Wi-Fi」條件已寫（每 5 分鐘掃）。未做：設定 UI、通知詳情勾選、MollyHub 自己嘅地點提醒／提醒管理頁。未 compile
+- 物慾清單 UI：加咗拔草分頁、拔草掣、顯示分類。第 8 批（Claude／Grok 對話列表同改名）決定唔做：要用登入 cookie 自動存取內部接口，違反使用條款。未 compile

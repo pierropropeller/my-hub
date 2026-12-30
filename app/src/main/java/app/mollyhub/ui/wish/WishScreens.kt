@@ -209,23 +209,25 @@ fun WishListScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit
     val all by repo.dao.observeAll().collectAsState(initial = null)
     var tab by remember { mutableStateOf("want") }
     var byLove by remember { mutableStateOf(true) }
-    val want = all.orEmpty().filter { !it.bought }
+    val want = all.orEmpty().filter { !it.bought && !it.pulled }
+    val dropped = all.orEmpty().filter { it.pulled }
     val got = all.orEmpty().filter { it.bought }
     val list = if (tab == "want") (if (byLove) want.sortedWith(compareByDescending<WishEntity> { it.love }.thenBy { it.createdAt }) else want)
-        else got.sortedByDescending { it.boughtAt }
+        else if (tab == "got") got.sortedByDescending { it.boughtAt } else dropped.sortedByDescending { it.pulledAt }
 
     Column(Modifier.fillMaxSize()) {
         Bar("物慾清單", onBack) { TextButton(onClick = { onOpen("wish/edit/0") }) { Text("＋ 想要", fontWeight = FontWeight.Bold) } }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(tab == "want", { tab = "want" }, label = { Text("想要 ${want.size}") })
             FilterChip(tab == "got", { tab = "got" }, label = { Text("已入手 ${got.size}") })
+            FilterChip(tab == "pulled", { tab = "pulled" }, label = { Text("拔草 ${dropped.size}") })
             Spacer(Modifier.weight(1f))
             if (tab == "want") TextButton(onClick = { byLove = !byLove }) { Text((if (byLove) "最想要" else "最近加") + " ⇅", color = Molly.TextDim) }
         }
         val total = (if (tab == "want") want else got).sumOf { WishMoney.hkd(it.price, it.currency) ?: 0.0 }
         Text(
             if (tab == "want") (if (want.isEmpty()) "想要但不急的東西，慢慢寫進來" else "加起來大約 HK$%,.0f · 不急，慢慢來".format(total))
-            else "入手了 ${got.size} 件 · 大約 HK$%,.0f".format(total),
+            else if (tab == "got") "入手了 ${got.size} 件 · 大約 HK$%,.0f".format(total) else "拔草了 ${dropped.size} 件",
             color = Molly.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
         LazyColumn(Modifier.background(Molly.Bg), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -239,7 +241,7 @@ fun WishListScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(w.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(w.note?.takeIf { it.isNotBlank() } ?: "（沒有備註）", color = Molly.TextDim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (w.bought) "入手 ${date(w.boughtAt!!)}" + (if (w.ledgerEntryId != null) " · 連到流水賬" else "") else "想要了 ${daysSince(w.createdAt)} 日",
+                        Text(if (w.bought) "入手 ${date(w.boughtAt!!)}" + (if (w.ledgerEntryId != null) " · 連到流水賬" else "") else if (w.pulled) "拔草 ${date(w.pulledAt!!)}" else "想要了 ${daysSince(w.createdAt)} 日",
                             color = Molly.Muted, fontSize = 11.sp)
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -295,7 +297,7 @@ fun WishItemScreen(c: AppContainer, id: Long, onBack: () -> Unit, onOpen: (Strin
             Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(cur.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("${date(cur.createdAt)} 加的 · " + if (cur.bought) "入手 ${date(cur.boughtAt!!)}" else "想要了 ${daysSince(cur.createdAt)} 日", color = Molly.Muted, fontSize = 12.sp)
+                    Text("${date(cur.createdAt)} 加的 · " + if (cur.bought) "入手 ${date(cur.boughtAt!!)}" else if (cur.pulled) "拔草 ${date(cur.pulledAt!!)}" else "想要了 ${daysSince(cur.createdAt)} 日", color = Molly.Muted, fontSize = 12.sp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     LoveHeart(love, 64.dp) { v -> love = v }
@@ -306,6 +308,10 @@ fun WishItemScreen(c: AppContainer, id: Long, onBack: () -> Unit, onOpen: (Strin
                         Text("在心上上下拉，越滿越想要", color = Molly.Muted, fontSize = 11.sp)
                     }
                 }
+                if (!cur.bought) TextButton(onClick = { scope.launch { repo.save(cur.copy(pulledAt = if (cur.pulled) null else System.currentTimeMillis())) } }) {
+                    Text(if (cur.pulled) "改回想要" else "拔草（不想要了）")
+                }
+                if (cur.categoryList.isNotEmpty()) Text(cur.categoryList.joinToString(" · "), color = Molly.TextDim, fontSize = 12.sp)
                 Column {
                     InfoRow("大約價錢", (WishMoney.text(cur.price, cur.currency) ?: "—") +
                         (if (cur.currency != "HKD") WishMoney.hkd(cur.price, cur.currency)?.let { "（≈ HK$%,.0f）".format(it) } ?: "" else ""))
