@@ -4,6 +4,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,7 +77,7 @@ fun CategoriesScreen(repo: NotificationRepository, settings: SettingsStore, onBa
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
             actions = { IconButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, "新增分類") } },
         )
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Text(
                     "分類順序：你手動指定的 App → 通知本身的系統分類 → App 在商店的分類 → 未分類。把 App 移到別的分類時，它過去的通知也會一起移過去。",

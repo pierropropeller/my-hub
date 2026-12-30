@@ -39,13 +39,22 @@ data class NotificationsUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationsViewModel(private val repo: NotificationRepository) : ViewModel() {
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private val date = MutableStateFlow(LocalDate.now())
+    private val date = app.mollyhub.ui.common.GlobalDay.date
     private val category = MutableStateFlow<Long?>(null)
     private val selection = MutableStateFlow<Set<Long>>(emptySet())
     private val query = MutableStateFlow<String?>(null)
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    private val results = query.debounce(250).flatMapLatest { q ->
-        kotlinx.coroutines.flow.flow { emit(if (q.isNullOrBlank()) emptyList() else repo.searchAll(q.trim())) }
+    /** Board 51o: search can be narrowed to one app (package name), with or without text. */
+    private val searchPkg = MutableStateFlow<String?>(null)
+    private val searchApps = MutableStateFlow<List<app.mollyhub.data.AppCount>>(emptyList())
+    /** (picked app, apps by count in the last 30 days) for the chips under the search field. */
+    val searchAppState: StateFlow<Pair<String?, List<app.mollyhub.data.AppCount>>> =
+        combine(searchPkg, searchApps, ::Pair).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null to emptyList())
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private val results = combine(query, searchPkg, ::Pair).debounce(250).flatMapLatest { (q, pkg) ->
+        kotlinx.coroutines.flow.flow {
+            emit(if (q.isNullOrBlank() && pkg == null) emptyList() else repo.searchAll(q?.trim(), pkg))
+        }
     }
 
     private fun startOf(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -56,7 +65,7 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
 
     private val dayItems = date.flatMapLatest { d -> repo.observeRange(startOf(d), startOf(d.plusDays(1))) }
     private val dayCatCounts = date.flatMapLatest { d -> repo.observeCategoryCounts(startOf(d), startOf(d.plusDays(1))) }
-    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(LocalDate.now()))
+    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(app.mollyhub.ui.common.GlobalDay.date.value))
     private val weekCounts = span.flatMapLatest { sp ->
         val offset = zone.rules.getOffset(sp.from.atStartOfDay()).totalSeconds * 1000L
         repo.observeDayCounts(startOf(sp.from), startOf(sp.to), offset)
@@ -99,9 +108,13 @@ class NotificationsViewModel(private val repo: NotificationRepository) : ViewMod
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NotificationsUiState(week = weekOf(LocalDate.now())))
 
-    fun openSearch() { query.value = "" }
+    fun openSearch() {
+        query.value = ""
+        viewModelScope.launch { searchApps.value = repo.appCounts(System.currentTimeMillis() - 30L * 86_400_000L) }
+    }
     fun setQuery(q: String) { query.value = q }
-    fun closeSearch() { query.value = null }
+    fun closeSearch() { query.value = null; searchPkg.value = null }
+    fun pickSearchApp(pkg: String?) { searchPkg.value = pkg }
 
     fun showMonth(m: java.time.YearMonth) { month.value = m }
     fun selectDate(d: LocalDate) { date.value = d; selection.value = emptySet() }
