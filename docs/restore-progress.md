@@ -10,3 +10,4 @@
 - 第 3 批（部分）：wish tools 加分類／拔草；收件匣 tool 識讀 text。未做：物慾清單 UI（分類、拔草；拔草咗嘅而家喺 app 入面仍然當「想要」）、Notion 同步、抓文字自動記賬／入收件匣
 - 第 4 批：food_log_save 已寫（手機先存再推 Notion；按時間推算餐別嘅時段係自己定嘅），未 compile
 - 第 5 批：週期紀錄 + period_status/list/save/delete 已寫（prefs "period"，格式同 0.25.9）。未做：UI、中段窗、由 Notion 拉返；Notion 頁 title 用 start 日期係自己定。未 compile
+- 第 6 批：打卡點儲存（files/checkin/spots.json）+ checkin_add/list/get/update/delete 已寫。未做：地圖上嘅打卡點、走近提醒、拍照打卡、直接打卡。未 compile
