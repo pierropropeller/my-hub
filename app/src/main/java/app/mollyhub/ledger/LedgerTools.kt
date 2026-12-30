@@ -317,7 +317,8 @@ class LedgerTools(
             ToolResult.json(JSONObject().put("count", rows.size).put("items", JSONArray().apply {
                 rows.forEach { i ->
                     put(JSONObject().put("id", i.id).put("time", t(i.createdAt)).put("title", i.title).put("app", i.packageName ?: JSONObject.NULL)
-                        .put("kind", i.kind).put("images", repo.paths(i).size).put("status", i.status).put("result", i.result ?: JSONObject.NULL))
+                        .put("kind", i.kind).put("images", repo.paths(i).size).put("status", i.status).put("result", i.result ?: JSONObject.NULL)
+                        .put("has_text", i.text != null))
                 }
             }))
         },
@@ -327,6 +328,7 @@ class LedgerTools(
                 "each call returns up to 4).",
             schema(arrayOf("id" to int("收件匣 id"), "part" to int("第幾批，從 0 開始"), "width" to int("每張寬度上限，預設 900")), listOf("id"))) { a ->
             val i = dao.inbox(a.getLong("id")) ?: return@Tool ToolResult.error("沒有這個項目")
+            i.text?.let { return@Tool ToolResult.text("${i.title} · ${t(i.createdAt)}\n\n$it") }
             val paths = repo.paths(i)
             if (paths.isEmpty()) return@Tool ToolResult.error("圖片已刪除（處理完 30 天後自動刪）")
             val width = a.optInt("width", 900).coerceIn(400, 1400)

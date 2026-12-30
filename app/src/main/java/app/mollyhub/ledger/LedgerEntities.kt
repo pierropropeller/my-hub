@@ -44,6 +44,7 @@ data class LedgerEntryEntity(
     val notionSyncedAt: Long? = null,
     /** Deleted on the phone; the Notion page still has to be archived. */
     val deleted: Boolean = false,
+    val screenTextId: Long? = null,
 ) {
     /** Signed HKD for totals: spending negative, income positive. Null when not countable in HKD yet. */
     fun signedHkd(): Double? {
@@ -157,6 +158,7 @@ data class LedgerInboxEntity(
     val added: Int = 0,
     val duplicates: Int = 0,
     val processedAt: Long? = null,
+    val text: String? = null,
 )
 
 data class LedgerTotals(val spent: Double, val income: Double)
