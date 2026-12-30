@@ -62,7 +62,13 @@ data class AutoClearRule(
     val scope: String,
     val enabled: Boolean = true,
     val apps: Set<String> = emptySet(),
+    /** "time", or "wifi" = when the [ssid] network has been out of range for [awayMin] minutes. */
+    val kind: String = "time",
+    val ssid: String = "",
+    val awayMin: Int = 10,
 ) {
+    val isWifi: Boolean get() = kind == "wifi"
+
     companion object {
         const val SCOPE_ALL = "all"
         const val SCOPE_APPS = "apps"
@@ -194,7 +200,8 @@ class FeatureStore(private val context: Context) {
                     AutoClearRule(r.getString("id"), r.getString("time"),
                         r.getJSONArray("days").let { d -> List(d.length()) { j -> d.getInt(j) }.toSet() },
                         if (sc == AutoClearRule.SCOPE_TAGGED) AutoClearRule.SCOPE_APPS else sc, r.optBoolean("enabled", true),
-                        if (sc == AutoClearRule.SCOPE_TAGGED) tagged else strings(r.optJSONArray("apps")).toSet())
+                        if (sc == AutoClearRule.SCOPE_TAGGED) tagged else strings(r.optJSONArray("apps")).toSet(),
+                        r.optString("kind", "time"), r.optString("ssid"), r.optInt("awayMin", 10))
                 },
                 tagged = tagged,
                 keepRecent = o.optBoolean("keepRecent", true),
@@ -208,7 +215,7 @@ class FeatureStore(private val context: Context) {
         val c = f(clearFrom(it))
         it[K.autoClear] = JSONObject()
             .put("rules", JSONArray().apply {
-                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled).put("apps", JSONArray(r.apps.sorted()))) }
+                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled).put("apps", JSONArray(r.apps.sorted())).put("kind", r.kind).put("ssid", r.ssid).put("awayMin", r.awayMin)) }
             })
             .put("keepRecent", c.keepRecent).toString()
     }

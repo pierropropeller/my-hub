@@ -21,7 +21,7 @@ object AutoClear {
 
     /** Next moment any enabled rule fires, with the rules due then. */
     fun next(cfg: AutoClearConfig, now: ZonedDateTime): Pair<ZonedDateTime, List<AutoClearRule>>? {
-        val hits = cfg.rules.filter { it.enabled && it.days.isNotEmpty() }.mapNotNull { r ->
+        val hits = cfg.rules.filter { it.enabled && !it.isWifi && it.days.isNotEmpty() }.mapNotNull { r ->
             val t = runCatching { LocalTime.parse(r.time) }.getOrNull() ?: return@mapNotNull null
             (0..7).asSequence().map { now.toLocalDate().plusDays(it.toLong()).atTime(t).atZone(now.zone) }
                 .firstOrNull { it.isAfter(now) && it.dayOfWeek.value in r.days }?.let { it to r }
@@ -33,6 +33,7 @@ object AutoClear {
     suspend fun schedule(context: Context) {
         val app = context.applicationContext as MollyHubApp
         val cfg = app.container.features.autoClearNow()
+        WifiLeave.schedule(context, cfg)
         val am = context.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(context, REQ, Intent(context, AutoClearReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -74,7 +75,7 @@ object AutoClear {
         val cfg = c.features.autoClearNow()
         val now = ZonedDateTime.now(ZoneId.systemDefault())
         val due = cfg.rules.filter { r ->
-            r.enabled && now.dayOfWeek.value in r.days && runCatching {
+            r.enabled && !r.isWifi && now.dayOfWeek.value in r.days && runCatching {
                 val t = LocalDate.now(now.zone).atTime(LocalTime.parse(r.time)).atZone(now.zone)
                 kotlin.math.abs(java.time.Duration.between(t, now).toMinutes()) <= 1
             }.getOrDefault(false)
