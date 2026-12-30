@@ -35,6 +35,8 @@ class ScreenshotService : AccessibilityService() {
         kotlinx.coroutines.CoroutineExceptionHandler { _, e -> Log.w("MollyHub", "screenshot service error", e) })
     private var foreground: String? = null
     private var lastIntervalShot = 0L
+    private var foregroundAt = 0L
+    private val lastText = HashMap<String, String>()
     private var ticker: Job? = null
     internal val container get() = (application as MollyHubApp).container
     private var ledgerCapture: LedgerCapture? = null
@@ -66,6 +68,7 @@ class ScreenshotService : AccessibilityService() {
         if (pkg == foreground) return
         foreground = pkg
         val openedAt = System.currentTimeMillis()
+        foregroundAt = openedAt
         // The interval clock starts when the app comes to the front, so the first interval shot comes
         // N minutes in instead of right next to the on-open burst.
         lastIntervalShot = openedAt
@@ -215,6 +218,40 @@ class ScreenshotService : AccessibilityService() {
             val text = runCatching { FrameCompare.screenText(rootInActiveWindow) }.getOrNull()
             runCatching { container.screenshots.save(shot.first, pkg, trigger, shot.second, null, text); container.notion.kickIfEnabled() }
                 .onFailure { Log.w("MollyHub", "saving screenshot failed", it) }
+        }
+    }
+
+    /** 抓文字: this screen, or (whole) scroll down and collect up to 25 screens. */
+    fun grabText(whole: Boolean) {
+        scope.launch {
+            delay(700) // let the notification shade close
+            val pkg = foreground ?: return@launch
+            val screens = ArrayList<List<String>>()
+            if (whole) showFlash("整頁抓文字中…").also { delay(600); hideFlash() }
+            while (screens.size < (if (whole) 25 else 1)) {
+                val root = rootInActiveWindow ?: break
+                if (root.packageName?.toString() != pkg) break
+                val lines = TextGrab.lines(root)
+                if (screens.lastOrNull() == lines) break
+                screens.add(lines)
+                if (whole) { TextGrab.swipe(this@ScreenshotService); delay(900) }
+            }
+            val lines = TextGrab.merge(screens).map { it.trim() }.filter { it.isNotEmpty() }
+            val text = lines.joinToString("\n")
+            val message = if (text.isEmpty() || lastText[pkg] == text) "這個畫面讀不到新的字" else {
+                lastText[pkg] = text
+                val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                val now = System.currentTimeMillis()
+                container.db.screenTexts().insert(ScreenTextEntity(
+                    takenAt = now, packageName = pkg, appLabel = label, trigger = if (whole) "page" else "manual",
+                    text = text, lineCount = lines.size, screens = screens.size, openedAt = foregroundAt, booked = 0, inboxId = null,
+                ))
+                container.db.screenTexts().prune(now - 30L * 86_400_000L)
+                if (whole) "已抓整頁 ${lines.size} 行（${screens.size} 屏）" else "已抓文字 ${lines.size} 行"
+            }
+            showFlash(message)
+            delay(1200)
+            hideFlash()
         }
     }
 
