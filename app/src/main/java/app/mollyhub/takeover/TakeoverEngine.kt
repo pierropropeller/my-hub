@@ -86,7 +86,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
     }
 
     /** Does what [decide] said: re-post and/or cancel the original. */
-    suspend fun apply(service: NotificationListenerService, sbn: StatusBarNotification, decision: Decision?) {
+    suspend fun apply(service: NotificationListenerService, sbn: StatusBarNotification, decision: Decision?, ledgerTag: String? = null) {
         if (decision == null) return
         val cfg = settings.takeoverNow()
         try {
@@ -102,7 +102,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
                     val ch = dao.channel(decision.channel)
                     // Never lose a notification: if we can't show ours, keep the original.
                     if (ch == null || !canPost()) return
-                    repost(sbn, ch, cfg)
+                    repost(sbn, ch, cfg, ledgerTag)
                     service.cancelNotification(sbn.key)
                 }
                 is Decision.Junk -> service.cancelNotification(sbn.key)
@@ -176,11 +176,14 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
         dao.deleteChannel(key)
     }
 
-    private fun repost(sbn: StatusBarNotification, ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover) {
+    private fun repost(sbn: StatusBarNotification, ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover, ledgerTag: String? = null) {
         val p = NotificationParser.parse(context, sbn)
         val label = appLabel(sbn.packageName)
         val title = p.conversationTitle ?: p.title ?: label
-        val text = p.messages.lastOrNull()?.let { m -> listOfNotNull(m.sender, m.text).joinToString("：") } ?: p.text ?: p.bigText ?: ""
+        // 流水賬 status in front, e.g. 「【已標記✓課金】HK$229.80 …」.
+        val tag = ledgerTag?.let { "【$it】" }.orEmpty()
+        val text = tag + (p.messages.lastOrNull()?.let { m -> listOfNotNull(m.sender, m.text).joinToString("：") } ?: p.text ?: p.bigText ?: "")
+        val big = p.bigText?.let { tag + it }
         val b = Notification.Builder(context, ensureChannel(ch))
             .setSmallIcon(Icon.createWithBitmap(iconBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS)))
             .setSubText(listOfNotNull(ch?.name ?: "待定", label).joinToString(" · "))
@@ -194,15 +197,81 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             ?: badgeBitmap(ch?.iconPath ?: TakeoverIcons.HOURGLASS, ch?.color ?: PENDING_COLOR)
         if (cfg.iconSide == SettingsStore.SIDE_LEFT) {
             val id = if (useApp) "th_app_${sbn.packageName}" else "th_${ch?.key ?: "pending"}"
-            asConversation(b, id, if (useApp) label else ch?.name ?: "待定", title, p.bigText ?: text, sbn.postTime, avatar)
+            asConversation(b, id, if (useApp) label else ch?.name ?: "待定", title, big ?: text, sbn.postTime, avatar)
         } else {
             b.setContentTitle(title).setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(p.bigText ?: text))
+                .setStyle(Notification.BigTextStyle().bigText(big ?: text))
                 .setLargeIcon(Icon.createWithBitmap(avatar))
         }
         if (ch?.key == "otp") b.setTimeoutAfter(10 * 60_000L)
+        // No Android-guessed buttons (it read the footer address as "Open map"); ours instead.
+        b.setAllowSystemGeneratedContextualActions(false)
+        val haystack = listOfNotNull(p.title, p.text, p.bigText, p.subText).joinToString("\n")
+        findCode(haystack)?.let { code ->
+            val pi = PendingIntent.getBroadcast(context, ("code:" + sbn.key).hashCode(),
+                Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.EXTRA_CODE, code),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(Notification.Action.Builder(null as Icon?, "複製驗證碼 $code", pi).build())
+        }
+        findLink(haystack)?.let { url ->
+            val pi = PendingIntent.getActivity(context, ("link:" + sbn.key).hashCode(),
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(Notification.Action.Builder(null as Icon?, "打開連結", pi).build())
+        }
         b.extras.putString(EXTRA_ORIGINAL_KEY, sbn.key)
+        val groupKey = groupKeyFor(ch, cfg)
+        if (groupKey != null) b.setGroup(groupKey).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
         nm.notify(TAG, sbn.key.hashCode(), b.build())
+        if (groupKey != null) runCatching { postSummary(groupKey, ch, cfg) }.onFailure { Log.w("MollyHub", "group summary failed", it) }
+    }
+
+    // ---- Grouping: one swipe on the group header clears every re-post in it ----
+
+    private fun groupKeyFor(ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover): String? = when (cfg.groupMode) {
+        SettingsStore.GROUP_NONE -> null
+        SettingsStore.GROUP_CATEGORY -> "mh_takeover_${ch?.key ?: "pending"}"
+        else -> "mh_takeover_all"
+    }
+
+    private val summaryChannelId = "th_summary"
+
+    /** Header of the group. It never alerts itself (children alert per their own channel). */
+    private fun postSummary(groupKey: String, ch: TakeoverChannelEntity?, cfg: SettingsStore.Takeover) {
+        val children = nm.activeNotifications.filter {
+            it.tag == TAG && it.notification.group == groupKey && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+        }.sortedByDescending { it.notification.`when` }
+        if (children.isEmpty()) return
+        val all = cfg.groupMode != SettingsStore.GROUP_CATEGORY
+        val channelId = if (all) {
+            ensureGroup()
+            nm.createNotificationChannel(NotificationChannel(summaryChannelId, "代發通知分組", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                group = GROUP; description = "把代發通知收在一起的標題列，本身不響也不彈出"
+                setSound(null, null); enableVibration(false)
+            })
+            summaryChannelId
+        } else ensureChannel(ch)
+        val name = if (all) "代發通知" else ch?.name ?: "待定"
+        val style = Notification.InboxStyle().setSummaryText("${children.size} 則")
+        children.take(6).forEach { n ->
+            val e = n.notification.extras
+            val t = e.getCharSequence(Notification.EXTRA_TITLE) ?: e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+            val x = e.getCharSequence(Notification.EXTRA_TEXT)
+            style.addLine(listOfNotNull(t, x).joinToString("："))
+        }
+        val icon = if (all) TakeoverIcons.ARCHIVE else ch?.iconPath ?: TakeoverIcons.HOURGLASS
+        val b = Notification.Builder(context, channelId)
+            .setSmallIcon(Icon.createWithBitmap(iconBitmap(icon)))
+            .setContentTitle("$name · ${children.size} 則")
+            .setContentText(children.mapNotNull { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) }.distinct().take(3).joinToString("、"))
+            .setStyle(style)
+            .setGroup(groupKey).setGroupSummary(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        if (!all) ch?.let { b.setColor(it.color.toInt()) }
+        nm.notify(SUMMARY_TAG, groupKey.hashCode(), b.build())
     }
 
     /**
@@ -295,6 +364,7 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
     companion object {
         const val GROUP = "takeover"
         const val TAG = "takeover"
+        const val SUMMARY_TAG = "takeover_summary"
         const val EXTRA_ORIGINAL_KEY = "mollyhub.original_key"
 
         /** Draws 24×24 path data as a white stroke on a transparent 96×96 bitmap (status-bar icon). */
@@ -331,6 +401,20 @@ class TakeoverEngine(private val context: Context, private val db: MollyDb, priv
             })
             return bmp
         }
+
+        private val CODE_HINT = Regex("(?i)驗證碼|验证码|認證碼|密碼|密码|校驗碼|動態碼|otp|one[- ]time|verification|security code|passcode|\\bcode\\b|確認碼|認証コード|確認コード")
+        private val CODE = Regex("(?<![\\d\\-:/.,$])(\\d{4,8})(?![\\d\\-:/.,%])")
+
+        /** A one-time code: only when the text talks about a code; a 4–8 digit number not part of a date, time or amount. */
+        fun findCode(text: String): String? {
+            if (!CODE_HINT.containsMatchIn(text)) return null
+            return CODE.findAll(text).map { it.groupValues[1] }
+                .firstOrNull { !(it.length == 4 && it.toInt() in 1990..2099) }
+        }
+
+        private val LINK = Regex("https?://[^\\s<>\"'）)]+")
+
+        fun findLink(text: String): String? = LINK.find(text)?.value?.trimEnd('.', ',', '。', '，')
 
         fun inputOf(n: NotificationEntity) = RuleInput(
             packageName = n.packageName, channelId = n.channelId, title = n.title, text = n.text,

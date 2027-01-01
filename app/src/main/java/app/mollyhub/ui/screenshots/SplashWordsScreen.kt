@@ -1,6 +1,7 @@
 package app.mollyhub.ui.screenshots
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -65,7 +66,7 @@ fun SplashWordsScreen(c: AppContainer, onBack: () -> Unit) {
             title = { Text("開屏廣告偵測", fontWeight = FontWeight.SemiBold) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
         )
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Hint("一開 App 時，畫面上如果有按鈕的字剛好是下面其中一個（倒數秒數不算，例如「跳過 3」也算「跳過」），就當成開屏廣告，等它消失才開始截。SplashActivity 這類啟動頁也會自動略過。")
 
             SectionTitle("所有 App 通用")

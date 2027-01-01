@@ -44,6 +44,8 @@ data class LedgerEntryEntity(
     val notionSyncedAt: Long? = null,
     /** Deleted on the phone; the Notion page still has to be archived. */
     val deleted: Boolean = false,
+    /** Read from 截圖 › 抓文字 (screen_texts.id). */
+    val screenTextId: Long? = null,
 ) {
     /** Signed HKD for totals: spending negative, income positive. Null when not countable in HKD yet. */
     fun signedHkd(): Double? {
@@ -61,6 +63,7 @@ data class LedgerEntryEntity(
         const val SRC_SHOT = "shot"
         const val SRC_MANUAL = "manual"
         const val SRC_MCP = "mcp"
+        const val SRC_TEXT = "text"
         const val BY_RULE = "rule"
         const val BY_BUTLER = "butler"
         const val BY_ME = "me"
@@ -157,6 +160,8 @@ data class LedgerInboxEntity(
     val added: Int = 0,
     val duplicates: Int = 0,
     val processedAt: Long? = null,
+    /** kind = text: lines read from a screen that refused screenshots (no images). */
+    val text: String? = null,
 )
 
 data class LedgerTotals(val spent: Double, val income: Double)
@@ -166,6 +171,7 @@ interface LedgerDao {
     @Insert suspend fun insert(e: LedgerEntryEntity): Long
     @Update suspend fun update(e: LedgerEntryEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<LedgerEntryEntity>)
+    @Query("SELECT * FROM ledger_entries WHERE name = :name AND category IS NULL AND deleted = 0 AND internal = 0") suspend fun uncategorisedNamed(name: String): List<LedgerEntryEntity>
     @Query("SELECT * FROM ledger_entries WHERE id = :id") suspend fun get(id: Long): LedgerEntryEntity?
     @Query("SELECT * FROM ledger_entries WHERE id = :id") fun observe(id: Long): Flow<LedgerEntryEntity?>
     @Query("SELECT category AS name, COUNT(*) AS n FROM ledger_entries WHERE deleted = 0 AND category IS NOT NULL GROUP BY category")
@@ -180,6 +186,11 @@ interface LedgerDao {
     suspend fun byNotification(nid: Long): LedgerEntryEntity?
     @Query("SELECT * FROM ledger_entries WHERE deleted = 0 AND at >= :from AND at < :to AND ABS(amount - :amount) < 0.005")
     suspend fun sameAmount(from: Long, to: Long, amount: Double): List<LedgerEntryEntity>
+    @Query("SELECT * FROM ledger_entries WHERE deleted = 0 AND screenTextId = :id ORDER BY at DESC")
+    suspend fun byScreenText(id: Long): List<LedgerEntryEntity>
+    @Query("SELECT * FROM ledger_entries WHERE deleted = 0 AND screenTextId = :id ORDER BY at DESC")
+    fun observeByScreenText(id: Long): Flow<List<LedgerEntryEntity>>
+    @Query("SELECT * FROM ledger_inbox WHERE kind = 'text' AND createdAt >= :since") suspend fun textInboxSince(since: Long): List<LedgerInboxEntity>
     @Query("SELECT * FROM ledger_entries WHERE deleted = 0 AND inboxId = :inboxId ORDER BY at DESC")
     suspend fun byInbox(inboxId: Long): List<LedgerEntryEntity>
     @Query("SELECT * FROM ledger_entries WHERE deleted = 1 OR notionSyncedAt IS NULL OR updatedAt > notionSyncedAt ORDER BY at LIMIT :limit")

@@ -157,7 +157,7 @@ fun LedgerMonthSheet(c: AppContainer, selected: LocalDate, onDismiss: () -> Unit
 /** Full screens 44b-4 / 44b-5: 支出 or 行情 with 日週月年. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LedgerFullScreen(c: AppContainer, mode: String, day: LocalDate, onBack: () -> Unit) {
+fun LedgerFullScreen(c: AppContainer, mode: String, day: LocalDate, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     var kind by rememberSaveable { mutableStateOf(if (mode == "ant") "d" else "m") }
     val cfg by c.features.ledger.collectAsState(initial = LedgerConfig())
     val sym = cfg.tickers.firstOrNull() ?: "ANT"
@@ -170,13 +170,15 @@ fun LedgerFullScreen(c: AppContainer, mode: String, day: LocalDate, onBack: () -
             Segmented(listOf("d" to "日", "w" to "週", "m" to "月", "y" to "年"), kind) { kind = it }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (mode == "ant") AntFull(c, sym, kind, day) else CatFull(c, kind, day)
+            if (mode == "ant") AntFull(c, sym, kind, day) else CatFull(c, kind, day) { cat ->
+                onOpen("ledger/cat?name=${android.net.Uri.encode(cat)}&kind=$kind&day=${day.toEpochDay()}")
+            }
         }
     }
 }
 
 @Composable
-private fun CatFull(c: AppContainer, kind: String, day: LocalDate) {
+private fun CatFull(c: AppContainer, kind: String, day: LocalDate, onCat: (String) -> Unit) {
     val p = remember(kind, day) { period(kind, day) }
     val rows by remember(p) { c.ledger.observeRange(ms(p.from), ms(p.to)) }.collectAsState(initial = emptyList())
     val out = rows.filter { !it.internal && it.direction == LedgerEntryEntity.OUT }
@@ -192,7 +194,7 @@ private fun CatFull(c: AppContainer, kind: String, day: LocalDate) {
         if (cats.isEmpty()) Text("這段時間沒有支出", color = Molly.Faint, fontSize = 13.sp)
         cats.forEachIndexed { i, (n, v) ->
             if (i > 0) HorizontalDivider(color = Molly.Line)
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.fillMaxWidth().clickable { onCat(n) }.heightIn(min = 52.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(catColor(n)))
                 Column(Modifier.weight(1f)) {
@@ -200,6 +202,7 @@ private fun CatFull(c: AppContainer, kind: String, day: LocalDate) {
                     Text("${v.second} 筆 · ${(v.first / total * 100).toInt()}%", fontSize = 12.sp, color = Molly.TextDim)
                 }
                 Text(kShort(v.first), fontWeight = FontWeight.ExtraBold)
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Molly.TextDim, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -252,6 +255,48 @@ private fun AntFull(c: AppContainer, sym: String, kind: String, day: LocalDate) 
                 DailyChart(l, 240.dp)
                 RangeBox("這段時間", l.maxOf { it.second }, l.minOf { it.second })
             }
+        }
+    }
+}
+
+/** 44b-6: every 支出 entry of one category in the period, newest day first, with day subtotals. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LedgerCatEntriesScreen(c: AppContainer, cat: String, kind0: String, day: LocalDate, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    var kind by rememberSaveable { mutableStateOf(kind0) }
+    val p = remember(kind, day) { period(kind, day) }
+    val rows by remember(p) { c.ledger.observeRange(ms(p.from), ms(p.to)) }.collectAsState(initial = emptyList())
+    val list = rows.filter { !it.internal && it.direction == LedgerEntryEntity.OUT && (it.category ?: "未分類") == cat }.sortedByDescending { it.at }
+    val total = list.sumOf { it.hkdValue() ?: 0.0 }
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(12.dp).clip(RoundedCornerShape(6.dp)).background(catColor(cat)))
+                    Text(cat, fontWeight = FontWeight.Bold)
+                }
+            },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+        )
+        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+            Segmented(listOf("d" to "日", "w" to "週", "m" to "月", "y" to "年"), kind) { kind = it }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("${p.label} · ${list.size} 筆", fontSize = 12.sp, color = Molly.TextDim)
+            Text("HK$" + "%,.0f".format(total), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            if (list.isEmpty()) Text("這段時間沒有這個分類的支出", color = Molly.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+            list.groupBy { timeOf(it.at).toLocalDate() }.forEach { (d, l) ->
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 2.dp)) {
+                    Text("${d.monthValue}/${d.dayOfMonth}（${wd(d)}）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Molly.TextDim, modifier = Modifier.weight(1f))
+                    Text("HK$" + "%,.0f".format(l.sumOf { it.hkdValue() ?: 0.0 }), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Molly.TextDim)
+                }
+                l.forEachIndexed { i, e ->
+                    if (i > 0) HorizontalDivider(color = Molly.Line)
+                    EntryRow(e) { onOpen("ledger/entry/${e.id}") }
+                }
+            }
+            Text("只列這個分類、這段時間的條目，新的在上面。點一筆打開記錄詳情，可以在那邊改分類。", fontSize = 12.sp, color = Molly.Muted,
+                modifier = Modifier.padding(top = 20.dp))
         }
     }
 }

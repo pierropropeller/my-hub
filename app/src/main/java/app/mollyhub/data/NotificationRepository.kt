@@ -133,7 +133,11 @@ class NotificationRepository(
     }
 
     /** Every notification whose text matches, newest first (search in the 通知 tab). */
-    suspend fun searchAll(text: String) = notifications.search(0, Long.MAX_VALUE, null, null, text, 300)
+    /** 通知 search: any part of title/body/conversation, optionally inside one app (all dates). */
+    suspend fun searchAll(text: String?, pkg: String? = null) =
+        notifications.search(0, Long.MAX_VALUE, pkg, null, text?.takeIf { it.isNotBlank() }?.let { "%$it%" }, 300)
+    /** Apps by notification count since [from], for the search App chips. */
+    suspend fun appCounts(from: Long) = notifications.appCounts(from)
     fun observeRange(from: Long, to: Long) = notifications.observeRange(from, to)
     fun observeCategoryCounts(from: Long, to: Long) = notifications.observeCategoryCounts(from, to)
     fun observeDayCounts(from: Long, to: Long, offsetMs: Long) = notifications.observeDayCounts(from, to, offsetMs)

@@ -27,6 +27,32 @@ object FrameCompare {
 
     fun sameAs(a: IntArray, b: IntArray) = diff(a, b) < 4
 
+    /**
+     * The app's area is solid black while the status bar still shows: what some phones hand back for a
+     * 不准截圖 (FLAG_SECURE) window instead of refusing the screenshot. A real dark screen always has some
+     * text or icons in it, so it needs almost every sampled pixel to be black.
+     */
+    fun blackedOut(b: Bitmap): Boolean {
+        val w = b.width; val h = b.height
+        if (w < 40 || h < 80) return false
+        val top = (h * 0.07).toInt(); val bottom = (h * 0.95).toInt()
+        val row = IntArray(w)
+        var total = 0; var dark = 0
+        var y = top
+        while (y < bottom) {
+            b.getPixels(row, 0, w, 0, y, w, 1)
+            var x = 0
+            while (x < w) {
+                val c = row[x]
+                val grey = ((c shr 16 and 255) * 30 + (c shr 8 and 255) * 59 + (c and 255) * 11) / 100
+                total++; if (grey < 14) dark++
+                x += 6
+            }
+            y += 6
+        }
+        return total > 0 && dark >= total * 0.997
+    }
+
     /** Visible text and descriptions on screen, top to bottom, de-duplicated. */
     fun screenText(root: AccessibilityNodeInfo?, maxChars: Int = 12_000): String? {
         root ?: return null

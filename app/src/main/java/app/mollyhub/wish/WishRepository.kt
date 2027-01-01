@@ -20,6 +20,7 @@ class WishRepository(private val context: Context, db: MollyDb, private val read
 
     suspend fun delete(w: WishEntity) {
         dao.delete(w.id)
+        w.notionPageId?.let { WishPrefs.setNotionTrash(context, WishPrefs.notionTrash(context) + it) }
         withContext(Dispatchers.IO) { w.photoList.forEach { runCatching { file(it).delete() } } }
     }
 

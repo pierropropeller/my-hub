@@ -64,6 +64,8 @@ fun WeekStrip(
     counts: Map<LocalDate, Int>,
     onPick: (LocalDate) -> Unit,
     onVisible: (from: LocalDate, to: LocalDate) -> Unit = { _, _ -> },
+    /** A small mark in the cell's top-right corner (時間線: the 生理期 drop). */
+    badge: (@Composable (day: LocalDate) -> Unit)? = null,
     /** What goes under each date instead of the activity dot (the 流水賬 puts the day's net there). */
     below: (@Composable (day: LocalDate, selected: Boolean) -> Unit)? = null,
 ) {
@@ -143,6 +145,7 @@ fun WeekStrip(
                                     .background(if ((counts[d] ?: 0) > 0) Molly.Pink else Molly.Bg)
                             )
                         }
+                        if (badge != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp)) { badge(d) }
                         // Pink line + month name before each 1st; a faint line between weeks.
                         if (d.dayOfMonth == 1) {
                             Box(Modifier.align(Alignment.CenterStart).width(1.5.dp).height(42.dp).background(Molly.Pink))
@@ -170,4 +173,27 @@ data class StripSpan(val from: LocalDate, val to: LocalDate) {
             if (from in current && to.minusDays(1) in current) current
             else StripSpan(mondayOf(from).minusWeeks(2), mondayOf(to).plusWeeks(3))
     }
+}
+
+/** Highlight colours for a week's highest value (board 51g): 通知 red, 步數／對話 green like 流水賬. */
+object StripColors {
+    @Composable fun red() = if (Molly.light) androidx.compose.ui.graphics.Color(0xFFC62828) else androidx.compose.ui.graphics.Color(0xFFFF8A80)
+    @Composable fun green() = if (Molly.light) androidx.compose.ui.graphics.Color(0xFF1E7B4A) else androidx.compose.ui.graphics.Color(0xFF9BE3B4)
+}
+
+/** True when [d] holds the highest value of its Monday–Sunday week (ties all count; zero never does). */
+fun <T : Comparable<T>> isWeekMax(values: Map<LocalDate, T>, d: LocalDate): Boolean {
+    val v = values[d] ?: return false
+    val mon = mondayOf(d)
+    val week = (0L..6L).mapNotNull { values[mon.plusDays(it)] }
+    val max = week.maxOrNull() ?: return false
+    return v == max && (v as? Number)?.toDouble() != 0.0
+}
+
+/** The small value under a date in the week strip. */
+@Composable
+fun StripValue(text: String, isMax: Boolean, selected: Boolean, maxColor: androidx.compose.ui.graphics.Color) {
+    Text(text.ifEmpty { " " }, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false,
+        fontWeight = if (isMax) FontWeight.Bold else FontWeight.Normal,
+        color = when { isMax -> maxColor; selected -> Molly.PinkText; else -> Molly.Muted })
 }

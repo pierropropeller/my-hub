@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,6 +59,8 @@ import app.mollyhub.accounts.AccountProfiles
 import app.mollyhub.bili.BiliLoginActivity
 import app.mollyhub.bili.BiliSession
 import app.mollyhub.bili.Transcriber
+import app.mollyhub.claude.ClaudeClient
+import app.mollyhub.claude.ClaudeLoginActivity
 import app.mollyhub.taobao.TaobaoLoginActivity
 import app.mollyhub.taobao.TaobaoSession
 import app.mollyhub.ui.theme.Molly
@@ -110,7 +113,7 @@ private fun TranscribeCard(tr: Transcriber) {
 /** 帳號管理: one card per web login (X, Taobao) with avatar, name, status and 登入 / 登出. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
+fun AccountsScreen(c: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val profiles = remember { AccountProfiles(context) }
@@ -124,6 +127,7 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
         scope.launch {
             XWebSession.refreshProfile(context, c.x.client)
             app.mollyhub.bili.BiliSession.refreshProfile(context)
+            c.claude.refreshProfile()
             withContext(Dispatchers.IO) {
                 if (TaobaoSession.loggedIn()) {
                     TaobaoSession.nick()?.let { profiles.put(AccountProfiles.TAOBAO, "nick" to it) }
@@ -144,9 +148,10 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
     // First visit after a login: fill in what the card is missing.
     var autoKey by remember { mutableStateOf("") }
     LaunchedEffect(tick) {
-        val key = "${XWebSession.loggedIn()}/${TaobaoSession.loggedIn()}/${BiliSession.loggedIn()}"
+        val key = "${XWebSession.loggedIn()}/${TaobaoSession.loggedIn()}/${BiliSession.loggedIn()}/${ClaudeClient.loggedIn()}"
         val biliMissing = BiliSession.loggedIn() && profiles.get(AccountProfiles.BILI, "name") == null
-        val xMissing = (XWebSession.loggedIn() && profiles.avatar(AccountProfiles.X) == null) || biliMissing
+        val claudeMissing = ClaudeClient.loggedIn() && profiles.get(AccountProfiles.CLAUDE, "name") == null && profiles.get(AccountProfiles.CLAUDE, "email") == null
+        val xMissing = (XWebSession.loggedIn() && profiles.avatar(AccountProfiles.X) == null) || biliMissing || claudeMissing
         val tbMissing = TaobaoSession.loggedIn() && profiles.get(AccountProfiles.TAOBAO, "avatar_pending") != null
         if ((xMissing || tbMissing) && !refreshing && key != autoKey) { autoKey = key; refresh() }
     }
@@ -157,7 +162,7 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
             actions = { IconButton(onClick = { refresh() }, enabled = !refreshing) { Icon(Icons.Outlined.Refresh, "重新整理") } },
         )
-        key(tick) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        key(tick) { Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val xIn = XWebSession.loggedIn()
             val xHandle = profiles.get(AccountProfiles.X, "handle")
             AccountCard(
@@ -195,6 +200,27 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
                 onLogin = { context.startActivity(Intent(context, BiliLoginActivity::class.java)) },
                 onLogout = { BiliSession.logout(context) { tick++ } },
             )
+            val claudeIn = ClaudeClient.loggedIn()
+            AccountCard(
+                service = "Claude",
+                badge = "C", badgeBg = Color(0xFFD97757), badgeFg = Color.White,
+                avatar = null,
+                subtitle = if (!claudeIn) "未登入 · 讓 Claude 經 MollyHub 幫你整理 claude.ai 對話標題"
+                    else listOfNotNull(profiles.get(AccountProfiles.CLAUDE, "name"), profiles.get(AccountProfiles.CLAUDE, "email")).joinToString(" · ").ifEmpty { "已登入" },
+                loggedIn = claudeIn,
+                onLogin = { context.startActivity(Intent(context, ClaudeLoginActivity::class.java)) },
+                onLogout = { c.claude.logout { tick++ } },
+            )
+            val grokIn = app.mollyhub.grok.GrokClient.loggedIn()
+            AccountCard(
+                service = "Grok",
+                badge = "G", badgeBg = Color(0xFF24323F), badgeFg = Color.White,
+                avatar = null,
+                subtitle = if (!grokIn) "未登入 · 常駐通知顯示 Grok 用量" else "已登入",
+                loggedIn = grokIn,
+                onLogin = { context.startActivity(Intent(context, app.mollyhub.grok.GrokLoginActivity::class.java)) },
+                onLogout = { app.mollyhub.grok.GrokClient.logout { tick++ } },
+            )
             TranscribeCard(c.bili.transcriber)
             Surface(shape = RoundedCornerShape(20.dp), color = Molly.SurfaceHigh, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -217,7 +243,9 @@ fun AccountsScreen(c: AppContainer, onBack: () -> Unit) {
 private fun AccountCard(
     service: String, badge: String, badgeBg: Color, badgeFg: Color, avatar: Bitmap?,
     subtitle: String, loggedIn: Boolean, onLogin: () -> Unit, onLogout: () -> Unit,
+    extra: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
 ) = AccountCardShell(service, badge, badgeBg, badgeFg, avatar, subtitle) {
+    extra?.invoke(this)
     if (loggedIn) {
         OutlinedButton(onClick = onLogin) { Text("重新登入") }
         Spacer(Modifier.width(8.dp))

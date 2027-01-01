@@ -93,7 +93,7 @@ fun formatDurationChip(ms: Long): String = if (ms >= 2 * 3_600_000L) "${ms / 3_6
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
+fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}, onOpenSettings: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var granted by remember { mutableStateOf(Permissions.usageAccessGranted(context)) }
@@ -108,7 +108,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("時間線", fontWeight = FontWeight.SemiBold) },
+            title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.TIMELINE) },
             actions = {
                 IconButton(onClick = vm::toggleMonth) { Icon(Icons.Outlined.CalendarMonth, "月曆") }
                 IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Tune, "時間線設定") }
@@ -137,11 +137,15 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
 
         MapBanner(s.location, onOpenMap, onOpenLocationSettings)
 
-        WeekStrip(s.date, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onVisible = vm::stripVisible) { d, sel ->
-            val st = s.weekSteps[d]
-            Text(st?.let(::kSteps) ?: " ", fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                color = if (sel) Molly.PinkText else Molly.Muted)
-        }
+        WeekStrip(s.date, s.weekUsage.mapValues { (it.value / 60_000).toInt() }, onPick = vm::selectDate, onVisible = vm::stripVisible,
+            below = { d, sel ->
+                val st = s.weekSteps[d]
+                val top = app.mollyhub.ui.common.isWeekMax(s.weekSteps, d)
+                Text(st?.let(::kSteps) ?: " ", fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                    color = if (top) app.mollyhub.ui.common.StripColors.green() else if (sel) Molly.PinkText else Molly.Muted)
+            },
+            badge = if (s.period.show) { d -> PeriodBadge(s.period.marks[d]) } else null,
+        )
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Stat("螢幕使用", formatDuration(s.screenMs), Modifier.weight(1f))
@@ -181,6 +185,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
                         is TimelineRow.Place -> "p${r.p.stay.start}"
                         is TimelineRow.Move -> "m${r.m.start}"
                         is TimelineRow.Mock -> "k${r.m.start}"
+                        is TimelineRow.Checkin -> "ck${r.s.id}"
                     }
                 }) { r ->
                     when (r) {
@@ -191,6 +196,7 @@ fun TimelineScreen(vm: TimelineViewModel, onOpenMap: () -> Unit = {}, onOpenLoca
                         is TimelineRow.Place -> PlaceRow(r, onRename = { renaming = r.p })
                         is TimelineRow.Move -> MoveRow(r)
                         is TimelineRow.Mock -> MockRow(r)
+                        is TimelineRow.Checkin -> CheckinRow(r) { onOpen("checkin/${r.s.id}") }
                     }
                 }
             }
@@ -299,24 +305,94 @@ private fun SmallLine(time: String, icon: ImageVector, label: String, color: and
 /** 7.6k / 820 */
 internal fun kSteps(v: Long) = if (v >= 1000) "%.1fk".format(v / 1000.0) else "$v"
 
-/** 45f: 步數｜螢幕使用 calendar sheet; orange dot = MollyHub had a gap that day. */
+/** 45f: 步數｜螢幕使用｜生理期 calendar sheet; orange dot = MollyHub had a gap that day; the corner drop = 生理期. */
 @Composable
 private fun TimelineCalendar(s: TimelineUiState, vm: TimelineViewModel) {
     var tab by remember { mutableStateOf("steps") }
-    val steps = tab == "steps"
-    val maxSteps = (s.monthSteps.values.maxOrNull() ?: 0L).toFloat()
+    val pv = s.period
+    if (!pv.show && tab == "period") tab = "steps"
     val maxUse = (s.monthUsage.values.maxOrNull() ?: 0L).toFloat()
+    val badge: (LocalDate) -> (@Composable () -> Unit)? = { d -> pv.marks[d]?.let { m -> { PeriodBadge(m) } } }
+    val periodTint = PeriodColors.periodTint
+    val windowTint = PeriodColors.windowTint
+    val predicted = PeriodColors.predicted
     app.mollyhub.ui.common.CalendarSheet(
         month = s.month, selected = s.date, onMonth = { vm.shiftMonth(it.monthValue.toLong() - s.month.monthValue + 12L * (it.year - s.month.year)) },
         cell = { d ->
             val gap = if (d in s.monthGapDays) Molly.Warn else null
-            if (steps) s.monthSteps[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let(::kSteps) ?: "", app.mollyhub.ui.common.stepTier(v ?: 0L), gap) }
-            else s.monthUsage[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let { "%.1fh".format(it / 3_600_000.0) } ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0L).toFloat(), maxUse), gap) }
+            val b = if (pv.show) badge(d) else null
+            val fut = b != null
+            when (tab) {
+                "steps" -> s.monthSteps[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let(::kSteps) ?: "", app.mollyhub.ui.common.stepTier(v ?: 0L), gap, b, fut) }
+                "screen" -> s.monthUsage[d].let { v -> app.mollyhub.ui.common.CalCell(v?.let { "%.1fh".format(it / 3_600_000.0) } ?: "", app.mollyhub.ui.common.pinkTint((v ?: 0L).toFloat(), maxUse), gap, b, fut) }
+                else -> when (pv.marks[d]) {
+                    app.mollyhub.period.DayMark.PERIOD -> app.mollyhub.ui.common.CalCell(periodDayLabel(pv, d), periodTint, null, b, true)
+                    app.mollyhub.period.DayMark.PREDICTED -> app.mollyhub.ui.common.CalCell("預計", null, null, b, true, dashed = predicted)
+                    app.mollyhub.period.DayMark.OVULATION -> app.mollyhub.ui.common.CalCell("排卵日", windowTint, null, b, true)
+                    app.mollyhub.period.DayMark.WINDOW -> app.mollyhub.ui.common.CalCell("", windowTint, null, b, true)
+                    null -> app.mollyhub.ui.common.CalCell()
+                }
+            }
         },
-        extremes = if (steps) app.mollyhub.ui.common.extremes(s.monthSteps, "最多", "最少") { "%,d 步".format(it) }
-            else app.mollyhub.ui.common.extremes(s.monthUsage.filterValues { it > 0 }, "最多", "最少") { formatDuration(it) },
-        note = if (steps) "滿 7 千步淺粉、1 萬步粉色；橘點是 MollyHub 那天曾停止運作。今日未完不計。" else "格子越粉螢幕用得越久；橘點是 MollyHub 那天曾停止運作。今日未完不計。",
-        onPick = vm::selectDate, onDismiss = vm::toggleMonth,
-        tabs = listOf("steps" to "步數", "screen" to "螢幕使用"), tab = tab, onTab = { tab = it },
+        extremes = when (tab) {
+            "steps" -> app.mollyhub.ui.common.extremes(s.monthSteps, "最多", "最少") { "%,d 步".format(it) }
+            "screen" -> app.mollyhub.ui.common.extremes(s.monthUsage.filterValues { it > 0 }, "最多", "最少") { formatDuration(it) }
+            else -> periodRows(pv)
+        },
+        note = when (tab) {
+            "steps" -> "滿 7 千步淺粉、1 萬步粉色；橘點是 MollyHub 那天曾停止運作。今日未完不計。"
+            "screen" -> "格子越粉螢幕用得越久；橘點是 MollyHub 那天曾停止運作。今日未完不計。"
+            else -> if (!pv.hasData) "還沒有記錄。叫管家記（period_save），或在 Notion Period/Log 加一行，時間線設定可以立即同步。"
+                else "粉色是經期、虛線是預計" + (if (pv.ovulation) "、紫色是中段窗（下次經期前 14 日推算）" else "") + "，只是日曆估算。"
+        },
+        onPick = { if (it <= LocalDate.now()) vm.selectDate(it) }, onDismiss = vm::toggleMonth,
+        tabs = listOf("steps" to "步數", "screen" to "螢幕使用") + (if (pv.show) listOf("period" to "生理期") else emptyList()), tab = tab, onTab = { tab = it },
+        aheadMonths = if (pv.show) 3 else 0,
+    )
+}
+
+/** "D1"… on real period days. */
+private fun periodDayLabel(pv: PeriodView, d: LocalDate): String {
+    var start = d
+    while (pv.marks[start.minusDays(1)] == app.mollyhub.period.DayMark.PERIOD) start = start.minusDays(1)
+    return "D${java.time.temporal.ChronoUnit.DAYS.between(start, d) + 1}"
+}
+
+/** The rows under the 生理期 grid: last start, next expected, the estimated ovulation day. */
+@Composable
+private fun periodRows(pv: PeriodView): List<app.mollyhub.ui.common.CalExtreme> {
+    val st = pv.status ?: return emptyList()
+    val today = LocalDate.now()
+    return listOfNotNull(
+        st.latest?.let { l ->
+            app.mollyhub.ui.common.CalExtreme("上次", l.start, st.periodDay?.let { "經期第 $it 天" }
+                ?: "已過 ${java.time.temporal.ChronoUnit.DAYS.between(l.start, today) + 1} 天", PeriodColors.drop)
+        },
+        st.nextStart?.let { n ->
+            val left = java.time.temporal.ChronoUnit.DAYS.between(today, n)
+            app.mollyhub.ui.common.CalExtreme("預計下次", n, when {
+                left > 0 -> "還有 $left 天 · 週期 ${st.cycle}"
+                left == 0L -> "今日 · 週期 ${st.cycle}"
+                else -> "遲了 ${-left} 天"
+            }, PeriodColors.predicted)
+        },
+        st.ovulation?.takeIf { pv.ovulation && st.nextStart != null && st.nextStart > today }?.let { o ->
+            app.mollyhub.ui.common.CalExtreme("排卵日", o, if (o >= today) "中段窗 ${o.minusDays(5).monthValue}/${o.minusDays(5).dayOfMonth} 起" else "已過", PeriodColors.ovulation)
+        },
+    )
+}
+
+/** 打卡 · 名稱, with my photo (or the reference) and the 感覺 · 備註 line. */
+@Composable
+private fun CheckinRow(r: TimelineRow.Checkin, onClick: () -> Unit) {
+    val s = r.s
+    val repo = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.mollyhub.MollyHubApp).container.checkins
+    RangeRow(
+        icon = { app.mollyhub.ui.checkin.SpotThumb(repo, s.copy(refPhotos = s.myPhotos.ifEmpty { s.refPhotos }), 32.dp, 8.dp, badge = false) },
+        title = "打卡 · ${s.name}",
+        range = listOfNotNull(s.feel, s.checkNote.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "已打卡" },
+        right = t(s.checkedAt!!),
+        rail = Molly.Ok,
+        modifier = Modifier.clickable(onClick = onClick),
     )
 }

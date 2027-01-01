@@ -26,6 +26,8 @@ data class FoodMealEntity(
     /** Notion page ids of Food Contact rows (同邊個), JSON array. */
     val peopleJson: String = "[]",
     val editedAt: Long = 0,
+    /** HH:mm when the meal was eaten, if known (Notion date with a time, or food_log_save). */
+    val time: String? = null,
 )
 
 /** Food List row (name, 類型, 陣營). */
@@ -53,6 +55,9 @@ interface FoodDao {
     @Query("SELECT * FROM food_meal WHERE epochDay >= :from AND epochDay < :to ORDER BY epochDay, id")
     suspend fun range(from: Long, to: Long): List<FoodMealEntity>
 
+    @Query("SELECT * FROM food_meal WHERE id = :id")
+    suspend fun byId(id: Long): FoodMealEntity?
+
     @Query("SELECT * FROM food_meal WHERE notionId = :notionId")
     suspend fun byNotion(notionId: String): FoodMealEntity?
 
@@ -67,6 +72,21 @@ interface FoodDao {
 
     @Upsert suspend fun upsertItems(items: List<FoodItemEntity>)
     @Upsert suspend fun upsertContacts(items: List<FoodContactEntity>)
+
+    /** Meals saved on the phone that are not in Notion yet. */
+    @Query("SELECT * FROM food_meal WHERE notionId IS NULL ORDER BY id")
+    suspend fun pendingMeals(): List<FoodMealEntity>
+
+    @Query("SELECT COUNT(*) FROM food_meal WHERE notionId IS NULL")
+    suspend fun pendingCount(): Int
+
+    @Query("SELECT * FROM food_meal WHERE foodsJson LIKE '%local:%' OR peopleJson LIKE '%local:%'")
+    suspend fun mealsWithLocalRefs(): List<FoodMealEntity>
+
+    @androidx.room.Update suspend fun updateMeal(m: FoodMealEntity)
+
+    @Query("DELETE FROM food_item WHERE notionId = :id") suspend fun deleteItem(id: String)
+    @Query("DELETE FROM food_contact WHERE notionId = :id") suspend fun deleteContact(id: String)
 
     @Query("SELECT * FROM food_item") fun observeItems(): Flow<List<FoodItemEntity>>
     @Query("SELECT * FROM food_item") suspend fun items(): List<FoodItemEntity>

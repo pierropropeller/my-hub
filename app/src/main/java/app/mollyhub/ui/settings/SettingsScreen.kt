@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Tune
@@ -88,7 +89,6 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
     val runtime by HubService.status.collectAsState()
     val notion by c.config.notion.collectAsState(initial = null)
     val notionStatus by c.notion.status.collectAsState()
-    val quotes by c.settings.quotes.collectAsState(initial = null)
     var tick by remember { mutableStateOf(0) }
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
 
@@ -96,7 +96,7 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
     val missing = remember(tick, shots.enabled, loc) { missingPermissions(context, shots.enabled, loc, onOpen, openA11y) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("設定", fontWeight = FontWeight.Bold) })
+        TopAppBar(title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.SETTINGS) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             if (missing.isNotEmpty()) PermissionCard(missing)
 
@@ -114,7 +114,7 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 } else append("Notion 未連接")
                 append(" · 匯出／匯入")
             }) { onOpen("sync") }
-            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶") { onOpen("accounts") }
+            NavRow(Icons.Outlined.PersonOutline, "帳號", "X、淘寶、B站、Claude") { onOpen("accounts") }
             val recipients = remember(tick) { c.butler.recipients() }
             NavRow(Icons.Outlined.Forum, "傳話對象", if (recipients.isEmpty()) "讓 Grok 經 MollyHub 傳話給你的 bot"
                 else recipients.joinToString("、") { it.name }) { onOpen("recipients") }
@@ -123,14 +123,18 @@ fun SettingsScreen(c: AppContainer, onOpen: (String) -> Unit) {
                 listOfNotNull(if (u.idleOn) "等 ${u.idleHours} 小時交俾 bot" else null, if (u.dailyOn) "每日 ${u.dailyTime} 摘要" else null)
                     .joinToString(" · ").ifEmpty { "睇邊啲聊天未回，叫 bot 幫你 draft" }
             }) { onOpen("unreplied") }
-            NavRow(Icons.Outlined.NotificationsActive, "常駐通知", buildString {
-                val q = quotes
-                if (q?.walkSteps == true) append("走路時顯示步數，")
-                append(if (q?.on == true) "其他時候輪換摘錄" else "其他時候顯示運作狀態")
-            }) { onOpen("quotes") }
+            val places by app.mollyhub.remind.PlaceRemind.load(context).collectAsState()
+            NavRow(Icons.Outlined.NotificationsActive, "通知", buildString {
+                append("常駐通知")
+                val n = places.rules.count { it.enabled }
+                append(if (n > 0) " · 地點提醒 $n 條" else " · 地點提醒")
+                append(" · 出問題時通知我")
+            }) { onOpen("notif-hub") }
             NavRow(Icons.Outlined.Palette, "外觀", when (app.mollyhub.ui.theme.Appearance.mode) {
                 app.mollyhub.ui.theme.Appearance.LIGHT -> "淺色"; app.mollyhub.ui.theme.Appearance.DARK -> "深色"; else -> "跟隨系統"
             }) { onOpen("appearance") }
+            val navSlots by app.mollyhub.ui.nav.NavSlots.slots.collectAsState()
+            NavRow(Icons.Outlined.ViewWeek, "底部按鈕", navSlots.joinToString("、") { it.label }) { onOpen("nav-slots") }
             NavRow(Icons.Outlined.Info, "關於", "MollyHub ${BuildConfigInfo.versionName(context)} · 下載新版") {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pierropropeller/my-hub/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }

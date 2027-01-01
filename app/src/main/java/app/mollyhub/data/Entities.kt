@@ -62,4 +62,5 @@ data class AppEntity(
 )
 
 data class CategoryCount(val categoryId: Long, val count: Int)
+data class AppCount(val packageName: String, val appLabel: String, val count: Int)
 data class DayCount(val day: Long, val count: Int)

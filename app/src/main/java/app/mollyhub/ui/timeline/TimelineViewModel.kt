@@ -31,6 +31,8 @@ sealed interface TimelineRow {
     data class Place(val p: app.mollyhub.location.NamedStay, val stillThere: Boolean) : TimelineRow { override val at get() = p.stay.start }
     /** Walking or riding between two places. */
     data class Move(val m: app.mollyhub.location.DayAnalysis.Move) : TimelineRow { override val at get() = m.start }
+    /** A 打卡點 checked in that day. */
+    data class Checkin(val s: app.mollyhub.checkin.CheckinSpot) : TimelineRow { override val at get() = s.checkedAt ?: 0L }
     /** A stretch of fake GPS, left out of the track. */
     data class Mock(val m: app.mollyhub.location.DayAnalysis.MockSpan, val address: String?) : TimelineRow { override val at get() = m.start }
     /** A burst of short back-and-forth sessions (e.g. an overlay app and the app under it), newest first. */
@@ -81,12 +83,27 @@ data class TimelineUiState(
     val location: app.mollyhub.location.DayLocation? = null,
     val weekSteps: Map<LocalDate, Long> = emptyMap(),
     val monthSteps: Map<LocalDate, Long> = emptyMap(),
+    val period: PeriodView = PeriodView(),
+)
+
+/** 生理期 marks for the strip and calendar; empty when hidden in 時間線設定. */
+data class PeriodView(
+    val show: Boolean = false,
+    val ovulation: Boolean = false,
+    val marks: Map<LocalDate, app.mollyhub.period.DayMark> = emptyMap(),
+    val status: app.mollyhub.period.PeriodCalc.Status? = null,
+    val hasData: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class TimelineViewModel(private val repo: TimelineRepository, val loc: app.mollyhub.location.LocationRepository) : ViewModel() {
+class TimelineViewModel(
+    private val repo: TimelineRepository,
+    val loc: app.mollyhub.location.LocationRepository,
+    private val period: app.mollyhub.period.PeriodRepository? = null,
+    private val checkins: app.mollyhub.checkin.CheckinRepository? = null,
+) : ViewModel() {
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private val date = MutableStateFlow(LocalDate.now())
+    private val date = app.mollyhub.ui.common.GlobalDay.date
     private val monthMode = MutableStateFlow(false)
     private val month = MutableStateFlow(YearMonth.now())
 
@@ -103,7 +120,7 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
             Triple(Triple(s, e, g), from, to)
         }
     }
-    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(LocalDate.now()))
+    private val span = MutableStateFlow(app.mollyhub.ui.common.StripSpan.around(app.mollyhub.ui.common.GlobalDay.date.value))
     private val week = span.flatMapLatest { sp -> repo.observeDayUsage(startOf(sp.from), startOf(sp.to), offset(sp.from)) }
     private val locDay = date.flatMapLatest { d -> loc.observeDay(startOf(d), startOf(d.plusDays(1))) }
     private val monthData = month.flatMapLatest { m ->
@@ -117,9 +134,21 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
     private val weekSteps = span.mapLatest { sp -> runCatching { loc.stepsByDay(sp.days) }.getOrDefault(emptyMap()) }
     private val monthSteps = month.mapLatest { m -> runCatching { loc.stepsByDay((1..m.lengthOfMonth()).map { m.atDay(it) }) }.getOrDefault(emptyMap()) }
 
+    private val periodView = if (period == null) kotlinx.coroutines.flow.flowOf(PeriodView()) else
+        combine(period.entries, period.settings) { e, st ->
+            if (!st.show) PeriodView() else {
+                val today = LocalDate.now()
+                PeriodView(true, st.ovulation,
+                    app.mollyhub.period.PeriodCalc.marks(e, st, today.minusYears(3).withDayOfMonth(1), today.plusMonths(4).withDayOfMonth(1)),
+                    app.mollyhub.period.PeriodCalc.status(e, st, today), e.any { !it.deleted })
+            }
+        }
+
+    init { period?.let { p -> viewModelScope.launch { p.syncIfStale() } } }
+
     val state: StateFlow<TimelineUiState> = combine(
-        combine(date, monthMode, month, ::Triple), day, week, combine(monthData, weekSteps, monthSteps, ::Triple), locDay,
-    ) { (d, mm, m), (lists, from, to), wk, (md, ws, ms), ld ->
+        combine(date, monthMode, month, ::Triple), day, week, combine(monthData, weekSteps, monthSteps, ::Triple), combine(locDay, periodView, checkins?.spots ?: kotlinx.coroutines.flow.flowOf(emptyList()), ::Triple),
+    ) { (d, mm, m), (lists, from, to), wk, (md, ws, ms), (ld, pv, ck) ->
         val (mu, mg) = md
         val today = LocalDate.now()
         // Today's count comes from the live day view so the strip matches the banner.
@@ -132,6 +161,7 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
             ld.stays.forEachIndexed { i, st -> add(TimelineRow.Place(st, ld.stillThere && i == ld.stays.lastIndex)) }
             ld.day.moves.forEach { add(TimelineRow.Move(it)) }
             ld.day.mocks.forEachIndexed { i, mk -> add(TimelineRow.Mock(mk, ld.mockAddresses.getOrNull(i))) }
+            ck.filter { it.checkedAt != null && it.checkedAt in from until to }.forEach { add(TimelineRow.Checkin(it)) }
         }.sortedByDescending { it.at }.let(::compact)
         fun clipped(s: AppSessionEntity) = (minOf(s.endAt, to) - maxOf(s.startAt, from)).coerceAtLeast(0)
         val top = sessions.groupBy { it.packageName }
@@ -152,11 +182,12 @@ class TimelineViewModel(private val repo: TimelineRepository, val loc: app.molly
             location = ld,
             weekSteps = live(ws),
             monthSteps = live(ms),
+            period = pv,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimelineUiState(week = weekOf(LocalDate.now())))
 
     fun nameStay(stay: app.mollyhub.location.DayAnalysis.Stay, name: String) = viewModelScope.launch { loc.nameStay(stay, name) }
-    fun refresh() = viewModelScope.launch { runCatching { repo.sync(force = true) } }
+    fun refresh() = viewModelScope.launch { runCatching { repo.sync(force = true) }; period?.syncIfStale() }
     fun selectDate(d: LocalDate) { date.value = d; month.value = YearMonth.from(d); monthMode.value = false }
     fun stripVisible(from: LocalDate, to: LocalDate) { span.value = app.mollyhub.ui.common.StripSpan.next(span.value, from, to) }
     fun toggleMonth() { monthMode.value = !monthMode.value; month.value = YearMonth.from(date.value) }

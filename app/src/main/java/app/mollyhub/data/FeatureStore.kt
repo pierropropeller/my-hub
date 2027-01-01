@@ -30,6 +30,8 @@ data class LedgerConfig(
     /** App → default account for its rules. */
     val appAccounts: Map<String, String> = DEFAULT_APP_ACCOUNTS,
     val tickers: List<String> = listOf("ANT"),
+    /** 記錄詳情「以後 X 都分到 Y」: entry name → category for new uncategorised entries. */
+    val nameCategories: Map<String, String> = emptyMap(),
 ) {
     fun accountFor(pkg: String?): String? = pkg?.let { appAccounts[it] }
 
@@ -62,8 +64,15 @@ data class AutoClearRule(
     val scope: String,
     val enabled: Boolean = true,
     val apps: Set<String> = emptySet(),
+    /** [KIND_TIME] fires at [time]; [KIND_WIFI] fires once the phone hasn't seen [ssid] nearby for [awayMin] minutes. */
+    val kind: String = KIND_TIME,
+    val ssid: String = "",
+    val awayMin: Int = 10,
 ) {
+    val isWifi get() = kind == KIND_WIFI
     companion object {
+        const val KIND_TIME = "time"
+        const val KIND_WIFI = "wifi"
         const val SCOPE_ALL = "all"
         const val SCOPE_APPS = "apps"
         const val SCOPE_CHAT = "chat"
@@ -156,6 +165,7 @@ class FeatureStore(private val context: Context) {
                 } ?: LedgerConfig.DEFAULT_ACCOUNTS,
                 appAccounts = o.optJSONObject("appAccounts")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: LedgerConfig.DEFAULT_APP_ACCOUNTS,
                 tickers = o.optJSONArray("tickers")?.let(::strings) ?: listOf("ANT"),
+                nameCategories = o.optJSONObject("nameCats")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: emptyMap(),
             )
         }.getOrDefault(LedgerConfig())
     }
@@ -165,7 +175,8 @@ class FeatureStore(private val context: Context) {
         .put("takeoverPay", c.takeoverPay).put("categories", JSONArray(c.categories)).put("catsV", LedgerConfig.CATEGORIES_VERSION)
         .put("accounts", JSONArray().apply { c.accounts.forEach { put(JSONObject().put("name", it.name).put("mine", it.mine).put("aliases", JSONArray(it.aliases))) } })
         .put("appAccounts", JSONObject().apply { c.appAccounts.forEach { (k, v) -> put(k, v) } })
-        .put("tickers", JSONArray(c.tickers)).toString()
+        .put("tickers", JSONArray(c.tickers))
+        .put("nameCats", JSONObject().apply { c.nameCategories.forEach { (k, v) -> put(k, v) } }).toString()
 
     /** 流水賬 / 定時清除 / 軌跡樣式 settings as stored, for the .mhub backup. */
     suspend fun exportRaw(): JSONObject {
@@ -194,7 +205,8 @@ class FeatureStore(private val context: Context) {
                     AutoClearRule(r.getString("id"), r.getString("time"),
                         r.getJSONArray("days").let { d -> List(d.length()) { j -> d.getInt(j) }.toSet() },
                         if (sc == AutoClearRule.SCOPE_TAGGED) AutoClearRule.SCOPE_APPS else sc, r.optBoolean("enabled", true),
-                        if (sc == AutoClearRule.SCOPE_TAGGED) tagged else strings(r.optJSONArray("apps")).toSet())
+                        if (sc == AutoClearRule.SCOPE_TAGGED) tagged else strings(r.optJSONArray("apps")).toSet(),
+                        r.optString("kind", AutoClearRule.KIND_TIME), r.optString("ssid"), r.optInt("awayMin", 10))
                 },
                 tagged = tagged,
                 keepRecent = o.optBoolean("keepRecent", true),
@@ -208,7 +220,8 @@ class FeatureStore(private val context: Context) {
         val c = f(clearFrom(it))
         it[K.autoClear] = JSONObject()
             .put("rules", JSONArray().apply {
-                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled).put("apps", JSONArray(r.apps.sorted()))) }
+                c.rules.forEach { r -> put(JSONObject().put("id", r.id).put("time", r.time).put("days", JSONArray(r.days.sorted())).put("scope", r.scope).put("enabled", r.enabled).put("apps", JSONArray(r.apps.sorted()))
+                    .put("kind", r.kind).put("ssid", r.ssid).put("awayMin", r.awayMin)) }
             })
             .put("keepRecent", c.keepRecent).toString()
     }

@@ -113,7 +113,7 @@ fun triggerLabel(t: String) = when (t) { "open" -> "開啟時"; "interval" -> "�
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onOpenRules: () -> Unit) {
+fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onOpenRules: () -> Unit, onOpenText: (Long) -> Unit = {}) {
     val s by vm.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -137,7 +137,7 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
             )
         } else {
             TopAppBar(
-                title = { Text("截圖", fontWeight = FontWeight.SemiBold) },
+                title = { app.mollyhub.ui.nav.SourceTitle(app.mollyhub.ui.nav.Source.SHOTS) },
                 actions = {
                     IconButton(onClick = { vm.showMonth(java.time.YearMonth.from(s.date)); monthMode = true }) {
                         Icon(Icons.Outlined.CalendarMonth, "月曆")
@@ -192,7 +192,10 @@ fun ScreenshotsScreen(vm: ScreenshotsViewModel, snackbar: SnackbarHostState, onO
             }
         }
 
-        if (s.items.isEmpty()) {
+        if (s.showToggle && !selecting) ShotTextToggle(s.mode, s.items.size, s.texts.size, vm::setMode)
+        if (s.showText) {
+            ScreenTextList(s.texts, onOpenText)
+        } else if (s.items.isEmpty()) {
             EmptyState(icon = Icons.Outlined.PhotoLibrary, title = "這天沒有截圖", body = "在右上角設定哪些 App 開啟時、每隔幾分鐘或每天幾點自動截圖。")
         } else {
             LazyVerticalGrid(
