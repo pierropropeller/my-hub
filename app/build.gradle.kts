@@ -18,8 +18,8 @@ android {
         applicationId = "io.molly.hub"
         minSdk = 31
         targetSdk = 36
-        versionCode = 99
-        versionName = "0.26"
+        versionCode = 100
+        versionName = "0.26.1"
         // The phone is arm64; skipping other ABIs keeps the APK (and the bundled cloudflared) small.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -27,15 +27,9 @@ android {
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("cloudflared/jniLibs"))
 
     signingConfigs {
-        // A fixed debug key checked into the repo, so every CI build can be
-        // installed over the previous one without uninstalling (and losing data).
-        // It is NOT a secret — it's the standard Android debug key format.
-        getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
+        // Debug builds use the local default debug key. The release APK is
+        // signed in CI with the rotated release key from GitHub Secrets
+        // (see .github/workflows/android.yml); no keystore lives in git.
         // Google Play upload key. CI writes it from repository secrets; it never lives in git.
         // Without the secrets the `play` build is simply not signed for upload (local builds still work).
         val uploadStore = System.getenv("PLAY_UPLOAD_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -48,17 +42,15 @@ android {
     }
 
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("debug")
-        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            // No signingConfig: CI signs the unsigned release APK with the
+            // rotated release key + lineage via apksigner.
         }
         // Same as release, but signed with the Play upload key: `bundlePlay` makes the AAB for Google Play.
-        // The GitHub release APK keeps the committed key so sideloaded installs still update in place.
+        // The GitHub release APK is signed separately with the rotated release key.
         create("play") {
             initWith(getByName("release"))
             matchingFallbacks += "release"

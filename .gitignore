@@ -17,6 +17,9 @@ captures/
 *.pem
 secrets/
 release.keystore
+*.keystore
+*.jks
+lineage
 
 # OS / editor cruft
 .DS_Store

@@ -40,6 +40,37 @@ jobs:
           cp app/build/outputs/bundle/play/app-play.aab "mollyhub-$VER-play.aab"
           echo "file=mollyhub-$VER-play.aab" >> "$GITHUB_OUTPUT"
           rm -f "$RUNNER_TEMP/upload.jks"
+      # Release APK is built unsigned, then signed here with the rotated
+      # release key + lineage from Secrets. The lineage proves the new key
+      # succeeds the old (previously committed) debug key, so phones with
+      # the old build accept it as an in-place update, data kept.
+      - name: Sign release APK with rotated key
+        env:
+          KEYSTORE_B64: ${{ secrets.MOLLYHUB_RELEASE_KEYSTORE_BASE64 }}
+          LINEAGE_B64: ${{ secrets.MOLLYHUB_LINEAGE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MOLLYHUB_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MOLLYHUB_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MOLLYHUB_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$LINEAGE_B64" ]; then
+            echo "::error::MOLLYHUB release signing secrets are not set."; exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mollyhub-release.keystore"
+          echo "$LINEAGE_B64" | base64 -d > "$RUNNER_TEMP/lineage"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign \
+            --ks "$RUNNER_TEMP/mollyhub-release.keystore" \
+            --ks-pass pass:"$STORE_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass pass:"$KEY_PASSWORD" \
+            --lineage "$RUNNER_TEMP/lineage" \
+            --rotation-min-sdk-version 28 \
+            --v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true \
+            --out app/build/outputs/apk/release/app-release.apk \
+            "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          rm -f "$RUNNER_TEMP/mollyhub-release.keystore" "$RUNNER_TEMP/lineage" "$RUNNER_TEMP/aligned.apk"
       - name: Name APK after the version
         id: apk
         run: |
@@ -72,7 +103,7 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release delete "v$VER" --yes --cleanup-tag || true
           gh release create "v$VER" "$FILE" "$DEBUG" $AAB --title "MollyHub $VER" --target "$GITHUB_SHA" \
-            --notes "Built from ${GITHUB_SHA::7}. Install the **release** APK (smaller, optimized); the debug APK is for troubleshooting. Both install over the previous version; your data is kept. The .aab (when present) is for Google Play only." --latest
+            --notes "Built from ${GITHUB_SHA::7}. Install the **release** APK (smaller, optimized); it updates over the previous version and your data is kept. The debug APK is for troubleshooting and does not update over the release build. The .aab (when present) is for Google Play only." --latest
       # Push the bundle to the Play internal testing track once a service account is set up.
       # Re-runs of the same version are rejected by Play (same versionCode); that is expected, not a failure.
       - name: Upload to Play internal testing
